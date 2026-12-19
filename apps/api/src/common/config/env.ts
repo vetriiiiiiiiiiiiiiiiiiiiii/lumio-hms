@@ -1,0 +1,67 @@
+import { z } from 'zod';
+
+const bool = z
+  .enum(['true', 'false', '1', '0'])
+  .transform((v) => v === 'true' || v === '1');
+
+const csv = z.string().transform((v) =>
+  v
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+);
+
+/** Every environment variable the API reads. Validated once at boot; the API refuses to start otherwise. */
+export const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    TRUST_PROXY: bool.default(false),
+    DATABASE_URL: z.string().startsWith('postgres'),
+    JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
+    JWT_MFA_CHALLENGE_SECRET: z.string().min(32, 'JWT_MFA_CHALLENGE_SECRET must be at least 32 characters'),
+    FIELD_ENCRYPTION_KEY: z
+      .string()
+      .refine((v) => Buffer.from(v, 'base64').length === 32, 'FIELD_ENCRYPTION_KEY must be 32 bytes, base64-encoded'),
+    ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+    REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+    SESSION_ABSOLUTE_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+    ENFORCE_PRIVILEGED_MFA: bool.default(true),
+    CORS_ORIGINS: csv.default([]),
+    PUBLIC_PORTAL_URL: z.url(),
+    STAFF_APP_URL: z.url(),
+    EMAIL_FROM: z.string().min(3),
+    RESEND_API_KEY: z.string().optional().transform((v) => (v ? v : undefined)),
+    SWAGGER_ENABLED: bool.optional(),
+    CONSENT_TERMS_VERSION: z.string().default('2026-12'),
+    LOGIN_MAX_FAILURES: z.coerce.number().int().min(3).max(20).default(5),
+    THROTTLE_DEFAULT_PER_MINUTE: z.coerce.number().int().min(10).default(300),
+    THROTTLE_AUTH_PER_MINUTE: z.coerce.number().int().min(1).default(10),
+    LOGIN_LOCK_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+  })
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV === 'production') {
+      if (!env.ENFORCE_PRIVILEGED_MFA) {
+        ctx.addIssue({ code: 'custom', path: ['ENFORCE_PRIVILEGED_MFA'], message: 'must be true in production' });
+      }
+      if (env.CORS_ORIGINS.some((o) => o === '*')) {
+        ctx.addIssue({ code: 'custom', path: ['CORS_ORIGINS'], message: 'wildcard origin is not allowed in production' });
+      }
+      if (!env.PUBLIC_PORTAL_URL.startsWith('https://') || !env.STAFF_APP_URL.startsWith('https://')) {
+        ctx.addIssue({ code: 'custom', path: ['PUBLIC_PORTAL_URL'], message: 'portal URLs must use https in production' });
+      }
+    }
+  });
+
+export type AppConfig = z.infer<typeof envSchema>;
+
+export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
+  const parsed = envSchema.safeParse(source);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
+    throw new Error(`Invalid environment configuration:\n${problems}`);
+  }
+  return parsed.data;
+}
+
+export const APP_CONFIG = Symbol('APP_CONFIG');

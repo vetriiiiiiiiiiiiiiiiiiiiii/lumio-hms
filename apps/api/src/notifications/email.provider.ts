@@ -1,0 +1,59 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { maskEmail } from '@lumio/shared-utils';
+import { APP_CONFIG, type AppConfig } from '../common/config/env';
+
+export interface EmailMessage {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  /** Template name for logs (never log content). */
+  template: string;
+}
+
+export type EmailSendResult =
+  | { status: 'SENT'; providerMessageId: string }
+  | { status: 'NOT_CONFIGURED' }
+  | { status: 'FAILED'; error: string };
+
+export abstract class EmailProvider {
+  abstract readonly configured: boolean;
+  abstract send(message: EmailMessage): Promise<EmailSendResult>;
+}
+
+/** Resend transactional email (https://resend.com/docs/api-reference/emails/send-email). */
+@Injectable()
+export class ResendEmailProvider extends EmailProvider {
+  private readonly logger = new Logger('Email');
+  readonly configured: boolean;
+
+  constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {
+    super();
+    this.configured = Boolean(config.RESEND_API_KEY);
+  }
+
+  async send(message: EmailMessage): Promise<EmailSendResult> {
+    if (!this.config.RESEND_API_KEY) {
+      this.logger.warn({ msg: 'email not sent: provider not configured', template: message.template, to: maskEmail(message.to) });
+      return { status: 'NOT_CONFIGURED' };
+    }
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${this.config.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: this.config.EMAIL_FROM, to: [message.to], subject: message.subject, html: message.html, text: message.text }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) {
+        const error = `HTTP ${res.status}`;
+        this.logger.error({ msg: 'email send failed', template: message.template, to: maskEmail(message.to), error });
+        return { status: 'FAILED', error };
+      }
+      const body = (await res.json()) as { id?: string };
+      return { status: 'SENT', providerMessageId: body.id ?? '' };
+    } catch (err) {
+      this.logger.error({ msg: 'email send failed', template: message.template, to: maskEmail(message.to), error: (err as Error).message });
+      return { status: 'FAILED', error: (err as Error).message };
+    }
+  }
+}

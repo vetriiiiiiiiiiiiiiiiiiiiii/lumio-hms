@@ -1,0 +1,33 @@
+{
+  "name": "@lumio/db",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lumio HMS database: Prisma schema, migrations, seed and client",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "files": ["dist", "schema.prisma", "migrations"],
+  "prisma": { "schema": "schema.prisma", "seed": "node dist/seed/run.js" },
+  "scripts": {
+    "generate": "prisma generate",
+    "build": "prisma generate && tsc -p tsconfig.json",
+    "typecheck": "prisma generate && tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src seed",
+    "migrate:dev": "prisma migrate dev",
+    "migrate:deploy": "prisma migrate deploy",
+    "migrate:status": "prisma migrate status",
+    "seed": "node dist/seed/run.js",
+    "seed:demo": "node dist/seed/run.js --demo"
+  },
+  "dependencies": {
+    "@lumio/permissions": "workspace:*",
+    "@lumio/shared-utils": "workspace:*",
+    "@prisma/client": "6.19.3",
+    "argon2": "^0.45.0"
+  },
+  "devDependencies": {
+    "@lumio/config": "workspace:*",
+    "@types/node": "^22.18.0",
+    "prisma": "6.19.3",
+    "typescript": "5.9.3"
+  }
+}

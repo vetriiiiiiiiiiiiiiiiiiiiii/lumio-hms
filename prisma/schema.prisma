@@ -1,0 +1,834 @@
+// Lumio HMS — PostgreSQL schema (Phase 1: foundation).
+// Conventions (docs/DATABASE_DESIGN.md):
+//  - UUID primary keys, readable business IDs from PostgreSQL sequences.
+//  - All timestamps are timestamptz (UTC); clients render in the hospital timezone.
+//  - Every operational record carries hospitalId.
+//  - Finalized clinical/financial records are never hard-deleted; soft state via status columns.
+//  - Constraints Prisma cannot express (partial unique indexes, sequences, append-only audit
+//    trigger, check constraints) live in the migration SQL and are documented there.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum EntityStatus {
+  ACTIVE
+  SUSPENDED
+  INACTIVE
+}
+
+enum UserType {
+  STAFF
+  PATIENT
+  PLATFORM
+}
+
+enum UserStatus {
+  PENDING
+  ACTIVE
+  DISABLED
+}
+
+enum RoleScope {
+  PLATFORM
+  ORGANIZATION
+  HOSPITAL
+  PATIENT
+}
+
+enum PermissionScope {
+  PLATFORM
+  ORGANIZATION
+  HOSPITAL
+  SELF
+}
+
+enum MembershipStatus {
+  ACTIVE
+  SUSPENDED
+  REVOKED
+}
+
+enum UserTokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+enum LoginOutcome {
+  SUCCESS
+  INVALID_CREDENTIALS
+  LOCKED
+  DISABLED
+  MFA_REQUIRED
+  MFA_FAILED
+  MFA_SUCCESS
+}
+
+enum MfaType {
+  TOTP
+}
+
+enum DepartmentType {
+  CLINICAL
+  DIAGNOSTIC
+  PHARMACY
+  BILLING
+  ADMINISTRATIVE
+  NURSING
+  OTHER
+}
+
+enum LocationType {
+  BUILDING
+  FLOOR
+  ROOM
+  WARD_AREA
+  OTHER
+}
+
+enum CounterType {
+  RECEPTION
+  BILLING
+  PHARMACY
+  LAB_COLLECTION
+  RADIOLOGY
+  OTHER
+}
+
+enum WarehouseType {
+  PHARMACY
+  CENTRAL_STORE
+  WARD_STORE
+}
+
+enum PatientStatus {
+  ACTIVE
+  INACTIVE
+  MERGED
+  DECEASED
+}
+
+enum Gender {
+  FEMALE
+  MALE
+  OTHER
+  UNDISCLOSED
+}
+
+enum RegistrationSource {
+  PORTAL
+  RECEPTION
+  PHONE
+  AI_CALL
+  IMPORT
+}
+
+enum PatientContactType {
+  PHONE
+  EMAIL
+  EMERGENCY_CONTACT
+}
+
+enum PatientIdentifierType {
+  ABHA_NUMBER
+  ABHA_ADDRESS
+  LEGACY_MRN
+  INSURANCE_MEMBER_ID
+  OTHER
+}
+
+enum ConsentType {
+  REGISTRATION_TERMS
+  CROSS_HOSPITAL_SHARING
+  COMMUNICATION_EMAIL
+  COMMUNICATION_SMS
+  COMMUNICATION_WHATSAPP
+  COMMUNICATION_VOICE
+  CALL_RECORDING
+  ABDM_LINKING
+}
+
+enum ConsentStatus {
+  GRANTED
+  WITHDRAWN
+}
+
+enum StaffStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum SupportAccessStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  REVOKED
+  EXPIRED
+}
+
+enum ActorType {
+  USER
+  PATIENT
+  SYSTEM
+  AI_AGENT
+}
+
+enum AuditOutcome {
+  SUCCESS
+  DENIED
+  FAILURE
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  PUBLISHED
+  FAILED
+}
+
+// ───────────────────────── Organization ─────────────────────────
+
+model Organization {
+  id        String       @id @default(uuid()) @db.Uuid
+  code      String       @unique
+  name      String
+  status    EntityStatus @default(ACTIVE)
+  createdAt DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime     @updatedAt @db.Timestamptz(3)
+
+  hospitals Hospital[]
+  userRoles UserRole[]
+
+  @@map("organizations")
+}
+
+model Hospital {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  code           String
+  name           String
+  legalName      String?
+  status         EntityStatus @default(ACTIVE)
+  statusReason   String?
+  timezone       String       @default("Asia/Kolkata")
+  phone          String?
+  email          String?
+  addressLine1   String?
+  addressLine2   String?
+  city           String?
+  state          String?
+  postalCode     String?
+  country        String       @default("IN")
+  /// Hospital-specific configuration (validated by the API, never trusted from clients).
+  settings       Json         @default("{}")
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+
+  organization   Organization         @relation(fields: [organizationId], references: [id])
+  departments    Department[]
+  locations      Location[]
+  counters       Counter[]
+  warehouses     Warehouse[]
+  staff          Staff[]
+  memberships    UserHospitalAccess[]
+  userRoles      UserRole[]
+  supportGrants  SupportAccessGrant[]
+  registeredPatients Patient[]        @relation("PatientRegisteredAt")
+
+  @@unique([code])
+  @@index([organizationId])
+  @@map("hospitals")
+}
+
+model Department {
+  id          String         @id @default(uuid()) @db.Uuid
+  hospitalId  String         @db.Uuid
+  code        String
+  name        String
+  type        DepartmentType
+  description String?
+  isActive    Boolean        @default(true)
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @db.Timestamptz(3)
+
+  hospital  Hospital          @relation(fields: [hospitalId], references: [id])
+  locations Location[]
+  counters  Counter[]
+  staff     StaffDepartment[]
+
+  @@unique([hospitalId, code])
+  @@index([hospitalId])
+  @@map("departments")
+}
+
+model Location {
+  id           String       @id @default(uuid()) @db.Uuid
+  hospitalId   String       @db.Uuid
+  departmentId String?      @db.Uuid
+  code         String
+  name         String
+  type         LocationType
+  isActive     Boolean      @default(true)
+  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
+
+  hospital   Hospital    @relation(fields: [hospitalId], references: [id])
+  department Department? @relation(fields: [departmentId], references: [id])
+  counters   Counter[]
+
+  @@unique([hospitalId, code])
+  @@index([hospitalId])
+  @@map("locations")
+}
+
+model Counter {
+  id           String      @id @default(uuid()) @db.Uuid
+  hospitalId   String      @db.Uuid
+  departmentId String?     @db.Uuid
+  locationId   String?     @db.Uuid
+  code         String
+  name         String
+  type         CounterType
+  isActive     Boolean     @default(true)
+  createdAt    DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime    @updatedAt @db.Timestamptz(3)
+
+  hospital   Hospital    @relation(fields: [hospitalId], references: [id])
+  department Department? @relation(fields: [departmentId], references: [id])
+  location   Location?   @relation(fields: [locationId], references: [id])
+
+  @@unique([hospitalId, code])
+  @@index([hospitalId])
+  @@map("counters")
+}
+
+/// Stock-holding location. Each hospital has its own warehouses; stock is never shared silently.
+model Warehouse {
+  id         String        @id @default(uuid()) @db.Uuid
+  hospitalId String        @db.Uuid
+  code       String
+  name       String
+  type       WarehouseType
+  isActive   Boolean       @default(true)
+  createdAt  DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime      @updatedAt @db.Timestamptz(3)
+
+  hospital Hospital @relation(fields: [hospitalId], references: [id])
+
+  @@unique([hospitalId, code])
+  @@index([hospitalId])
+  @@map("warehouses")
+}
+
+// ──────────────────────── Identity & access ────────────────────────
+
+model User {
+  id                String     @id @default(uuid()) @db.Uuid
+  /// Normalized (trimmed, lower-case).
+  email             String     @unique
+  phone             String?
+  fullName          String
+  userType          UserType
+  status            UserStatus @default(PENDING)
+  passwordHash      String?
+  passwordChangedAt DateTime?  @db.Timestamptz(3)
+  emailVerifiedAt   DateTime?  @db.Timestamptz(3)
+  failedLoginCount  Int        @default(0)
+  lockedUntil       DateTime?  @db.Timestamptz(3)
+  lastLoginAt       DateTime?  @db.Timestamptz(3)
+  createdAt         DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime   @updatedAt @db.Timestamptz(3)
+
+  mfa              MfaConfiguration?
+  roles            UserRole[]           @relation("UserRoleUser")
+  rolesGranted     UserRole[]           @relation("UserRoleGrantedBy")
+  hospitalAccess   UserHospitalAccess[] @relation("MembershipUser")
+  sessions         Session[]
+  tokens           UserToken[]
+  loginAudits      LoginAudit[]
+  staffRecords     Staff[]
+  portalAccount    PatientPortalAccount?
+  supportRequested SupportAccessGrant[] @relation("SupportRequestedBy")
+  supportApproved  SupportAccessGrant[] @relation("SupportApprovedBy")
+
+  @@index([userType, status])
+  @@map("users")
+}
+
+model MfaConfiguration {
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @unique @db.Uuid
+  type            MfaType   @default(TOTP)
+  /// AES-256-GCM ciphertext (FIELD_ENCRYPTION_KEY). Never returned by the API after enrolment.
+  secretEncrypted String
+  enabledAt       DateTime? @db.Timestamptz(3)
+  /// Last accepted TOTP time step, to reject code replay.
+  lastUsedStep    BigInt?
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("mfa_configurations")
+}
+
+model Role {
+  id          String    @id @default(uuid()) @db.Uuid
+  code        String    @unique
+  name        String
+  scope       RoleScope
+  description String?
+  isSystem    Boolean   @default(true)
+  requiresMfa Boolean   @default(false)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  permissions RolePermission[]
+  userRoles   UserRole[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String          @id @default(uuid()) @db.Uuid
+  code        String          @unique
+  scope       PermissionScope
+  description String
+  sensitive   Boolean         @default(false)
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String @db.Uuid
+  permissionId String @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+/// A role granted to a user in a scope. PLATFORM/PATIENT: no ids. ORGANIZATION: organizationId.
+/// HOSPITAL: hospitalId. Enforced by CHECK constraint `user_roles_scope_target_chk`.
+/// Revoked assignments are kept (revokedAt) for audit history.
+model UserRole {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @db.Uuid
+  roleId         String    @db.Uuid
+  organizationId String?   @db.Uuid
+  hospitalId     String?   @db.Uuid
+  grantedById    String?   @db.Uuid
+  grantedAt      DateTime  @default(now()) @db.Timestamptz(3)
+  revokedAt      DateTime? @db.Timestamptz(3)
+
+  user         User          @relation("UserRoleUser", fields: [userId], references: [id])
+  role         Role          @relation(fields: [roleId], references: [id])
+  organization Organization? @relation(fields: [organizationId], references: [id])
+  hospital     Hospital?     @relation(fields: [hospitalId], references: [id])
+  grantedBy    User?         @relation("UserRoleGrantedBy", fields: [grantedById], references: [id])
+
+  @@index([userId])
+  @@index([hospitalId])
+  @@map("user_roles")
+}
+
+/// Membership of a user in a hospital. Required for any hospital-scoped role to take effect.
+model UserHospitalAccess {
+  id          String           @id @default(uuid()) @db.Uuid
+  userId      String           @db.Uuid
+  hospitalId  String           @db.Uuid
+  status      MembershipStatus @default(ACTIVE)
+  isDefault   Boolean          @default(false)
+  grantedById String?          @db.Uuid
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @db.Timestamptz(3)
+  revokedAt   DateTime?        @db.Timestamptz(3)
+
+  user     User     @relation("MembershipUser", fields: [userId], references: [id])
+  hospital Hospital @relation(fields: [hospitalId], references: [id])
+
+  @@unique([userId, hospitalId])
+  @@index([hospitalId, status])
+  @@map("user_hospital_access")
+}
+
+model Session {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @db.Uuid
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  /// Absolute lifetime; refresh cannot extend beyond this.
+  expiresAt     DateTime  @db.Timestamptz(3)
+  lastUsedAt    DateTime  @default(now()) @db.Timestamptz(3)
+  revokedAt     DateTime? @db.Timestamptz(3)
+  revokedReason String?
+  ipAddress     String?
+  userAgent     String?
+
+  user          User           @relation(fields: [userId], references: [id])
+  refreshTokens RefreshToken[]
+
+  @@index([userId, revokedAt])
+  @@map("sessions")
+}
+
+/// Rotating refresh token. Only the SHA-256 hash is stored. A token with usedAt set that is
+/// presented again indicates theft: the whole session is revoked.
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  sessionId String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime  @db.Timestamptz(3)
+  usedAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@map("refresh_tokens")
+}
+
+/// Single-use emailed tokens (verification, password reset). Hash only.
+model UserToken {
+  id        String        @id @default(uuid()) @db.Uuid
+  userId    String        @db.Uuid
+  type      UserTokenType
+  tokenHash String        @unique
+  expiresAt DateTime      @db.Timestamptz(3)
+  usedAt    DateTime?     @db.Timestamptz(3)
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@map("user_tokens")
+}
+
+model LoginAudit {
+  id             String       @id @default(uuid()) @db.Uuid
+  userId         String?      @db.Uuid
+  emailAttempted String
+  outcome        LoginOutcome
+  ipAddress      String?
+  userAgent      String?
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
+  @@index([emailAttempted, createdAt])
+  @@map("login_audits")
+}
+
+/// Time-boxed, hospital-approved support access for Lumio platform staff.
+model SupportAccessGrant {
+  id            String              @id @default(uuid()) @db.Uuid
+  hospitalId    String              @db.Uuid
+  requestedById String              @db.Uuid
+  approvedById  String?             @db.Uuid
+  status        SupportAccessStatus @default(REQUESTED)
+  reason        String
+  /// Hospital-scoped permission codes granted for the support window.
+  permissions   String[]
+  requestedAt   DateTime            @default(now()) @db.Timestamptz(3)
+  decidedAt     DateTime?           @db.Timestamptz(3)
+  expiresAt     DateTime?           @db.Timestamptz(3)
+  revokedAt     DateTime?           @db.Timestamptz(3)
+
+  hospital    Hospital @relation(fields: [hospitalId], references: [id])
+  requestedBy User     @relation("SupportRequestedBy", fields: [requestedById], references: [id])
+  approvedBy  User?    @relation("SupportApprovedBy", fields: [approvedById], references: [id])
+
+  @@index([requestedById, status])
+  @@index([hospitalId, status])
+  @@map("support_access_grants")
+}
+
+// ───────────────────────────── Patients ─────────────────────────────
+
+/// Global patient identity, shared across the organization's hospitals.
+/// Access to clinical data is governed separately (permissions, purpose, consent, audit).
+model Patient {
+  id                     String             @id @default(uuid()) @db.Uuid
+  /// LUM-P-000001, generated from sequence patient_global_id_seq.
+  globalPatientId        String             @unique
+  fullName               String
+  dateOfBirth            DateTime           @db.Date
+  gender                 Gender?
+  status                 PatientStatus      @default(ACTIVE)
+  registrationSource     RegistrationSource
+  registeredAtHospitalId String?            @db.Uuid
+  registeredById         String?            @db.Uuid
+  preferredLanguage      String?
+  addressLine1           String?
+  addressLine2           String?
+  city                   String?
+  state                  String?
+  postalCode             String?
+  country                String             @default("IN")
+  /// Set when this record was merged into another (status MERGED). Never hard-deleted.
+  mergedIntoId           String?            @db.Uuid
+  createdAt              DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime           @updatedAt @db.Timestamptz(3)
+
+  registeredAt  Hospital?            @relation("PatientRegisteredAt", fields: [registeredAtHospitalId], references: [id])
+  mergedInto    Patient?             @relation("PatientMerge", fields: [mergedIntoId], references: [id])
+  mergedFrom    Patient[]            @relation("PatientMerge")
+  contacts      PatientContact[]
+  identifiers   PatientIdentifier[]
+  consents      PatientConsent[]
+  portalAccount PatientPortalAccount?
+  mergesAsSurvivor PatientMergeHistory[] @relation("MergeSurvivor")
+  mergesAsMerged   PatientMergeHistory[] @relation("MergeMerged")
+
+  @@index([fullName])
+  @@index([dateOfBirth])
+  @@map("patients")
+}
+
+model PatientContact {
+  id              String             @id @default(uuid()) @db.Uuid
+  patientId       String             @db.Uuid
+  type            PatientContactType
+  /// As entered.
+  value           String
+  /// Normalized (E.164 phone / lower-case email) for matching and duplicate detection.
+  normalizedValue String
+  /// Emergency contacts only.
+  name            String?
+  relationship    String?
+  isPrimary       Boolean            @default(false)
+  verifiedAt      DateTime?          @db.Timestamptz(3)
+  createdAt       DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime           @updatedAt @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@index([patientId])
+  @@index([type, normalizedValue])
+  @@map("patient_contacts")
+}
+
+model PatientIdentifier {
+  id         String                @id @default(uuid()) @db.Uuid
+  patientId  String                @db.Uuid
+  type       PatientIdentifierType
+  value      String
+  issuer     String?
+  verifiedAt DateTime?             @db.Timestamptz(3)
+  createdAt  DateTime              @default(now()) @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@unique([type, value])
+  @@index([patientId])
+  @@map("patient_identifiers")
+}
+
+/// Consent records are append-only in practice: withdrawal sets withdrawnAt + status.
+model PatientConsent {
+  id           String        @id @default(uuid()) @db.Uuid
+  patientId    String        @db.Uuid
+  type         ConsentType
+  status       ConsentStatus
+  /// Version of the consent text the patient agreed to.
+  version      String
+  source       RegistrationSource
+  hospitalId   String?       @db.Uuid
+  capturedById String?       @db.Uuid
+  grantedAt    DateTime      @default(now()) @db.Timestamptz(3)
+  withdrawnAt  DateTime?     @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@index([patientId, type])
+  @@map("patient_consents")
+}
+
+model PatientPortalAccount {
+  id        String   @id @default(uuid()) @db.Uuid
+  patientId String   @unique @db.Uuid
+  userId    String   @unique @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [patientId], references: [id])
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@map("patient_portal_accounts")
+}
+
+model PatientMergeHistory {
+  id                String   @id @default(uuid()) @db.Uuid
+  survivingPatientId String  @db.Uuid
+  mergedPatientId   String   @db.Uuid
+  reason            String
+  requestedById     String   @db.Uuid
+  approvedById      String   @db.Uuid
+  /// Full snapshot of the merged record before the merge, for audit and un-merge review.
+  snapshot          Json
+  mergedAt          DateTime @default(now()) @db.Timestamptz(3)
+
+  survivingPatient Patient @relation("MergeSurvivor", fields: [survivingPatientId], references: [id])
+  mergedPatient    Patient @relation("MergeMerged", fields: [mergedPatientId], references: [id])
+
+  @@index([survivingPatientId])
+  @@index([mergedPatientId])
+  @@map("patient_merge_history")
+}
+
+// ───────────────────────────── Staff ─────────────────────────────
+
+/// A user's employment record in one hospital.
+model Staff {
+  id           String      @id @default(uuid()) @db.Uuid
+  userId       String      @db.Uuid
+  hospitalId   String      @db.Uuid
+  employeeCode String?
+  designation  String?
+  status       StaffStatus @default(ACTIVE)
+  joinedOn     DateTime?   @db.Date
+  createdAt    DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime    @updatedAt @db.Timestamptz(3)
+
+  user          User              @relation(fields: [userId], references: [id])
+  hospital      Hospital          @relation(fields: [hospitalId], references: [id])
+  departments   StaffDepartment[]
+  doctorProfile DoctorProfile?
+  nurseProfile  NurseProfile?
+
+  @@unique([userId, hospitalId])
+  @@unique([hospitalId, employeeCode])
+  @@index([hospitalId, status])
+  @@map("staff")
+}
+
+model StaffDepartment {
+  staffId      String  @db.Uuid
+  departmentId String  @db.Uuid
+  isPrimary    Boolean @default(false)
+
+  staff      Staff      @relation(fields: [staffId], references: [id])
+  department Department @relation(fields: [departmentId], references: [id])
+
+  @@id([staffId, departmentId])
+  @@index([departmentId])
+  @@map("staff_departments")
+}
+
+model DoctorProfile {
+  id                       String   @id @default(uuid()) @db.Uuid
+  staffId                  String   @unique @db.Uuid
+  specialization           String
+  qualifications           String?
+  registrationNumber       String?
+  registrationCouncil      String?
+  bio                      String?
+  /// Phase 2 moves fees to the service catalogue; kept here as a default.
+  consultationFee          Decimal? @db.Decimal(12, 2)
+  isAcceptingAppointments  Boolean  @default(true)
+  createdAt                DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime @updatedAt @db.Timestamptz(3)
+
+  staff Staff @relation(fields: [staffId], references: [id])
+
+  @@map("doctor_profiles")
+}
+
+model NurseProfile {
+  id                 String   @id @default(uuid()) @db.Uuid
+  staffId            String   @unique @db.Uuid
+  qualification      String?
+  registrationNumber String?
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @db.Timestamptz(3)
+
+  staff Staff @relation(fields: [staffId], references: [id])
+
+  @@map("nurse_profiles")
+}
+
+// ───────────────────── Audit, idempotency, outbox ─────────────────────
+
+/// Append-only. UPDATE/DELETE are rejected by trigger `audit_logs_append_only`.
+/// Never store PHI in metadata: ids and field names only.
+model AuditLog {
+  id             String       @id @default(uuid()) @db.Uuid
+  occurredAt     DateTime     @default(now()) @db.Timestamptz(3)
+  actorType      ActorType
+  actorUserId    String?      @db.Uuid
+  action         String
+  entityType     String
+  entityId       String?
+  organizationId String?      @db.Uuid
+  hospitalId     String?      @db.Uuid
+  outcome        AuditOutcome @default(SUCCESS)
+  /// membership | organization | support | self | platform
+  accessVia      String?
+  requestId      String?
+  ipAddress      String?
+  userAgent      String?
+  metadata       Json?
+
+  @@index([hospitalId, occurredAt])
+  @@index([actorUserId, occurredAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+model IdempotencyKey {
+  id             String   @id @default(uuid()) @db.Uuid
+  /// e.g. "<userId>:POST /payments"
+  scope          String
+  key            String
+  requestHash    String
+  responseStatus Int?
+  responseBody   Json?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt      DateTime @db.Timestamptz(3)
+
+  @@unique([scope, key])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
+}
+
+model SystemError {
+  id         String   @id @default(uuid()) @db.Uuid
+  occurredAt DateTime @default(now()) @db.Timestamptz(3)
+  source     String
+  code       String
+  message    String
+  requestId  String?
+  context    Json?
+
+  @@index([occurredAt])
+  @@map("system_errors")
+}
+
+/// Written in the same transaction as the domain change; relayed to queues/realtime (Phase 7).
+model TransactionalOutbox {
+  id            String       @id @default(uuid()) @db.Uuid
+  eventType     String
+  aggregateType String
+  aggregateId   String
+  hospitalId    String?      @db.Uuid
+  payload       Json
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  availableAt   DateTime     @default(now()) @db.Timestamptz(3)
+  publishedAt   DateTime?    @db.Timestamptz(3)
+  lastError     String?
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([status, availableAt])
+  @@map("transactional_outbox")
+}

@@ -1,0 +1,62 @@
+/** Shared API contract types used by the API and all clients. */
+
+export interface ApiErrorBody {
+  error: {
+    /** Stable machine-readable code, e.g. AUTH_INVALID_CREDENTIALS. */
+    code: string;
+    message: string;
+    statusCode: number;
+    requestId?: string;
+    details?: unknown;
+  };
+}
+
+export interface Paginated<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+export interface AuthTokens {
+  accessToken: string;
+  refreshToken: string;
+  /** Access token lifetime in seconds. */
+  expiresIn: number;
+  tokenType: 'Bearer';
+}
+
+export type LoginResponse =
+  | ({ mfaRequired: false } & AuthTokens & { mfaEnrollmentRequired: boolean })
+  | { mfaRequired: true; challengeToken: string };
+
+export type UserType = 'STAFF' | 'PATIENT' | 'PLATFORM';
+
+export interface MeResponse {
+  id: string;
+  email: string;
+  fullName: string;
+  userType: UserType;
+  emailVerified: boolean;
+  mfaEnabled: boolean;
+  mfaEnrollmentRequired: boolean;
+  platformPermissions: string[];
+  hospitals: Array<{
+    hospitalId: string;
+    organizationId: string;
+    name: string;
+    code: string;
+    status: 'ACTIVE' | 'SUSPENDED' | 'INACTIVE';
+    roles: string[];
+  }>;
+  patient?: { id: string; globalPatientId: string };
+}
+
+export interface HospitalSummary {
+  id: string;
+  organizationId: string;
+  code: string;
+  name: string;
+  status: 'ACTIVE' | 'SUSPENDED' | 'INACTIVE';
+  timezone: string;
+}

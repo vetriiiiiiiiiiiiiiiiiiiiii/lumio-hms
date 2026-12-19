@@ -1,0 +1,24 @@
+import { Prisma, PrismaClient } from '@prisma/client';
+import { formatReadableId, type ReadableIdKind } from '@lumio/shared-utils';
+
+export * from '@prisma/client';
+
+/**
+ * PostgreSQL sequences backing readable business identifiers. Each is created in a migration.
+ * Phase 1 creates patient_global_id_seq; later phases add their sequences with their tables.
+ */
+export const READABLE_ID_SEQUENCES: Partial<Record<ReadableIdKind, string>> = {
+  PATIENT: 'patient_global_id_seq',
+};
+
+type SqlClient = Pick<PrismaClient, '$queryRaw'> | Prisma.TransactionClient;
+
+/** Allocates the next readable id (e.g. LUM-P-000001). Safe under concurrency. */
+export async function nextReadableId(db: SqlClient, kind: ReadableIdKind): Promise<string> {
+  const seq = READABLE_ID_SEQUENCES[kind];
+  if (!seq) throw new Error(`No sequence configured for readable id kind ${kind}`);
+  const rows = await db.$queryRaw<{ value: bigint }[]>`SELECT nextval(${seq}::regclass) AS value`;
+  const value = rows[0]?.value;
+  if (value === undefined) throw new Error(`Sequence ${seq} returned no value`);
+  return formatReadableId(kind, value);
+}

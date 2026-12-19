@@ -1,0 +1,36 @@
+# Lumio HMS — Environment Variables
+
+The API validates all variables at boot (`apps/api/src/common/config/env.ts`) and refuses to start
+on invalid values. Copy `.env.example` → `.env` (git-ignored). Production injects variables
+through the Docker Compose `.env` on the server, never through the repository.
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `NODE_ENV` | | `development` | `development` \| `test` \| `production` |
+| `PORT` | | `4000` | API port |
+| `TRUST_PROXY` | | `false` | `true` behind Nginx so client IPs are correct |
+| `DATABASE_URL` | ✓ | | PostgreSQL connection string |
+| `JWT_ACCESS_SECRET` | ✓ | | ≥ 32 chars. `openssl rand -base64 48` |
+| `JWT_MFA_CHALLENGE_SECRET` | ✓ | | ≥ 32 chars, different from the access secret |
+| `FIELD_ENCRYPTION_KEY` | ✓ | | 32 bytes base64 (`openssl rand -base64 32`). Encrypts MFA secrets. **Losing it disables all MFA enrolments.** |
+| `ACCESS_TOKEN_TTL_SECONDS` | | `900` | 60–3600 |
+| `REFRESH_TOKEN_TTL_DAYS` | | `30` | |
+| `SESSION_ABSOLUTE_TTL_DAYS` | | `30` | Hard session lifetime |
+| `ENFORCE_PRIVILEGED_MFA` | | `true` | Must be `true` in production |
+| `LOGIN_MAX_FAILURES` / `LOGIN_LOCK_MINUTES` | | `5` / `15` | Lockout policy |
+| `THROTTLE_DEFAULT_PER_MINUTE` | | `300` | Per-IP global rate limit |
+| `THROTTLE_AUTH_PER_MINUTE` | | `10` | Per-IP limit on credential endpoints |
+| `CORS_ORIGINS` | | empty | Comma-separated allowlist (no `*` in production) |
+| `PUBLIC_PORTAL_URL` | ✓ | | Base URL for patient links (https in production) |
+| `STAFF_APP_URL` | ✓ | | Base URL for staff links (https in production) |
+| `EMAIL_FROM` | ✓ | | Sender, e.g. `Lumio HMS <no-reply@yourdomain>` (domain verified in Resend) |
+| `RESEND_API_KEY` | | | Without it, emails are **not sent** and the API logs that explicitly |
+| `SWAGGER_ENABLED` | | on except production | Expose `/api/docs` |
+| `CONSENT_TERMS_VERSION` | | `2026-12` | Version recorded with registration consent |
+| `SEED_ADMIN_PASSWORD` | dev only | | Password for demo seed users (`pnpm --filter @lumio/db seed:demo`) |
+| `TEST_DATABASE_URL` | CI only | | Use an existing PostgreSQL for e2e tests instead of the embedded one |
+| `LOCAL_PG_PORT` | | `5433` | Port for `pnpm db:local` |
+
+Reserved for later phases (not read yet): `REDIS_URL`, `S3_ENDPOINT`, `S3_BUCKET`,
+`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `SENTRY_DSN`, `SMS_*`, `WHATSAPP_*`, `TELEPHONY_*`,
+`STT_*`, `TTS_*`, `LLM_*`, `PAYMENT_*`.

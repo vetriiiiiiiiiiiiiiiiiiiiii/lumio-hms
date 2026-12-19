@@ -1,0 +1,65 @@
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, Reflector } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AuditModule } from './audit/audit.module';
+import { AuthModule } from './auth/auth.module';
+import { JwtAuthGuard } from './common/auth/jwt-auth.guard';
+import { PermissionsGuard } from './common/auth/permissions.guard';
+import { AUTH_THROTTLE } from './common/auth/decorators';
+import { ConfigModule } from './common/config/config.module';
+import { APP_CONFIG, type AppConfig } from './common/config/env';
+import { HttpExceptionFilter } from './common/http/http-exception.filter';
+import { RequestIdMiddleware } from './common/http/request-id.middleware';
+import { PrismaModule } from './common/prisma/prisma.module';
+import { DepartmentsModule } from './departments/departments.module';
+import { HealthModule } from './health/health.module';
+import { HospitalsModule } from './hospitals/hospitals.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { OrganizationsModule } from './organizations/organizations.module';
+import { PatientsModule } from './patients/patients.module';
+import { StaffModule } from './staff/staff.module';
+
+const reflector = new Reflector();
+
+@Module({
+  imports: [
+    ConfigModule,
+    PrismaModule,
+    ThrottlerModule.forRootAsync({
+      inject: [APP_CONFIG],
+      useFactory: (config: AppConfig) => ({
+        throttlers: [
+          { name: 'default', ttl: 60_000, limit: config.THROTTLE_DEFAULT_PER_MINUTE },
+          {
+            name: 'auth',
+            ttl: 60_000,
+            limit: config.THROTTLE_AUTH_PER_MINUTE,
+            // Applies only to handlers marked @AuthRateLimit().
+            skipIf: (ctx) => !reflector.get<boolean>(AUTH_THROTTLE, ctx.getHandler()),
+          },
+        ],
+      }),
+    }),
+    AuditModule,
+    NotificationsModule,
+    AuthModule,
+    HealthModule,
+    OrganizationsModule,
+    HospitalsModule,
+    DepartmentsModule,
+    StaffModule,
+    PatientsModule,
+  ],
+  providers: [
+    // Order matters: rate limit → authenticate → authorize.
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: PermissionsGuard },
+    { provide: APP_FILTER, useClass: HttpExceptionFilter },
+  ],
+})
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(RequestIdMiddleware).forRoutes('*');
+  }
+}

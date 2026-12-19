@@ -1,0 +1,66 @@
+# Lumio HMS — single-VPS deployment (see docs/DEPLOYMENT.md).
+# Secrets come from .env (never committed). PostgreSQL and Redis are not exposed publicly.
+# NOTE: written in Phase 1 but not yet run (no Docker on the dev machine); verified in Phase 9.
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lumio_hms
+      POSTGRES_USER: lumio
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lumio -d lumio_hms"]
+      interval: 10s
+      retries: 5
+    networks: [internal]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD}"]
+    volumes:
+      - redisdata:/data
+    networks: [internal]
+
+  migrate:
+    build: { context: ., dockerfile: infrastructure/docker/api.Dockerfile }
+    command: ["npx", "prisma", "migrate", "deploy", "--schema", "schema.prisma"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://lumio:${POSTGRES_PASSWORD}@postgres:5432/lumio_hms?schema=public
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [internal]
+    restart: "no"
+
+  api:
+    build: { context: ., dockerfile: infrastructure/docker/api.Dockerfile }
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      TRUST_PROXY: "true"
+      DATABASE_URL: postgresql://lumio:${POSTGRES_PASSWORD}@postgres:5432/lumio_hms?schema=public
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    networks: [internal]
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./infrastructure/nginx/lumio-hms.conf:/etc/nginx/conf.d/default.conf:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    depends_on: [api]
+    networks: [internal]
+
+volumes:
+  pgdata:
+  redisdata:
+
+networks:
+  internal:

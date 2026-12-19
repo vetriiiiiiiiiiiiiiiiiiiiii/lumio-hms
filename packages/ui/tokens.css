@@ -1,0 +1,17 @@
+/* Lumio HMS design tokens as CSS custom properties. Keep in sync with src/tokens.ts. */
+:root {
+  --lumio-primary: #087f68;
+  --lumio-primary-hover: #066b58;
+  --lumio-primary-subtle: #e6f3f0;
+  --lumio-navy: #172b3a;
+  --lumio-bg: #f5f7f8;
+  --lumio-surface: #ffffff;
+  --lumio-text: #18252e;
+  --lumio-text-muted: #687782;
+  --lumio-success: #16845b;
+  --lumio-warning: #d99a27;
+  --lumio-critical: #d64545;
+  --lumio-border: #e3e9ec;
+  --lumio-font: Inter, 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --lumio-radius: 6px;
+}
