@@ -119,6 +119,12 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
     await inDept((await addStaff(`stores.${code}@lumio.local`, 'Karthik Subramani', 'INVENTORY_MANAGER', 'Stores in-charge')).id, 'PHARM');
     await inDept((await addStaff(`billing.${code}@lumio.local`, 'Deepa Murugan', 'BILLING_STAFF', 'Cashier')).id, 'BILL');
     await seedPharmacyCatalogue(prisma, h.id, pharmacist.id);
+    await addStaff(`nurse.${code}@lumio.local`, 'Revathi Krishnan', 'NURSE', 'Staff nurse');
+    // DEMO wards and rates: placeholders the hospital replaces with its own.
+    for (const w of [{ code: 'GW', name: 'General Ward', type: 'GENERAL' as const, dailyRate: 1200, beds: ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8'] }, { code: 'PVT', name: 'Private Rooms', type: 'PRIVATE' as const, dailyRate: 3500, beds: ['P1', 'P2', 'P3'] }, { code: 'ICU', name: 'Intensive Care Unit', type: 'ICU' as const, dailyRate: 8000, beds: ['ICU1', 'ICU2'] }]) {
+      const ward = await prisma.ward.upsert({ where: { hospitalId_code: { hospitalId: h.id, code: w.code } }, create: { hospitalId: h.id, code: w.code, name: w.name, type: w.type, dailyRate: w.dailyRate }, update: {} });
+      for (const b of w.beds) await prisma.bed.upsert({ where: { wardId_code: { wardId: ward.id, code: b } }, create: { hospitalId: h.id, wardId: ward.id, code: b }, update: {} });
+    }
     const doctors = [
       { email: `dr.meena.${code}@lumio.local`, name: 'Dr Meena Krishnan', dept: 'CARDIO', specialization: 'Cardiology', qualifications: 'MBBS, MD, DM (Cardiology)', fee: 800 },
       { email: `dr.arun.${code}@lumio.local`, name: 'Dr Arun Prakash', dept: 'GEN-MED', specialization: 'General Medicine', qualifications: 'MBBS, MD', fee: 400 },
@@ -137,5 +143,5 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
       }
     }
   }
-  console.log('Demo data ready: 1 organization, 2 hospitals, platform admin, and per hospital an admin, a receptionist, 2 doctors with OPD schedules (Mon–Sat 09:00–13:00, 16:00–19:00), lab, radiology, pharmacy, stores and billing staff, a demo lab/radiology catalogue, and demo medicines with opening stock and billable services.');
+  console.log('Demo data ready: 1 organization, 2 hospitals, platform admin, and per hospital an admin, a receptionist, 2 doctors with OPD schedules (Mon–Sat 09:00–13:00, 16:00–19:00), lab, radiology, pharmacy, stores, billing and nursing staff, demo wards and beds, a demo lab/radiology catalogue, and demo medicines with opening stock and billable services.');
 }

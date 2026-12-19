@@ -87,7 +87,7 @@ export default function PatientDashboard() {
                     ))}</ul>
                   )}
                 </div>
-                <div className="mt-6"><h2 className="text-base font-semibold text-navy">My health records</h2><span className="mt-2 flex flex-wrap gap-2"><Link href="/patient/reports" className="btn-secondary">Lab & scan reports</Link><Link href="/patient/medicines" className="btn-secondary">Medicines</Link><Link href="/patient/bills" className="btn-secondary">Bills</Link><Link href="/patient/records" className="btn-secondary">Visits, prescriptions & journey</Link></span></div>
+                <div className="mt-6"><h2 className="text-base font-semibold text-navy">My health records</h2><span className="mt-2 flex flex-wrap gap-2"><Link href="/patient/reports" className="btn-secondary">Lab & scan reports</Link><Link href="/patient/medicines" className="btn-secondary">Medicines</Link><Link href="/patient/bills" className="btn-secondary">Bills</Link><Link href="/patient/stays" className="btn-secondary">Hospital stays</Link><Link href="/patient/records" className="btn-secondary">Visits, prescriptions & journey</Link></span></div>
               </section>
             </div>
 

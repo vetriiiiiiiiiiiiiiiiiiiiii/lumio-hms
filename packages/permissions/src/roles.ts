@@ -26,6 +26,7 @@ const HOSPITAL_ADMIN_CORE = [
   'lab.catalogue.manage',
   'radiology.catalogue.manage',
   'bed.manage',
+  'nursing.assign',
   'notification.manage',
   'voice_agent.manage',
   'voice_agent.calls.read',
@@ -93,7 +94,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     scope: 'HOSPITAL',
     description: 'Front desk: registration, appointments, check-in and queues.',
     requiresMfa: false,
-    permissions: [...RECEPTION_CORE, 'patient.update', 'billing.invoice.read'],
+    permissions: [...RECEPTION_CORE, 'patient.update', 'billing.invoice.read', 'admission.read', 'admission.manage'],
   },
   {
     code: 'DOCTOR',
@@ -119,6 +120,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       'radiology.order.read',
       'admission.read',
       'admission.manage',
+      'admission.discharge.approve',
     ],
   },
   {
@@ -200,6 +202,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       'consultation.read',
       'nursing.observation.write',
       'nursing.medication.administer',
+      'nursing.assign',
       'queue.read',
     ],
   },

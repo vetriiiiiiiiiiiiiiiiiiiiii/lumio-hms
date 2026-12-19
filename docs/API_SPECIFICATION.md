@@ -273,6 +273,30 @@ Error codes: `CODE_TAKEN`, `NAME_TAKEN`, `WAREHOUSE_NOT_FOUND`, `SUPPLIER_NOT_FO
 `PAYMENTS_HELD`, `OVERPAYMENT`, `NO_OPEN_SESSION`, `IDEMPOTENCY_KEY_REUSED`, `PAYMENT_NOT_ON_INVOICE`, `REFUND_EXCEEDS_PAYMENT`,
 `SESSION_ALREADY_OPEN`.
 
+### IPD and nursing (Phase 6) — under `/hospitals/:hospitalId`
+| Method | Path | Access |
+|---|---|---|
+| GET | `/wards`, `/beds?wardId=&status=` | `hospital.read` + (`admission.read` or `bed.manage`) |
+| POST / PATCH | `/wards`, `/wards/:id`; POST `/wards/:id/beds` | `bed.manage` |
+| PUT | `/beds/:id/status` (AVAILABLE / CLEANING / MAINTENANCE) | `bed.manage`, or ward staff for cleaning |
+| GET | `/admissions?status=current\|all\|…&q=&wardId=&mine=`, `/admissions/:id` | `admission.read` |
+| POST | `/admissions`, `/admissions/:id/admit`, `/transfer`, `/cancel`, `/discharge` | `admission.manage` |
+| POST | `/admissions/:id/approve-discharge`; PUT `/discharge-summary`; POST `/discharge-summary/finalize`, `/release` | `admission.discharge.approve` (attending doctor only) |
+| GET | `/nurses`; POST `/admissions/:id/nurses`; DELETE `/admissions/:id/nurses/:assignmentId` | `nursing.assign` |
+| GET | `/admissions/:id/chart?breakGlassReason=`, `/admissions/:id/mar?date=` | `patient.clinical.read` + care relationship |
+| POST | `/admissions/:id/observations` | `nursing.observation.write` (assigned nurse) |
+| POST | `/admissions/:id/notes` | nurse or doctor caring for the patient |
+| POST | `/admissions/:id/medication-orders`, `/medication-orders/:orderId/stop` | `prescription.create` (doctor caring for the patient) |
+| POST | `/admissions/:id/administrations` | `nursing.medication.administer` (assigned nurse) |
+
+Patient portal: `GET /patients/me/admissions` (`self.records.read`) — discharge summary only when released.
+
+Error codes: `CODE_TAKEN`, `WARD_OCCUPIED`, `BED_OCCUPIED`, `BED_MANAGE_REQUIRED`, `PATIENT_MERGED`, `ATTENDING_DOCTOR_REQUIRED`,
+`DEPARTMENT_REQUIRED`, `VISIT_PATIENT_MISMATCH`, `ALREADY_ADMITTED`, `BED_NOT_AVAILABLE`, `SAME_BED`, `ADMISSION_NOT_ACTIVE`,
+`NOT_ATTENDING_DOCTOR`, `DISCHARGE_SUMMARY_REQUIRED`, `DISCHARGE_NOT_APPROVED`, `NOT_A_NURSE`, `ALREADY_ASSIGNED`, `NOT_ASSIGNED`,
+`TIME_IN_FUTURE`, `BEFORE_ADMISSION`, `ORDER_STOPPED`, `NOT_A_SCHEDULED_DOSE`, `DOSE_REQUIRED`, `INVALID_ADMINISTRATION`,
+`DOSE_ALREADY_RECORDED`, `SUMMARY_FINAL`, `NO_SUMMARY`, `SUMMARY_NOT_FINAL`.
+
 ### Other
 | Method | Path | Access |
 |---|---|---|
@@ -280,6 +304,5 @@ Error codes: `CODE_TAKEN`, `NAME_TAKEN`, `WAREHOUSE_NOT_FOUND`, `SUPPLIER_NOT_FO
 | GET | `/patients/me` | patient (`self.profile.manage`) |
 
 ## Planned route groups
-`/admissions`, `/nursing`,
 `/documents`, `/notifications`, `/reports`, `/voice-agent`, `/integrations`. These follow the same
 scope and permission model and are added phase by phase.

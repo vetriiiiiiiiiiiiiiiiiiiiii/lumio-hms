@@ -19,6 +19,7 @@ import { Errors } from '../common/http/app-exception';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { clinicalEvent } from '../clinical/events';
 import { has, num, requireAny, requireStaff, type ClinicalCtx, type Db, type Tx } from '../clinical/context';
+import { bedDays } from '../ipd/admissions.service';
 import { hospitalToday, toMedicineView } from '../pharmacy/inventory.service';
 import { lineAmounts, paise, rupees, zonedDayRange } from './money';
 
@@ -157,7 +158,8 @@ export class BillingService {
     if (!visit) throw Errors.notFound('Visit');
     const charges: Charge[] = [];
     const fee = num(visit.doctor.doctorProfile?.consultationFee);
-    if (fee && fee > 0) charges.push({ sourceType: 'CONSULTATION', sourceId: visit.id, description: `Consultation — ${visit.doctor.user.fullName}`, quantity: 1, unitPrice: fee, taxRatePercent: 0 });
+    // Inpatient visits are billed for bed days (below) and services; the OPD consultation fee does not apply.
+    if (visit.type === 'OPD' && fee && fee > 0) charges.push({ sourceType: 'CONSULTATION', sourceId: visit.id, description: `Consultation — ${visit.doctor.user.fullName}`, quantity: 1, unitPrice: fee, taxRatePercent: 0 });
     const labItems = await db.labOrderItem.findMany({ where: { order: { visitId, hospitalId }, status: { not: 'CANCELLED' } }, include: { order: { select: { orderNumber: true } } }, orderBy: { createdAt: 'asc' } });
     for (const l of labItems) charges.push({ sourceType: 'LAB_TEST', sourceId: l.id, description: `Lab: ${l.testName} (${l.order.orderNumber})`, quantity: 1, unitPrice: num(l.priceSnapshot)!, taxRatePercent: 0 });
     const scans = await db.radiologyOrder.findMany({ where: { visitId, hospitalId, status: { not: 'CANCELLED' } }, orderBy: { createdAt: 'asc' } });
@@ -168,6 +170,12 @@ export class BillingService {
     });
     for (const a of meds) {
       charges.push({ sourceType: 'MEDICINE', sourceId: a.id, description: `${toMedicineView(a.batch.medicine).label} · batch ${a.batch.batchNumber}`, quantity: a.quantity, unitPrice: num(a.unitPrice)!, taxRatePercent: num(a.batch.medicine.taxRatePercent)! });
+    }
+    // Bed stays that have ended (on transfer or discharge), at the ward rate copied when the stay began.
+    const stays = await db.bedAllocation.findMany({ where: { endAt: { not: null }, admission: { visitId, hospitalId } }, include: { bed: { include: { ward: { select: { name: true } } } } }, orderBy: { startAt: 'asc' } });
+    for (const b of stays) {
+      const days = bedDays(b.startAt, b.endAt!);
+      charges.push({ sourceType: 'BED', sourceId: b.id, description: `Bed ${b.bed.code}, ${b.bed.ward.name} · ${b.startAt.toISOString().slice(0, 10)} to ${b.endAt!.toISOString().slice(0, 10)}`, quantity: days, unitPrice: num(b.dailyRate)!, taxRatePercent: 0 });
     }
     const billed = await db.invoiceItem.findMany({ where: { active: true, sourceId: { in: charges.map((c) => c.sourceId) } }, select: { sourceType: true, sourceId: true } });
     const taken = new Set(billed.map((b) => `${b.sourceType}:${b.sourceId}`));

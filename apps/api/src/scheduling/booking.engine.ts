@@ -355,7 +355,7 @@ export class BookingEngine implements OnModuleInit, OnModuleDestroy {
 
     // Token numbers are per doctor per day. The advisory lock serializes concurrent check-ins.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${hospitalId}:${a.doctorStaffId}:${today}`}))`;
-    const last = await tx.visit.aggregate({ where: { hospitalId, doctorStaffId: a.doctorStaffId, queueDate: dateOnly(today) }, _max: { tokenNumber: true } });
+    const last = await tx.visit.aggregate({ where: { hospitalId, doctorStaffId: a.doctorStaffId, queueDate: dateOnly(today), type: 'OPD' }, _max: { tokenNumber: true } });
     const visit = await tx.visit.create({
       data: {
         visitNumber: await nextReadableId(tx, 'VISIT'),

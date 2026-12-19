@@ -8,10 +8,53 @@ released as v0.2.0 (2026-12-19).** **Phase 2 — Patients & Appointments: comple
 **Phase 3 — Doctors & OPD consultations: complete (2026-12-19).**
 **Phase 4 — Laboratory & radiology: complete (2026-12-19).**
 **Phase 5 — Pharmacy, inventory & billing: complete (2026-12-19).**
+**Phase 6 — IPD & nursing: complete (2026-12-19).**
 Server deploy is still waiting on the owner's one-time setup (docs/DEPLOYMENT.md).
-Next: **Phase 6 — IPD & nursing.**
+Next: **Phase 7 — notifications, realtime and AI voice.**
 
-Automated tests: **3,131** (533 unit + 2,598 API e2e against real PostgreSQL).
+Automated tests: **3,597** (575 unit + 3,022 API e2e against real PostgreSQL).
+
+## Phase 6 log (2026-12-19)
+### Delivered
+- **Schema** (`20261219125358_phase6_ipd_nursing`, `20261219130500_phase6_ipd_visit_token`): wards (daily rate),
+  beds (status), admissions (`LUM-ADM-…`), bed allocations with a rate snapshot, nursing assignments,
+  observations, notes, medication orders, medication administrations and discharge summaries. Visits gain type
+  `IPD` (token 0, kept out of the OPD queue and doctor worklist); invoice items gain source `BED`.
+- **Database rules:** one open stay per bed and per admission, and a GiST exclusion constraint so two stays of
+  one bed can never overlap; one open admission per patient; admission state check; observations, notes and
+  dose records are append-only; admissions, bed stays and medication orders are never deleted; a closed bed
+  stay, a stopped medication order and a signed discharge summary are frozen.
+- **Admissions:** request (doctor, or admission desk naming a doctor) → admit to a free bed (opens the IPD visit)
+  → transfer (old bed goes to cleaning) → attending doctor signs the discharge summary and approves → discharge
+  (bed released for cleaning, nurse assignments ended, medication stopped, visit completed). Unpaid bills are
+  reported at discharge, never blocking it.
+- **Nursing:** assign nurses; only the assigned nurse (or audited break-glass) sees and writes the chart;
+  observations with range checks; notes and shift handovers; medication chart (MAR) with due/overdue doses,
+  given / withheld / missed with reason and staff, as-needed doses; one record per scheduled dose.
+- **Billing:** each ended bed stay bills `ceil(hours/24)` days (minimum 1) at the rate copied when the stay began;
+  IPD visits carry no OPD consultation fee.
+- **Patient side:** `GET /patients/me/admissions` and the website's "My hospital stays" page; the discharge
+  summary appears only once signed and released. Admission events are on the patient timeline.
+- **Permissions:** new `admission.discharge.approve` (doctor) and `nursing.assign` (nurse, hospital admin);
+  receptionist gains `admission.read`/`admission.manage` (admission desk).
+- **Hospital app:** Wards & IPD — bed board (mark clean, out of service), admissions list, request/admit/
+  transfer/cancel/discharge, nurse assignment, observations, notes, medication chart, discharge summary;
+  Wards & beds setup for administrators. Nurses land on the bed board.
+- **Demo seed:** a nurse per hospital and DEMO wards (general, private, ICU) with placeholder rates.
+
+### Verification (2026-12-19)
+- `ipd.e2e-spec.ts` 73 tests (incl. a concurrent admit race for one bed, database constraint checks, MAR,
+  discharge and bed billing); `rbac-phase6.e2e-spec.ts` 351 tests (every IPD route × every hospital role,
+  hospital isolation, unauthenticated, patient token). Unit: `bed-days.spec.ts`, `ipd.spec.ts`.
+- Full e2e: **3,022/3,022** in 17 suites. `pnpm turbo run build typecheck lint test --force`: 32/32.
+- Browser: nurse signed in, saw the bed board with the demo inpatient (LUM-ADM-000001), opened the chart,
+  recorded the 20:00 dose; observations and SpO₂ warning colour shown.
+
+### Known issues (Phase 6)
+- No printable discharge summary PDF yet (the portal page prints from the browser); PDFs come with Phase 8.
+- Medication orders are free text, not linked to the pharmacy catalogue or ward stock issue.
+- Bed days are counted per stay; there is no midnight-census billing rule option yet.
+- A demo nurse is the in-charge too; there is no separate charge-nurse role.
 
 ## Phase 5 log (2026-12-19)
 ### Delivered
@@ -303,13 +346,12 @@ The machine had Node 22.23 and npm, but no pnpm (corepack is available), Docker,
 | Monitoring | Sentry DSN (Phase 9) |
 | ABDM | Sandbox registration (optional, later) |
 
-## Next: Phase 6 — IPD & nursing (planned order)
-1. Wards and beds with status and cleaning; admission request → approval → admission number; bed
-   allocation that cannot double-book (exclusion constraint); transfers with history.
-2. Nursing assignments, observations/vitals, notes, shift handover, medication administration
-   (due/administered/withheld/missed with reason and staff).
-3. Discharge: doctor approval, discharge summary, IPD running bill into billing, bed release.
-4. Hospital app screens, portal admission view; e2e + RBAC matrix.
+## Next: Phase 7 — communication & AI voice (planned order)
+1. Outbox worker that delivers events to notifications (portal inbox, email via Resend, SMS and WhatsApp
+   adapters), with preferences, templates, delivery status, retries and idempotency.
+2. Socket.IO with hospital-scoped, permission-checked rooms fed from the outbox.
+3. Voice tables and provider-independent adapters (telephony, STT, TTS, LLM) marked "not connected";
+   the AI receptionist's backend tools on the unified booking engine; emergency and handover rules; tests.
 
 ## How to resume
 ```bash

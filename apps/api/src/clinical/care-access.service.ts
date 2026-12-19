@@ -20,7 +20,7 @@ export class CareAccessService {
   async hasCareRelationship(staffId: string | null, hospitalId: string, patientId: string, db: Db = this.prisma): Promise<boolean> {
     if (!staffId) return false;
     const since = new Date(Date.now() - 365 * 86_400_000);
-    const [visit, appt, referral] = await Promise.all([
+    const [visit, appt, referral, nursing] = await Promise.all([
       db.visit.findFirst({ where: { hospitalId, patientId, doctorStaffId: staffId }, select: { id: true } }),
       db.appointment.findFirst({
         where: { hospitalId, patientId, doctorStaffId: staffId, startAt: { gte: since }, status: { notIn: ['CANCELLED', 'RESCHEDULED'] } },
@@ -35,8 +35,10 @@ export class CareAccessService {
         },
         select: { id: true },
       }),
+      // A nurse currently assigned to the patient's admission here.
+      db.nursingAssignment.findFirst({ where: { hospitalId, nurseStaffId: staffId, endAt: null, admission: { patientId, status: { in: ['ADMITTED', 'DISCHARGE_APPROVED'] } } }, select: { id: true } }),
     ]);
-    return Boolean(visit || appt || referral);
+    return Boolean(visit || appt || referral || nursing);
   }
 
   /** Throws unless the caller may read this patient's clinical record here. Audits every read. */

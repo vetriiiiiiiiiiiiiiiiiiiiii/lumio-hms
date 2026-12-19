@@ -183,5 +183,27 @@ Concurrency: preparing a dispensation reserves each batch with a row-locked
 `UPDATE … SET reserved = reserved + LEAST(wanted, quantity − reserved)`, so two pharmacists can never
 reserve the same units. Payments lock the invoice row; a duplicate idempotency key replays the first result.
 
+## Phase 6 entities (`20261219125358_phase6_ipd_nursing`, `20261219130500_phase6_ipd_visit_token`)
+| Model | Notes |
+|---|---|
+| `Ward` | Per hospital, unique code, type, `dailyRate` (CHECK ≥ 0). |
+| `Bed` | Unique code per ward; status AVAILABLE / OCCUPIED / CLEANING / MAINTENANCE. |
+| `Admission` | `LUM-ADM-…` (sequence `admission_number_seq`); REQUESTED → ADMITTED → DISCHARGE_APPROVED → DISCHARGED, or CANCELLED; `visitId` is the IPD visit; never deleted. |
+| `BedAllocation` | One row per bed stay with the rate copied at the start; only `endAt`/`endedById` may be set once; never deleted. |
+| `NursingAssignment` | Nurse ↔ admission, open while `endAt` is null; also grants care access. |
+| `NursingObservation`, `NursingNote` | Append-only. |
+| `MedicationOrder` | Schedule times (HH:MM) or as-needed; never edited, only stopped; never deleted. |
+| `MedicationAdministration` | Append-only; unique (`orderId`, `scheduledFor`) so a dose is recorded once. |
+| `DischargeSummary` | One per admission; DRAFT → FINAL; FINAL frozen except switching `releasedToPatient` on. |
+
+Hand-written SQL: partial unique `admissions_one_active_uq` (one REQUESTED/ADMITTED/DISCHARGE_APPROVED admission
+per patient and hospital); `admissions_state_chk` (timestamps match the status); partial unique
+`bed_allocations_bed_open_uq` and `bed_allocations_admission_open_uq`; `btree_gist` and the exclusion constraint
+`bed_allocations_no_overlap` (`bedId` WITH =, `tstzrange(startAt, endAt)` WITH &&); `nursing_assignments_open_uq`;
+observation range checks requiring at least one value; medication order schedule and administration reason
+checks; append-only and no-delete triggers; guards `bed_allocations_guard`, `medication_orders_guard` and
+`discharge_summaries_guard`. Visits: `visits_opd_token_uq` (unique token per doctor and day for OPD only) and
+`visits_token_chk` (OPD token ≥ 1, other types token 0).
+
 ## Planned (later migrations)
-IPD (bed allocation exclusion constraint), notifications, documents, and the AI voice tables listed in the master brief §20.
+Notifications, documents, and the AI voice tables listed in the master brief §20.

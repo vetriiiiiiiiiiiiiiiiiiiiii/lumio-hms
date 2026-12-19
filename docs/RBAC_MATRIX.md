@@ -87,9 +87,11 @@
 | `billing.discount.approve` — Approve discounts | HOSPITAL | ● |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |
 | `billing.refund.process` — Process refunds | HOSPITAL | ● |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |
 | `billing.reconcile` — Cashier sessions and reconciliation | HOSPITAL | ● |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |
-| `admission.read` — View admissions | HOSPITAL |  |  |  | ✓ |  | ✓ |  |  |  |  |  |  |  | ✓ |  |
-| `admission.manage` — Admit, transfer and discharge patients | HOSPITAL | ● |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |
+| `admission.read` — View admissions | HOSPITAL |  |  |  | ✓ | ✓ | ✓ |  |  |  |  |  |  |  | ✓ |  |
+| `admission.manage` — Admit, transfer and discharge patients | HOSPITAL | ● |  |  |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |
+| `admission.discharge.approve` — Approve discharge and sign discharge summaries | HOSPITAL | ● |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |
 | `bed.manage` — Manage wards and beds | HOSPITAL |  |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |
+| `nursing.assign` — Assign nurses to inpatients | HOSPITAL |  |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  | ✓ |  |
 | `nursing.observation.write` — Record nursing observations and notes | HOSPITAL | ● |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  |
 | `nursing.medication.administer` — Record medication administration | HOSPITAL | ● |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  |
 | `notification.manage` — Manage notification templates and preferences | HOSPITAL |  |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |

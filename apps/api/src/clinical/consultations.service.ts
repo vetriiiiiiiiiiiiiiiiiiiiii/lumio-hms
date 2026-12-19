@@ -329,7 +329,7 @@ export class ConsultationsService {
   async worklist(ctx: ClinicalCtx, date: Date) {
     const staffId = requireStaff(ctx);
     const visits = await this.prisma.visit.findMany({
-      where: { hospitalId: ctx.scope.hospitalId, doctorStaffId: staffId, queueDate: date },
+      where: { hospitalId: ctx.scope.hospitalId, doctorStaffId: staffId, queueDate: date, type: 'OPD' },
       orderBy: { tokenNumber: 'asc' },
       include: {
         patient: { select: { id: true, globalPatientId: true, fullName: true, dateOfBirth: true, gender: true } },

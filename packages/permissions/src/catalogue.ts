@@ -112,7 +112,9 @@ export const PERMISSION_DEFINITIONS = [
   // IPD & nursing
   def('admission.read', 'HOSPITAL', 'View admissions'),
   def('admission.manage', 'HOSPITAL', 'Admit, transfer and discharge patients', true),
+  def('admission.discharge.approve', 'HOSPITAL', 'Approve discharge and sign discharge summaries', true),
   def('bed.manage', 'HOSPITAL', 'Manage wards and beds'),
+  def('nursing.assign', 'HOSPITAL', 'Assign nurses to inpatients'),
   def('nursing.observation.write', 'HOSPITAL', 'Record nursing observations and notes', true),
   def('nursing.medication.administer', 'HOSPITAL', 'Record medication administration', true),
 

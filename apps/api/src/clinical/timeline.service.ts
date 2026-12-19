@@ -4,7 +4,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { CareAccessService } from './care-access.service';
 import type { ClinicalCtx } from './context';
 
-export type TimelineKind = 'appointment' | 'visit' | 'consultation' | 'diagnosis' | 'vital' | 'prescription' | 'follow_up' | 'referral' | 'allergy' | 'note' | 'lab' | 'radiology' | 'pharmacy' | 'billing';
+export type TimelineKind = 'appointment' | 'visit' | 'consultation' | 'diagnosis' | 'vital' | 'prescription' | 'follow_up' | 'referral' | 'allergy' | 'note' | 'lab' | 'radiology' | 'pharmacy' | 'billing' | 'admission';
 
 export interface TimelineEvent {
   /** Stable id: `${kind}:${rowId}:${suffix}` */
@@ -72,7 +72,7 @@ export class TimelineService {
       events: await this.build({
         patientId,
         hospitalIds: null,
-        kinds: new Set<TimelineKind>(['appointment', 'visit', 'consultation', 'diagnosis', 'vital', 'prescription', 'follow_up', 'lab', 'radiology', 'pharmacy', 'billing']),
+        kinds: new Set<TimelineKind>(['appointment', 'visit', 'consultation', 'diagnosis', 'vital', 'prescription', 'follow_up', 'lab', 'radiology', 'pharmacy', 'billing', 'admission']),
         patientView: true,
         limit,
       }),
@@ -282,10 +282,27 @@ export class TimelineService {
         if (i.cancelledAt) push({ id: `billing:${i.id}:cancelled`, kind: 'billing', event: 'billing.invoice.cancelled', at: i.cancelledAt, hospitalId: i.hospitalId, title: `Invoice ${i.invoiceNumber} cancelled`, detail: null, ref });
       }
     }
+    if (want('admission')) {
+      const adm = await this.prisma.admission.findMany({
+        where: { patientId: s.patientId, ...h },
+        include: { attendingDoctor: { select: { user: { select: { fullName: true } } } }, bedAllocations: { include: { bed: { include: { ward: { select: { name: true } } } } }, orderBy: { startAt: 'asc' } }, dischargeSummary: { select: { status: true, finalizedAt: true, releasedToPatient: true } } },
+      });
+      for (const a of adm) {
+        const ref = { type: 'Admission', id: a.id };
+        if (!s.patientView) push({ id: `admission:${a.id}:requested`, kind: 'admission', event: 'admission.requested', at: a.requestedAt, hospitalId: a.hospitalId, title: `Admission requested (${a.admissionNumber})`, detail: `${a.attendingDoctor.user.fullName} · ${a.reason}`, ref });
+        a.bedAllocations.forEach((b, i) => {
+          push({ id: `admission:${b.id}:bed`, kind: 'admission', event: i === 0 ? 'admission.created' : 'bed.allocated', at: b.startAt, hospitalId: a.hospitalId, title: i === 0 ? `Admitted to ${b.bed.ward.name}` : `Moved to ${b.bed.ward.name}`, detail: `Bed ${b.bed.code} · ${a.admissionNumber}`, ref });
+        });
+        if (a.dischargeApprovedAt && !s.patientView) push({ id: `admission:${a.id}:approved`, kind: 'admission', event: 'admission.discharge_approved', at: a.dischargeApprovedAt, hospitalId: a.hospitalId, title: 'Discharge approved', detail: a.attendingDoctor.user.fullName, ref });
+        if (a.dischargedAt) push({ id: `admission:${a.id}:discharged`, kind: 'admission', event: 'patient.discharged', at: a.dischargedAt, hospitalId: a.hospitalId, title: 'Discharged', detail: a.admissionNumber, ref });
+        const ds = a.dischargeSummary;
+        if (ds?.status === 'FINAL' && ds.finalizedAt && (!s.patientView || ds.releasedToPatient)) push({ id: `admission:${a.id}:summary`, kind: 'admission', event: 'discharge_summary.released', at: ds.finalizedAt, hospitalId: a.hospitalId, title: 'Discharge summary signed', detail: a.admissionNumber, ref });
+      }
+    }
     // Newest first; ties broken by id so the order is stable.
     out.sort((a, b) => (a.at === b.at ? a.id.localeCompare(b.id) : a.at < b.at ? 1 : -1));
     return out.slice(0, s.limit);
   }
 }
 
-const ALL_KINDS: TimelineKind[] = ['appointment', 'visit', 'consultation', 'diagnosis', 'vital', 'prescription', 'follow_up', 'referral', 'allergy', 'note', 'lab', 'radiology', 'pharmacy', 'billing'];
+const ALL_KINDS: TimelineKind[] = ['appointment', 'visit', 'consultation', 'diagnosis', 'vital', 'prescription', 'follow_up', 'referral', 'allergy', 'note', 'lab', 'radiology', 'pharmacy', 'billing', 'admission'];

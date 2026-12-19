@@ -155,5 +155,20 @@ receiving hospital; reconciliation compares balances to the ledger. Low-stock an
 6. The cashier closes the counter with counted cash; the difference is recorded. The daily report
    adds up payments and refunds by method from the rows themselves.
 
-## W20–W22 ⏳
-IPD & nursing, notifications and AI voice booking. Each gets a detailed section here when its phase starts.
+## W20 Inpatient admission, nursing and discharge ✅
+1. A doctor (or the admission desk, naming the attending doctor) requests admission with a reason. One open
+   admission per patient.
+2. Admission staff admit to an AVAILABLE bed. This opens an IPD visit (no OPD token) and a bed stay with the
+   ward's daily rate copied. Two admissions racing for one bed: one succeeds, the other gets BED_NOT_AVAILABLE.
+3. Transfers close the current stay and open a new one; the old bed goes to CLEANING until ward staff mark it clean.
+4. Nurses are assigned; only an assigned nurse or the attending doctor sees and writes the chart (break-glass is
+   audited). Observations, notes and handovers are append-only.
+5. The attending doctor charts medicines with dose times (or as-needed). Each scheduled dose is recorded once:
+   given, withheld or missed, with a reason for the last two and the recording nurse.
+6. Discharge: the attending doctor writes and signs the summary (frozen once signed), optionally releasing it to
+   the patient, then approves discharge. Admission staff discharge: the bed goes to cleaning, nurse assignments
+   end, medication orders stop, the visit completes. Outstanding bills are shown, never blocking.
+7. Billing adds a BED line per ended stay: days = ceil(hours / 24), minimum 1, at the copied rate.
+
+## W21–W22 ⏳
+Notifications and AI voice booking. Each gets a detailed section here when its phase starts.

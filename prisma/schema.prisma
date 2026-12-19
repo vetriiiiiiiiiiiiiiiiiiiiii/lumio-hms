@@ -226,6 +226,7 @@ enum AvailabilityExceptionType {
 
 enum VisitType {
   OPD
+  IPD
 }
 
 enum VisitStatus {
@@ -331,6 +332,9 @@ model Hospital {
   @@unique([code])
   @@index([organizationId])
   @@map("hospitals")
+  wards                    Ward[]
+  beds                     Bed[]
+  admissions               Admission[]
 }
 
 model Department {
@@ -357,6 +361,7 @@ model Department {
   @@unique([hospitalId, code])
   @@index([hospitalId])
   @@map("departments")
+  admissions Admission[]
 }
 
 model Location {
@@ -716,6 +721,7 @@ model Patient {
   @@index([fullName])
   @@index([dateOfBirth])
   @@map("patients")
+  admissions          Admission[]
 }
 
 model PatientContact {
@@ -888,6 +894,23 @@ model Staff {
   @@unique([hospitalId, employeeCode])
   @@index([hospitalId, status])
   @@map("staff")
+  admissionsAttending     Admission[]               @relation("AdmissionAttending")
+  admissionsRequested     Admission[]               @relation("AdmissionRequestedBy")
+  admissionsAdmitted      Admission[]               @relation("AdmissionAdmittedBy")
+  admissionsDischargeOk   Admission[]               @relation("AdmissionDischargeApprovedBy")
+  admissionsDischarged    Admission[]               @relation("AdmissionDischargedBy")
+  admissionsCancelled     Admission[]               @relation("AdmissionCancelledBy")
+  bedAllocationsMade      BedAllocation[]           @relation("BedAllocatedBy")
+  bedAllocationsEnded     BedAllocation[]           @relation("BedAllocationEndedBy")
+  nursingAssignments      NursingAssignment[]       @relation("NursingAssignmentNurse")
+  nursingAssignmentsMade  NursingAssignment[]       @relation("NursingAssignmentBy")
+  nursingObservations     NursingObservation[]
+  nursingNotes            NursingNote[]
+  medicationOrders        MedicationOrder[]         @relation("MedicationOrderedBy")
+  medicationOrdersStopped MedicationOrder[]         @relation("MedicationStoppedBy")
+  medicationAdministrations MedicationAdministration[]
+  dischargeSummariesAuthored DischargeSummary[]     @relation("DischargeSummaryAuthor")
+  dischargeSummariesFinal DischargeSummary[]        @relation("DischargeSummaryFinalizedBy")
 }
 
 model StaffDepartment {
@@ -1132,10 +1155,12 @@ model Visit {
   dispensations Dispensation[]
   invoices      Invoice[]
 
-  @@unique([hospitalId, doctorStaffId, queueDate, tokenNumber])
+  // OPD token uniqueness is a partial unique index (type = OPD) in the phase 6 migration.
   @@index([hospitalId, queueDate])
   @@index([patientId])
   @@map("visits")
+  admission     Admission?     @relation("AdmissionIpdVisit")
+  admissionRequests Admission[] @relation("AdmissionSourceVisit")
 }
 
 /// Two-person merge workflow: requested by one user, approved by a different user holding patient.merge.
@@ -2430,6 +2455,7 @@ enum InvoiceItemSource {
   RADIOLOGY
   MEDICINE
   SERVICE
+  BED
 }
 
 enum PaymentMethod {
@@ -2599,4 +2625,296 @@ model Refund {
   @@unique([hospitalId, idempotencyKey])
   @@index([invoiceId])
   @@map("refunds")
+}
+
+// ─────────────────────────────── Phase 6: IPD & nursing ───────────────────────────────
+
+enum WardType {
+  GENERAL
+  SEMI_PRIVATE
+  PRIVATE
+  ICU
+  HDU
+  NICU
+  MATERNITY
+  ISOLATION
+  OTHER
+}
+
+enum BedStatus {
+  AVAILABLE
+  OCCUPIED
+  CLEANING
+  MAINTENANCE
+}
+
+enum AdmissionStatus {
+  REQUESTED
+  ADMITTED
+  DISCHARGE_APPROVED
+  DISCHARGED
+  CANCELLED
+}
+
+enum NursingNoteKind {
+  NOTE
+  HANDOVER
+}
+
+enum MedicationAdministrationStatus {
+  ADMINISTERED
+  WITHHELD
+  MISSED
+}
+
+enum DischargeSummaryStatus {
+  DRAFT
+  FINAL
+}
+
+model Ward {
+  id         String   @id @default(uuid()) @db.Uuid
+  hospitalId String   @db.Uuid
+  code       String
+  name       String
+  type       WardType @default(GENERAL)
+  floor      String?
+  /// Bed charge per day, copied onto each bed allocation when it starts.
+  dailyRate  Decimal  @default(0) @db.Decimal(12, 2)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+
+  hospital Hospital @relation(fields: [hospitalId], references: [id])
+  beds     Bed[]
+
+  @@unique([hospitalId, code])
+  @@map("wards")
+}
+
+model Bed {
+  id              String    @id @default(uuid()) @db.Uuid
+  hospitalId      String    @db.Uuid
+  wardId          String    @db.Uuid
+  code            String
+  status          BedStatus @default(AVAILABLE)
+  statusChangedAt DateTime  @default(now()) @db.Timestamptz(3)
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+
+  hospital    Hospital        @relation(fields: [hospitalId], references: [id])
+  ward        Ward            @relation(fields: [wardId], references: [id])
+  allocations BedAllocation[]
+
+  @@unique([wardId, code])
+  @@index([hospitalId, status])
+  @@map("beds")
+}
+
+model Admission {
+  id                     String          @id @default(uuid()) @db.Uuid
+  /// LUM-ADM-000001
+  admissionNumber        String          @unique
+  hospitalId             String          @db.Uuid
+  patientId              String          @db.Uuid
+  departmentId           String          @db.Uuid
+  attendingDoctorStaffId String          @db.Uuid
+  /// The OPD visit the admission was requested from, if any.
+  sourceVisitId          String?         @db.Uuid
+  /// The IPD visit opened on admission; orders, prescriptions and charges hang off it.
+  visitId                String?         @unique @db.Uuid
+  status                 AdmissionStatus @default(REQUESTED)
+  reason                 String
+  provisionalDiagnosis   String?
+  requestedById          String          @db.Uuid
+  requestedAt            DateTime        @default(now()) @db.Timestamptz(3)
+  admittedById           String?         @db.Uuid
+  admittedAt             DateTime?       @db.Timestamptz(3)
+  dischargeApprovedById  String?         @db.Uuid
+  dischargeApprovedAt    DateTime?       @db.Timestamptz(3)
+  dischargedById         String?         @db.Uuid
+  dischargedAt           DateTime?       @db.Timestamptz(3)
+  cancelledById          String?         @db.Uuid
+  cancelledAt            DateTime?       @db.Timestamptz(3)
+  cancelReason           String?
+  createdAt              DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime        @updatedAt @db.Timestamptz(3)
+
+  hospital          Hospital                 @relation(fields: [hospitalId], references: [id])
+  patient           Patient                  @relation(fields: [patientId], references: [id])
+  department        Department               @relation(fields: [departmentId], references: [id])
+  attendingDoctor   Staff                    @relation("AdmissionAttending", fields: [attendingDoctorStaffId], references: [id])
+  sourceVisit       Visit?                   @relation("AdmissionSourceVisit", fields: [sourceVisitId], references: [id])
+  visit             Visit?                   @relation("AdmissionIpdVisit", fields: [visitId], references: [id])
+  requestedBy       Staff                    @relation("AdmissionRequestedBy", fields: [requestedById], references: [id])
+  admittedBy        Staff?                   @relation("AdmissionAdmittedBy", fields: [admittedById], references: [id])
+  dischargeApprovedBy Staff?                 @relation("AdmissionDischargeApprovedBy", fields: [dischargeApprovedById], references: [id])
+  dischargedBy      Staff?                   @relation("AdmissionDischargedBy", fields: [dischargedById], references: [id])
+  cancelledBy       Staff?                   @relation("AdmissionCancelledBy", fields: [cancelledById], references: [id])
+  bedAllocations    BedAllocation[]
+  nursingAssignments NursingAssignment[]
+  observations      NursingObservation[]
+  nursingNotes      NursingNote[]
+  medicationOrders  MedicationOrder[]
+  dischargeSummary  DischargeSummary?
+
+  @@index([hospitalId, status])
+  @@index([patientId])
+  @@map("admissions")
+}
+
+model BedAllocation {
+  id            String    @id @default(uuid()) @db.Uuid
+  hospitalId    String    @db.Uuid
+  admissionId   String    @db.Uuid
+  bedId         String    @db.Uuid
+  startAt       DateTime  @default(now()) @db.Timestamptz(3)
+  endAt         DateTime? @db.Timestamptz(3)
+  /// Ward daily rate at the time the patient moved in.
+  dailyRate     Decimal   @db.Decimal(12, 2)
+  reason        String?
+  allocatedById String    @db.Uuid
+  endedById     String?   @db.Uuid
+
+  admission   Admission @relation(fields: [admissionId], references: [id])
+  bed         Bed       @relation(fields: [bedId], references: [id])
+  allocatedBy Staff     @relation("BedAllocatedBy", fields: [allocatedById], references: [id])
+  endedBy     Staff?    @relation("BedAllocationEndedBy", fields: [endedById], references: [id])
+
+  @@index([admissionId])
+  @@index([bedId, startAt])
+  @@map("bed_allocations")
+}
+
+model NursingAssignment {
+  id           String    @id @default(uuid()) @db.Uuid
+  hospitalId   String    @db.Uuid
+  admissionId  String    @db.Uuid
+  nurseStaffId String    @db.Uuid
+  assignedById String    @db.Uuid
+  startAt      DateTime  @default(now()) @db.Timestamptz(3)
+  endAt        DateTime? @db.Timestamptz(3)
+
+  admission  Admission @relation(fields: [admissionId], references: [id])
+  nurse      Staff     @relation("NursingAssignmentNurse", fields: [nurseStaffId], references: [id])
+  assignedBy Staff     @relation("NursingAssignmentBy", fields: [assignedById], references: [id])
+
+  @@index([nurseStaffId, endAt])
+  @@index([admissionId])
+  @@map("nursing_assignments")
+}
+
+model NursingObservation {
+  id              String   @id @default(uuid()) @db.Uuid
+  hospitalId      String   @db.Uuid
+  admissionId     String   @db.Uuid
+  recordedById    String   @db.Uuid
+  recordedAt      DateTime @default(now()) @db.Timestamptz(3)
+  temperatureC    Decimal? @db.Decimal(4, 1)
+  pulse           Int?
+  respiratoryRate Int?
+  systolic        Int?
+  diastolic       Int?
+  spo2            Int?
+  painScore       Int?
+  consciousness   String?
+  intakeMl        Int?
+  outputMl        Int?
+  note            String?
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  admission  Admission @relation(fields: [admissionId], references: [id])
+  recordedBy Staff     @relation(fields: [recordedById], references: [id])
+
+  @@index([admissionId, recordedAt])
+  @@map("nursing_observations")
+}
+
+model NursingNote {
+  id          String          @id @default(uuid()) @db.Uuid
+  hospitalId  String          @db.Uuid
+  admissionId String          @db.Uuid
+  authorId    String          @db.Uuid
+  kind        NursingNoteKind @default(NOTE)
+  text        String
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+
+  admission Admission @relation(fields: [admissionId], references: [id])
+  author    Staff     @relation(fields: [authorId], references: [id])
+
+  @@index([admissionId, createdAt])
+  @@map("nursing_notes")
+}
+
+model MedicationOrder {
+  id            String    @id @default(uuid()) @db.Uuid
+  hospitalId    String    @db.Uuid
+  admissionId   String    @db.Uuid
+  orderedById   String    @db.Uuid
+  medicineName  String
+  strength      String?
+  dose          String
+  route         String
+  frequency     String
+  /// Local clock times ("08:00") at which a dose is due each day. Empty for as-needed orders.
+  scheduleTimes String[]
+  asNeeded      Boolean   @default(false)
+  instructions  String?
+  startAt       DateTime  @default(now()) @db.Timestamptz(3)
+  stoppedAt     DateTime? @db.Timestamptz(3)
+  stoppedById   String?   @db.Uuid
+  stopReason    String?
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+
+  admission       Admission                  @relation(fields: [admissionId], references: [id])
+  orderedBy       Staff                      @relation("MedicationOrderedBy", fields: [orderedById], references: [id])
+  stoppedBy       Staff?                     @relation("MedicationStoppedBy", fields: [stoppedById], references: [id])
+  administrations MedicationAdministration[]
+
+  @@index([admissionId])
+  @@map("medication_orders")
+}
+
+model MedicationAdministration {
+  id             String                         @id @default(uuid()) @db.Uuid
+  hospitalId     String                         @db.Uuid
+  orderId        String                         @db.Uuid
+  /// The scheduled dose this records; null for an as-needed dose.
+  scheduledFor   DateTime?                      @db.Timestamptz(3)
+  status         MedicationAdministrationStatus
+  administeredAt DateTime?                      @db.Timestamptz(3)
+  reason         String?
+  recordedById   String                         @db.Uuid
+  createdAt      DateTime                       @default(now()) @db.Timestamptz(3)
+
+  order      MedicationOrder @relation(fields: [orderId], references: [id])
+  recordedBy Staff           @relation(fields: [recordedById], references: [id])
+
+  @@unique([orderId, scheduledFor])
+  @@map("medication_administrations")
+}
+
+model DischargeSummary {
+  id                   String                 @id @default(uuid()) @db.Uuid
+  hospitalId           String                 @db.Uuid
+  admissionId          String                 @unique @db.Uuid
+  authorId             String                 @db.Uuid
+  status               DischargeSummaryStatus @default(DRAFT)
+  finalDiagnosis       String
+  courseInHospital     String
+  conditionAtDischarge String
+  dischargeMedications String?
+  followUpInstructions String?
+  releasedToPatient    Boolean                @default(false)
+  finalizedById        String?                @db.Uuid
+  finalizedAt          DateTime?              @db.Timestamptz(3)
+  createdAt            DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime               @updatedAt @db.Timestamptz(3)
+
+  admission   Admission @relation(fields: [admissionId], references: [id])
+  author      Staff     @relation("DischargeSummaryAuthor", fields: [authorId], references: [id])
+  finalizedBy Staff?    @relation("DischargeSummaryFinalizedBy", fields: [finalizedById], references: [id])
+
+  @@map("discharge_summaries")
 }

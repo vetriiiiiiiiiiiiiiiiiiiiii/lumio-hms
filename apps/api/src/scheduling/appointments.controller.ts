@@ -189,7 +189,7 @@ export class AppointmentsController {
     const tz = await this.timezone(scope.hospitalId);
     const date = q.date ?? localDate(new Date(), tz);
     const visits = await this.prisma.visit.findMany({
-      where: { hospitalId: scope.hospitalId, queueDate: dateOnly(date), ...(q.doctorStaffId ? { doctorStaffId: q.doctorStaffId } : {}) },
+      where: { hospitalId: scope.hospitalId, type: 'OPD', queueDate: dateOnly(date), ...(q.doctorStaffId ? { doctorStaffId: q.doctorStaffId } : {}) },
       include: {
         patient: { select: { id: true, globalPatientId: true, fullName: true, dateOfBirth: true, gender: true } },
         doctor: { select: { id: true, user: { select: { fullName: true } } } },

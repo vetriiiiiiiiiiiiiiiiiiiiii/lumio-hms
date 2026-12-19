@@ -7,3 +7,4 @@ export * from './clinical';
 export * from './diagnostics';
 export * from './pharmacy';
 export * from './billing';
+export * from './ipd';
