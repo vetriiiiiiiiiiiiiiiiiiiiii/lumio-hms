@@ -5,3 +5,5 @@ export * from './patients';
 export * from './scheduling';
 export * from './clinical';
 export * from './diagnostics';
+export * from './pharmacy';
+export * from './billing';

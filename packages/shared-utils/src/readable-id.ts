@@ -16,6 +16,10 @@ export const READABLE_ID_KINDS = {
   LAB_ORDER: 'LO',
   LAB_SAMPLE: 'SMP',
   RADIOLOGY_ORDER: 'RO',
+  GOODS_RECEIPT: 'GRN',
+  STOCK_TRANSFER: 'TRF',
+  PAYMENT_RECEIPT: 'RCP',
+  REFUND: 'REF',
   STAFF: 'S',
 } as const;
 

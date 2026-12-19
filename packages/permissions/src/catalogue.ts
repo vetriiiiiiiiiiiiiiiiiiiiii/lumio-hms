@@ -124,6 +124,7 @@ export const PERMISSION_DEFINITIONS = [
   // Patient self-service
   def('self.profile.manage', 'SELF', 'Manage own profile and consents'),
   def('self.records.read', 'SELF', 'Read own released records'),
+  def('self.billing.read', 'SELF', 'Read own bills, payments and refunds'),
   def('self.appointments.manage', 'SELF', 'Book and manage own appointments'),
 ] as const satisfies readonly PermissionDefinition[];
 

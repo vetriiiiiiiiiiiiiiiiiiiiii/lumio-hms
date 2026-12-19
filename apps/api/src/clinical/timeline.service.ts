@@ -4,7 +4,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { CareAccessService } from './care-access.service';
 import type { ClinicalCtx } from './context';
 
-export type TimelineKind = 'appointment' | 'visit' | 'consultation' | 'diagnosis' | 'vital' | 'prescription' | 'follow_up' | 'referral' | 'allergy' | 'note' | 'lab' | 'radiology';
+export type TimelineKind = 'appointment' | 'visit' | 'consultation' | 'diagnosis' | 'vital' | 'prescription' | 'follow_up' | 'referral' | 'allergy' | 'note' | 'lab' | 'radiology' | 'pharmacy' | 'billing';
 
 export interface TimelineEvent {
   /** Stable id: `${kind}:${rowId}:${suffix}` */
@@ -57,7 +57,8 @@ export class TimelineService {
     const events = await this.build({
       patientId,
       hospitalIds: cross ? null : [ctx.scope.hospitalId],
-      kinds: new Set((q.kinds ?? ALL_KINDS) as TimelineKind[]),
+      // Billing events (amounts) only for staff who may read invoices.
+      kinds: new Set(((q.kinds ?? ALL_KINDS) as TimelineKind[]).filter((k) => k !== 'billing' || ctx.scope.permissions.has('billing.invoice.read'))),
       from: q.from ? new Date(`${q.from}T00:00:00Z`) : undefined,
       to: q.to ? new Date(`${q.to}T23:59:59.999Z`) : undefined,
       patientView: false,
@@ -71,7 +72,7 @@ export class TimelineService {
       events: await this.build({
         patientId,
         hospitalIds: null,
-        kinds: new Set<TimelineKind>(['appointment', 'visit', 'consultation', 'diagnosis', 'vital', 'prescription', 'follow_up', 'lab', 'radiology']),
+        kinds: new Set<TimelineKind>(['appointment', 'visit', 'consultation', 'diagnosis', 'vital', 'prescription', 'follow_up', 'lab', 'radiology', 'pharmacy', 'billing']),
         patientView: true,
         limit,
       }),
@@ -260,10 +261,31 @@ export class TimelineService {
       if (o.verifiedAt && o.releasedVersion !== null) push({ id: `radiology:${o.id}:verified`, kind: 'radiology', event: 'radiology.report.verified', at: o.verifiedAt, hospitalId: o.hospitalId, title: `Scan report ready${o.reportNumber ? ` (${o.reportNumber})` : ''}`, detail: o.serviceName, ref: { type: 'RadiologyOrder', id: o.id } });
       if (!s.patientView && o.reviewedAt) push({ id: `radiology:${o.id}:reviewed`, kind: 'radiology', event: 'radiology.report.reviewed', at: o.reviewedAt, hospitalId: o.hospitalId, title: `Doctor reviewed scan report (${o.orderNumber})`, detail: null, ref: { type: 'RadiologyOrder', id: o.id } });
     }
+    if (want('pharmacy')) {
+      const ds = await this.prisma.dispensation.findMany({ where: { patientId: s.patientId, ...h }, select: { id: true, hospitalId: true, dispenseNumber: true, tokenNumber: true, createdAt: true, readyAt: true, dispensedAt: true, status: true, cancelledAt: true } });
+      for (const d of ds) {
+        const ref = { type: 'Dispensation', id: d.id };
+        push({ id: `pharmacy:${d.id}:token`, kind: 'pharmacy', event: 'pharmacy.token.created', at: d.createdAt, hospitalId: d.hospitalId, title: `Pharmacy token ${d.tokenNumber}`, detail: d.dispenseNumber, ref });
+        if (d.readyAt) push({ id: `pharmacy:${d.id}:ready`, kind: 'pharmacy', event: 'pharmacy.medicine.ready', at: d.readyAt, hospitalId: d.hospitalId, title: 'Medicines prepared', detail: d.dispenseNumber, ref });
+        if (d.dispensedAt) push({ id: `pharmacy:${d.id}:dispensed`, kind: 'pharmacy', event: 'pharmacy.dispensed', at: d.dispensedAt, hospitalId: d.hospitalId, title: 'Medicines collected', detail: d.dispenseNumber, ref });
+        if (d.cancelledAt) push({ id: `pharmacy:${d.id}:cancelled`, kind: 'pharmacy', event: 'pharmacy.cancelled', at: d.cancelledAt, hospitalId: d.hospitalId, title: 'Pharmacy token cancelled', detail: d.dispenseNumber, ref });
+      }
+    }
+    if (want('billing')) {
+      const inv = await this.prisma.invoice.findMany({ where: { patientId: s.patientId, status: { not: 'DRAFT' }, ...h }, include: { payments: { select: { id: true, receiptNumber: true, amount: true, receivedAt: true, method: true } }, refunds: { select: { id: true, refundNumber: true, amount: true, createdAt: true } } } });
+      const rs = (n: unknown) => `₹${Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      for (const i of inv) {
+        const ref = { type: 'Invoice', id: i.id };
+        if (i.finalizedAt) push({ id: `billing:${i.id}:invoice`, kind: 'billing', event: 'billing.invoice.created', at: i.finalizedAt, hospitalId: i.hospitalId, title: `Invoice ${i.invoiceNumber}`, detail: rs(i.total), ref });
+        for (const p of i.payments) push({ id: `billing:${p.id}:paid`, kind: 'billing', event: 'billing.payment.received', at: p.receivedAt, hospitalId: i.hospitalId, title: `Payment received (${p.receiptNumber})`, detail: `${rs(p.amount)} · ${p.method.toLowerCase().replace('_', ' ')}`, ref });
+        for (const r of i.refunds) push({ id: `billing:${r.id}:refund`, kind: 'billing', event: 'billing.refund.completed', at: r.createdAt, hospitalId: i.hospitalId, title: `Refund ${r.refundNumber}`, detail: rs(r.amount), ref });
+        if (i.cancelledAt) push({ id: `billing:${i.id}:cancelled`, kind: 'billing', event: 'billing.invoice.cancelled', at: i.cancelledAt, hospitalId: i.hospitalId, title: `Invoice ${i.invoiceNumber} cancelled`, detail: null, ref });
+      }
+    }
     // Newest first; ties broken by id so the order is stable.
     out.sort((a, b) => (a.at === b.at ? a.id.localeCompare(b.id) : a.at < b.at ? 1 : -1));
     return out.slice(0, s.limit);
   }
 }
 
-const ALL_KINDS: TimelineKind[] = ['appointment', 'visit', 'consultation', 'diagnosis', 'vital', 'prescription', 'follow_up', 'referral', 'allergy', 'note', 'lab', 'radiology'];
+const ALL_KINDS: TimelineKind[] = ['appointment', 'visit', 'consultation', 'diagnosis', 'vital', 'prescription', 'follow_up', 'referral', 'allergy', 'note', 'lab', 'radiology', 'pharmacy', 'billing'];

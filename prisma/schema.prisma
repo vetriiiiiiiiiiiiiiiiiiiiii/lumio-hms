@@ -314,6 +314,20 @@ model Hospital {
   radiologyServices RadiologyService[]
   radiologyOrders   RadiologyOrder[]
 
+  medicines         Medicine[]
+  suppliers         Supplier[]
+  medicineBatches   MedicineBatch[]
+  stockTransactions StockTransaction[]
+  goodsReceipts     GoodsReceipt[]
+  transfersOut      StockTransfer[]    @relation("TransferFromHospital")
+  transfersIn       StockTransfer[]    @relation("TransferToHospital")
+  dispensations     Dispensation[]
+  billableServices  BillableService[]
+  invoices          Invoice[]
+  cashierSessions   CashierSession[]
+  payments          Payment[]
+  refunds           Refund[]
+
   @@unique([code])
   @@index([organizationId])
   @@map("hospitals")
@@ -398,6 +412,13 @@ model Warehouse {
   updatedAt  DateTime      @updatedAt @db.Timestamptz(3)
 
   hospital Hospital @relation(fields: [hospitalId], references: [id])
+
+  balances      StockBalance[]
+  transactions  StockTransaction[]
+  receipts      GoodsReceipt[]
+  transfersOut  StockTransfer[]    @relation("TransferFromWarehouse")
+  transfersIn   StockTransfer[]    @relation("TransferToWarehouse")
+  dispensations Dispensation[]
 
   @@unique([hospitalId, code])
   @@index([hospitalId])
@@ -688,6 +709,10 @@ model Patient {
   labCriticalAlerts LabCriticalAlert[]
   radiologyOrders   RadiologyOrder[]
 
+  dispensations Dispensation[]
+  invoices      Invoice[]
+  payments      Payment[]
+
   @@index([fullName])
   @@index([dateOfBirth])
   @@map("patients")
@@ -840,6 +865,24 @@ model Staff {
   radiologyReportsAuthored RadiologyReport[]     @relation("RadiologyReportAuthor")
   radiologyReportsVerified RadiologyReport[]     @relation("RadiologyReportVerifier")
   radiologyUploads         RadiologyAttachment[] @relation("RadiologyAttachmentUploader")
+
+  stockTransactions      StockTransaction[] @relation("StockTxnStaff")
+  goodsReceived          GoodsReceipt[]     @relation("GoodsReceivedBy")
+  transfersRequested     StockTransfer[]    @relation("TransferRequestedBy")
+  transfersApproved      StockTransfer[]    @relation("TransferApprovedBy")
+  transfersDispatched    StockTransfer[]    @relation("TransferDispatchedBy")
+  transfersReceived      StockTransfer[]    @relation("TransferReceivedBy")
+  transfersCancelled     StockTransfer[]    @relation("TransferCancelledBy")
+  dispensationsCreated   Dispensation[]     @relation("DispensationCreatedBy")
+  dispensationsPrepared  Dispensation[]     @relation("DispensationPreparedBy")
+  dispensationsDispensed Dispensation[]     @relation("DispensationDispensedBy")
+  invoicesCreated        Invoice[]          @relation("InvoiceCreatedBy")
+  invoicesFinalized      Invoice[]          @relation("InvoiceFinalizedBy")
+  invoicesCancelled      Invoice[]          @relation("InvoiceCancelledBy")
+  discountsApproved      InvoiceItem[]      @relation("DiscountApprovedBy")
+  cashierSessions        CashierSession[]   @relation("CashierSessionStaff")
+  paymentsReceived       Payment[]          @relation("PaymentReceivedBy")
+  refundsProcessed       Refund[]           @relation("RefundProcessedBy")
 
   @@unique([userId, hospitalId])
   @@unique([hospitalId, employeeCode])
@@ -1085,6 +1128,9 @@ model Visit {
 
   labOrders       LabOrder[]
   radiologyOrders RadiologyOrder[]
+
+  dispensations Dispensation[]
+  invoices      Invoice[]
 
   @@unique([hospitalId, doctorStaffId, queueDate, tokenNumber])
   @@index([hospitalId, queueDate])
@@ -1481,6 +1527,8 @@ model Prescription {
   supersededBy Prescription?      @relation("PrescriptionRevision")
   items        PrescriptionItem[]
 
+  dispensation Dispensation?
+
   @@index([patientId])
   @@index([hospitalId, status])
   @@map("prescriptions")
@@ -1502,6 +1550,8 @@ model PrescriptionItem {
   instructions   String?
 
   prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+
+  dispensationItems DispensationItem[]
 
   @@unique([prescriptionId, sortOrder])
   @@map("prescription_items")
@@ -2023,4 +2073,530 @@ model RadiologyAttachment {
 
   @@index([orderId])
   @@map("radiology_attachments")
+}
+
+// ──────────────────────── Phase 5: pharmacy & inventory ────────────────────────
+
+enum StockTxnType {
+  RECEIPT
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+  WRITE_OFF
+  DISPENSE
+  RETURN_IN
+  TRANSFER_OUT
+  TRANSFER_IN
+}
+
+enum StockTransferStatus {
+  REQUESTED
+  APPROVED
+  DISPATCHED
+  RECEIVED
+  CANCELLED
+}
+
+enum DispensationStatus {
+  QUEUED
+  READY
+  DISPENSED
+  CANCELLED
+}
+
+enum DispensationItemStatus {
+  PENDING
+  READY
+  SHORT
+  UNAVAILABLE
+  SKIPPED
+  DISPENSED
+}
+
+/// Hospital medicine catalogue. Prices here are defaults; each batch carries its own selling price.
+model Medicine {
+  id             String   @id @default(uuid()) @db.Uuid
+  hospitalId     String   @db.Uuid
+  code           String
+  genericName    String
+  brandName      String?
+  strength       String?
+  form           String
+  /// Dispensing unit, e.g. tablet, ml, vial.
+  unit           String
+  manufacturer   String?
+  hsnCode        String?
+  sellingPrice   Decimal  @db.Decimal(12, 2)
+  taxRatePercent Decimal  @default(0) @db.Decimal(5, 2)
+  reorderLevel   Int      @default(0)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+
+  hospital          Hospital            @relation(fields: [hospitalId], references: [id])
+  batches           MedicineBatch[]
+  transactions      StockTransaction[]
+  dispensationItems DispensationItem[]
+  transferItems     StockTransferItem[]
+
+  @@unique([hospitalId, code])
+  @@index([hospitalId, genericName])
+  @@map("medicines")
+}
+
+model Supplier {
+  id         String   @id @default(uuid()) @db.Uuid
+  hospitalId String   @db.Uuid
+  name       String
+  gstin      String?
+  phone      String?
+  email      String?
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+
+  hospital Hospital        @relation(fields: [hospitalId], references: [id])
+  batches  MedicineBatch[]
+  receipts GoodsReceipt[]
+
+  @@unique([hospitalId, name])
+  @@map("suppliers")
+}
+
+model MedicineBatch {
+  id            String   @id @default(uuid()) @db.Uuid
+  hospitalId    String   @db.Uuid
+  medicineId    String   @db.Uuid
+  batchNumber   String
+  expiryDate    DateTime @db.Date
+  purchasePrice Decimal  @db.Decimal(12, 2)
+  sellingPrice  Decimal  @db.Decimal(12, 2)
+  supplierId    String?  @db.Uuid
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+
+  hospital     Hospital                 @relation(fields: [hospitalId], references: [id])
+  medicine     Medicine                 @relation(fields: [medicineId], references: [id])
+  supplier     Supplier?                @relation(fields: [supplierId], references: [id])
+  balances     StockBalance[]
+  transactions StockTransaction[]
+  receiptItems GoodsReceiptItem[]
+  transferOut  StockTransferItem[]      @relation("TransferSourceBatch")
+  transferIn   StockTransferItem[]      @relation("TransferReceivedBatch")
+  allocations  DispensationAllocation[]
+
+  @@unique([medicineId, batchNumber])
+  @@index([hospitalId, expiryDate])
+  @@map("medicine_batches")
+}
+
+/// Current stock per warehouse and batch. Every change is written to StockTransaction in the same
+/// transaction; the ledger is the source of truth and /inventory/reconciliation compares the two.
+model StockBalance {
+  id          String   @id @default(uuid()) @db.Uuid
+  warehouseId String   @db.Uuid
+  batchId     String   @db.Uuid
+  quantity    Int      @default(0)
+  /// Held for prepared prescriptions; available = quantity - reserved.
+  reserved    Int      @default(0)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  warehouse Warehouse     @relation(fields: [warehouseId], references: [id])
+  batch     MedicineBatch @relation(fields: [batchId], references: [id])
+
+  @@unique([warehouseId, batchId])
+  @@map("stock_balances")
+}
+
+/// Append-only stock ledger.
+model StockTransaction {
+  id            String       @id @default(uuid()) @db.Uuid
+  hospitalId    String       @db.Uuid
+  warehouseId   String       @db.Uuid
+  batchId       String       @db.Uuid
+  medicineId    String       @db.Uuid
+  type          StockTxnType
+  /// Signed: positive into the warehouse, negative out of it.
+  quantity      Int
+  balanceAfter  Int
+  referenceType String?
+  referenceId   String?
+  reason        String?
+  staffId       String?      @db.Uuid
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+
+  hospital  Hospital      @relation(fields: [hospitalId], references: [id])
+  warehouse Warehouse     @relation(fields: [warehouseId], references: [id])
+  batch     MedicineBatch @relation(fields: [batchId], references: [id])
+  medicine  Medicine      @relation(fields: [medicineId], references: [id])
+  staff     Staff?        @relation("StockTxnStaff", fields: [staffId], references: [id])
+
+  @@index([warehouseId, batchId, createdAt])
+  @@index([hospitalId, createdAt])
+  @@index([referenceType, referenceId])
+  @@map("stock_transactions")
+}
+
+model GoodsReceipt {
+  id                 String   @id @default(uuid()) @db.Uuid
+  /// LUM-GRN-000001
+  grnNumber          String   @unique
+  hospitalId         String   @db.Uuid
+  warehouseId        String   @db.Uuid
+  supplierId         String   @db.Uuid
+  supplierInvoiceRef String?
+  notes              String?
+  receivedById       String   @db.Uuid
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+
+  hospital   Hospital           @relation(fields: [hospitalId], references: [id])
+  warehouse  Warehouse          @relation(fields: [warehouseId], references: [id])
+  supplier   Supplier           @relation(fields: [supplierId], references: [id])
+  receivedBy Staff              @relation("GoodsReceivedBy", fields: [receivedById], references: [id])
+  items      GoodsReceiptItem[]
+
+  @@index([hospitalId, createdAt])
+  @@map("goods_receipts")
+}
+
+model GoodsReceiptItem {
+  id            String  @id @default(uuid()) @db.Uuid
+  receiptId     String  @db.Uuid
+  batchId       String  @db.Uuid
+  quantity      Int
+  purchasePrice Decimal @db.Decimal(12, 2)
+
+  receipt GoodsReceipt  @relation(fields: [receiptId], references: [id])
+  batch   MedicineBatch @relation(fields: [batchId], references: [id])
+
+  @@map("goods_receipt_items")
+}
+
+/// Movement of stock between warehouses, possibly in another hospital of the same organization.
+model StockTransfer {
+  id              String              @id @default(uuid()) @db.Uuid
+  /// LUM-TRF-000001
+  transferNumber  String              @unique
+  fromHospitalId  String              @db.Uuid
+  fromWarehouseId String              @db.Uuid
+  toHospitalId    String              @db.Uuid
+  toWarehouseId   String              @db.Uuid
+  status          StockTransferStatus @default(REQUESTED)
+  reason          String?
+  requestedById   String              @db.Uuid
+  requestedAt     DateTime            @default(now()) @db.Timestamptz(3)
+  approvedById    String?             @db.Uuid
+  approvedAt      DateTime?           @db.Timestamptz(3)
+  dispatchedById  String?             @db.Uuid
+  dispatchedAt    DateTime?           @db.Timestamptz(3)
+  receivedById    String?             @db.Uuid
+  receivedAt      DateTime?           @db.Timestamptz(3)
+  cancelledById   String?             @db.Uuid
+  cancelledAt     DateTime?           @db.Timestamptz(3)
+  cancelReason    String?
+
+  fromHospital  Hospital            @relation("TransferFromHospital", fields: [fromHospitalId], references: [id])
+  toHospital    Hospital            @relation("TransferToHospital", fields: [toHospitalId], references: [id])
+  fromWarehouse Warehouse           @relation("TransferFromWarehouse", fields: [fromWarehouseId], references: [id])
+  toWarehouse   Warehouse           @relation("TransferToWarehouse", fields: [toWarehouseId], references: [id])
+  requestedBy   Staff               @relation("TransferRequestedBy", fields: [requestedById], references: [id])
+  approvedBy    Staff?              @relation("TransferApprovedBy", fields: [approvedById], references: [id])
+  dispatchedBy  Staff?              @relation("TransferDispatchedBy", fields: [dispatchedById], references: [id])
+  receivedBy    Staff?              @relation("TransferReceivedBy", fields: [receivedById], references: [id])
+  cancelledBy   Staff?              @relation("TransferCancelledBy", fields: [cancelledById], references: [id])
+  items         StockTransferItem[]
+
+  @@index([fromHospitalId, status])
+  @@index([toHospitalId, status])
+  @@map("stock_transfers")
+}
+
+model StockTransferItem {
+  id              String  @id @default(uuid()) @db.Uuid
+  transferId      String  @db.Uuid
+  medicineId      String  @db.Uuid
+  sourceBatchId   String  @db.Uuid
+  quantity        Int
+  /// The batch created or matched in the destination hospital on receipt.
+  receivedBatchId String? @db.Uuid
+
+  transfer      StockTransfer  @relation(fields: [transferId], references: [id])
+  medicine      Medicine       @relation(fields: [medicineId], references: [id])
+  sourceBatch   MedicineBatch  @relation("TransferSourceBatch", fields: [sourceBatchId], references: [id])
+  receivedBatch MedicineBatch? @relation("TransferReceivedBatch", fields: [receivedBatchId], references: [id])
+
+  @@unique([transferId, sourceBatchId])
+  @@map("stock_transfer_items")
+}
+
+/// Pharmacy work for one finalized prescription: token, FEFO reservation, hand-over.
+model Dispensation {
+  id             String             @id @default(uuid()) @db.Uuid
+  /// LUM-PT-000001 (pharmacy token reference)
+  dispenseNumber String             @unique
+  hospitalId     String             @db.Uuid
+  patientId      String             @db.Uuid
+  visitId        String             @db.Uuid
+  prescriptionId String             @unique @db.Uuid
+  warehouseId    String             @db.Uuid
+  /// Short token called out at the counter; restarts every day per hospital.
+  tokenDate      DateTime           @db.Date
+  tokenNumber    Int
+  status         DispensationStatus @default(QUEUED)
+  createdById    String             @db.Uuid
+  preparedById   String?            @db.Uuid
+  readyAt        DateTime?          @db.Timestamptz(3)
+  dispensedById  String?            @db.Uuid
+  dispensedAt    DateTime?          @db.Timestamptz(3)
+  cancelledAt    DateTime?          @db.Timestamptz(3)
+  cancelReason   String?
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @db.Timestamptz(3)
+
+  hospital     Hospital           @relation(fields: [hospitalId], references: [id])
+  patient      Patient            @relation(fields: [patientId], references: [id])
+  visit        Visit              @relation(fields: [visitId], references: [id])
+  prescription Prescription       @relation(fields: [prescriptionId], references: [id])
+  warehouse    Warehouse          @relation(fields: [warehouseId], references: [id])
+  createdBy    Staff              @relation("DispensationCreatedBy", fields: [createdById], references: [id])
+  preparedBy   Staff?             @relation("DispensationPreparedBy", fields: [preparedById], references: [id])
+  dispensedBy  Staff?             @relation("DispensationDispensedBy", fields: [dispensedById], references: [id])
+  items        DispensationItem[]
+
+  @@unique([hospitalId, tokenDate, tokenNumber])
+  @@index([hospitalId, status, createdAt])
+  @@index([patientId])
+  @@map("dispensations")
+}
+
+model DispensationItem {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  dispensationId     String                 @db.Uuid
+  prescriptionItemId String                 @db.Uuid
+  medicineId         String?                @db.Uuid
+  /// Name as prescribed (the catalogue medicine may be a brand of it).
+  prescribedName     String
+  quantityRequested  Int?
+  quantityReserved   Int                    @default(0)
+  quantityDispensed  Int                    @default(0)
+  status             DispensationItemStatus @default(PENDING)
+  note               String?
+
+  dispensation     Dispensation             @relation(fields: [dispensationId], references: [id])
+  prescriptionItem PrescriptionItem         @relation(fields: [prescriptionItemId], references: [id])
+  medicine         Medicine?                @relation(fields: [medicineId], references: [id])
+  allocations      DispensationAllocation[]
+
+  @@unique([dispensationId, prescriptionItemId])
+  @@map("dispensation_items")
+}
+
+/// Batches held (FEFO) for a dispensation item; turned into DISPENSE ledger rows on hand-over.
+model DispensationAllocation {
+  id        String  @id @default(uuid()) @db.Uuid
+  itemId    String  @db.Uuid
+  batchId   String  @db.Uuid
+  quantity  Int
+  unitPrice Decimal @db.Decimal(12, 2)
+  released  Boolean @default(false)
+  dispensed Boolean @default(false)
+
+  item  DispensationItem @relation(fields: [itemId], references: [id])
+  batch MedicineBatch    @relation(fields: [batchId], references: [id])
+
+  @@index([itemId])
+  @@map("dispensation_allocations")
+}
+
+// ──────────────────────── Phase 5: billing ────────────────────────
+
+enum BillableCategory {
+  CONSULTATION
+  LAB
+  RADIOLOGY
+  PHARMACY
+  PROCEDURE
+  ROOM
+  OTHER
+}
+
+enum InvoiceStatus {
+  DRAFT
+  FINALIZED
+  CANCELLED
+}
+
+enum InvoiceItemSource {
+  CONSULTATION
+  LAB_TEST
+  RADIOLOGY
+  MEDICINE
+  SERVICE
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  UPI
+  BANK_TRANSFER
+  OTHER
+}
+
+model BillableService {
+  id             String           @id @default(uuid()) @db.Uuid
+  hospitalId     String           @db.Uuid
+  code           String
+  name           String
+  category       BillableCategory
+  price          Decimal          @db.Decimal(12, 2)
+  taxRatePercent Decimal          @default(0) @db.Decimal(5, 2)
+  isActive       Boolean          @default(true)
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @db.Timestamptz(3)
+
+  hospital Hospital @relation(fields: [hospitalId], references: [id])
+
+  @@unique([hospitalId, code])
+  @@map("billable_services")
+}
+
+model Invoice {
+  id             String        @id @default(uuid()) @db.Uuid
+  /// LUM-INV-000001
+  invoiceNumber  String        @unique
+  hospitalId     String        @db.Uuid
+  patientId      String        @db.Uuid
+  visitId        String?       @db.Uuid
+  status         InvoiceStatus @default(DRAFT)
+  subtotal       Decimal       @default(0) @db.Decimal(12, 2)
+  discountTotal  Decimal       @default(0) @db.Decimal(12, 2)
+  taxTotal       Decimal       @default(0) @db.Decimal(12, 2)
+  total          Decimal       @default(0) @db.Decimal(12, 2)
+  amountPaid     Decimal       @default(0) @db.Decimal(12, 2)
+  amountRefunded Decimal       @default(0) @db.Decimal(12, 2)
+  notes          String?
+  createdById    String        @db.Uuid
+  finalizedById  String?       @db.Uuid
+  finalizedAt    DateTime?     @db.Timestamptz(3)
+  cancelledById  String?       @db.Uuid
+  cancelledAt    DateTime?     @db.Timestamptz(3)
+  cancelReason   String?
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+
+  hospital    Hospital      @relation(fields: [hospitalId], references: [id])
+  patient     Patient       @relation(fields: [patientId], references: [id])
+  visit       Visit?        @relation(fields: [visitId], references: [id])
+  createdBy   Staff         @relation("InvoiceCreatedBy", fields: [createdById], references: [id])
+  finalizedBy Staff?        @relation("InvoiceFinalizedBy", fields: [finalizedById], references: [id])
+  cancelledBy Staff?        @relation("InvoiceCancelledBy", fields: [cancelledById], references: [id])
+  items       InvoiceItem[]
+  payments    Payment[]
+  refunds     Refund[]
+
+  @@index([hospitalId, status, createdAt])
+  @@index([patientId])
+  @@index([visitId])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id                   String            @id @default(uuid()) @db.Uuid
+  invoiceId            String            @db.Uuid
+  sourceType           InvoiceItemSource
+  /// The billed record (consultation, lab order item, radiology order, dispensation item, service).
+  sourceId             String?
+  description          String
+  quantity             Decimal           @db.Decimal(10, 2)
+  unitPrice            Decimal           @db.Decimal(12, 2)
+  discount             Decimal           @default(0) @db.Decimal(12, 2)
+  discountReason       String?
+  discountApprovedById String?           @db.Uuid
+  taxRatePercent       Decimal           @default(0) @db.Decimal(5, 2)
+  taxAmount            Decimal           @default(0) @db.Decimal(12, 2)
+  lineTotal            Decimal           @db.Decimal(12, 2)
+  /// False once the invoice is cancelled, so the source can be billed again.
+  active               Boolean           @default(true)
+  createdAt            DateTime          @default(now()) @db.Timestamptz(3)
+
+  invoice            Invoice @relation(fields: [invoiceId], references: [id])
+  discountApprovedBy Staff?  @relation("DiscountApprovedBy", fields: [discountApprovedById], references: [id])
+
+  @@index([invoiceId])
+  @@map("invoice_items")
+}
+
+model CashierSession {
+  id           String    @id @default(uuid()) @db.Uuid
+  hospitalId   String    @db.Uuid
+  staffId      String    @db.Uuid
+  openedAt     DateTime  @default(now()) @db.Timestamptz(3)
+  openingFloat Decimal   @db.Decimal(12, 2)
+  closedAt     DateTime? @db.Timestamptz(3)
+  expectedCash Decimal?  @db.Decimal(12, 2)
+  countedCash  Decimal?  @db.Decimal(12, 2)
+  variance     Decimal?  @db.Decimal(12, 2)
+  notes        String?
+
+  hospital Hospital  @relation(fields: [hospitalId], references: [id])
+  staff    Staff     @relation("CashierSessionStaff", fields: [staffId], references: [id])
+  payments Payment[]
+  refunds  Refund[]
+
+  @@index([hospitalId, openedAt])
+  @@map("cashier_sessions")
+}
+
+/// Append-only. Recorded once per idempotency key; card/UPI are recorded by reference (no gateway yet).
+model Payment {
+  id               String        @id @default(uuid()) @db.Uuid
+  /// LUM-RCP-000001
+  receiptNumber    String        @unique
+  hospitalId       String        @db.Uuid
+  invoiceId        String        @db.Uuid
+  patientId        String        @db.Uuid
+  amount           Decimal       @db.Decimal(12, 2)
+  method           PaymentMethod
+  reference        String?
+  idempotencyKey   String
+  cashierSessionId String?       @db.Uuid
+  receivedById     String        @db.Uuid
+  receivedAt       DateTime      @default(now()) @db.Timestamptz(3)
+
+  hospital       Hospital        @relation(fields: [hospitalId], references: [id])
+  invoice        Invoice         @relation(fields: [invoiceId], references: [id])
+  patient        Patient         @relation(fields: [patientId], references: [id])
+  cashierSession CashierSession? @relation(fields: [cashierSessionId], references: [id])
+  receivedBy     Staff           @relation("PaymentReceivedBy", fields: [receivedById], references: [id])
+  refunds        Refund[]
+
+  @@unique([hospitalId, idempotencyKey])
+  @@index([invoiceId])
+  @@index([hospitalId, receivedAt])
+  @@map("payments")
+}
+
+/// Append-only.
+model Refund {
+  id               String        @id @default(uuid()) @db.Uuid
+  /// LUM-REF-000001
+  refundNumber     String        @unique
+  hospitalId       String        @db.Uuid
+  invoiceId        String        @db.Uuid
+  paymentId        String        @db.Uuid
+  amount           Decimal       @db.Decimal(12, 2)
+  method           PaymentMethod
+  reason           String
+  idempotencyKey   String
+  cashierSessionId String?       @db.Uuid
+  processedById    String        @db.Uuid
+  createdAt        DateTime      @default(now()) @db.Timestamptz(3)
+
+  hospital       Hospital        @relation(fields: [hospitalId], references: [id])
+  invoice        Invoice         @relation(fields: [invoiceId], references: [id])
+  payment        Payment         @relation(fields: [paymentId], references: [id])
+  cashierSession CashierSession? @relation(fields: [cashierSessionId], references: [id])
+  processedBy    Staff           @relation("RefundProcessedBy", fields: [processedById], references: [id])
+
+  @@unique([hospitalId, idempotencyKey])
+  @@index([invoiceId])
+  @@map("refunds")
 }

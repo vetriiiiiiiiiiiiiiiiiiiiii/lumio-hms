@@ -1,0 +1,315 @@
+import { Injectable } from '@nestjs/common';
+import { nextReadableId, type Prisma } from '@lumio/db';
+import type { CreateDispensationInput, PharmacyQueueQuery, PrepareDispensationInput } from '@lumio/validation';
+import { AuditService } from '../audit/audit.service';
+import { Errors } from '../common/http/app-exception';
+import { PrismaService } from '../common/prisma/prisma.service';
+import { clinicalEvent } from '../clinical/events';
+import { num, requireAny, requireStaff, type ClinicalCtx, type Db, type Tx } from '../clinical/context';
+import { hospitalToday, toMedicineView } from './inventory.service';
+import { fefoPlan, isExpired, moveStock, reserveUpTo, unreserve } from './stock';
+
+const PERSON = { select: { id: true, user: { select: { fullName: true } } } } as const;
+export const DISPENSATION_INCLUDE = {
+  patient: { select: { id: true, globalPatientId: true, fullName: true, dateOfBirth: true, gender: true } },
+  visit: { select: { id: true, visitNumber: true } },
+  warehouse: { select: { id: true, name: true } },
+  prescription: { select: { id: true, prescriptionNumber: true, finalizedAt: true, notes: true, prescriber: PERSON } },
+  createdBy: PERSON,
+  preparedBy: PERSON,
+  dispensedBy: PERSON,
+  items: {
+    orderBy: { prescriptionItem: { sortOrder: 'asc' } },
+    include: { prescriptionItem: true, medicine: true, allocations: { include: { batch: true } } },
+  },
+} satisfies Prisma.DispensationInclude;
+type DispRow = Prisma.DispensationGetPayload<{ include: typeof DISPENSATION_INCLUDE }>;
+
+const dateStr = (d: Date) => d.toISOString().slice(0, 10);
+
+/** Whole units to give: the prescribed quantity rounded up, if the doctor gave one. */
+export const unitsRequested = (q: Prisma.Decimal | null) => (q === null ? null : Math.max(1, Math.ceil(Number(q))));
+
+export function toDispensationView(d: DispRow) {
+  return {
+    id: d.id,
+    dispenseNumber: d.dispenseNumber,
+    token: d.tokenNumber,
+    tokenDate: dateStr(d.tokenDate),
+    status: d.status,
+    patient: { ...d.patient, dateOfBirth: dateStr(d.patient.dateOfBirth) },
+    visit: d.visit,
+    warehouse: d.warehouse,
+    prescription: { id: d.prescription.id, prescriptionNumber: d.prescription.prescriptionNumber, finalizedAt: d.prescription.finalizedAt?.toISOString() ?? null, notes: d.prescription.notes, prescriber: d.prescription.prescriber.user.fullName },
+    createdBy: d.createdBy.user.fullName,
+    createdAt: d.createdAt.toISOString(),
+    preparedBy: d.preparedBy?.user.fullName ?? null,
+    readyAt: d.readyAt?.toISOString() ?? null,
+    dispensedBy: d.dispensedBy?.user.fullName ?? null,
+    dispensedAt: d.dispensedAt?.toISOString() ?? null,
+    cancelReason: d.cancelReason,
+    items: d.items.map((i) => {
+      const live = i.allocations.filter((a) => !a.released);
+      return {
+        id: i.id,
+        prescribed: {
+          name: i.prescriptionItem.medicineName,
+          strength: i.prescriptionItem.strength,
+          form: i.prescriptionItem.form,
+          dose: i.prescriptionItem.dose,
+          frequency: i.prescriptionItem.frequency,
+          durationDays: i.prescriptionItem.durationDays,
+          quantity: num(i.prescriptionItem.quantity),
+          instructions: i.prescriptionItem.instructions,
+        },
+        quantityRequested: i.quantityRequested,
+        quantityReserved: i.quantityReserved,
+        quantityDispensed: i.quantityDispensed,
+        status: i.status,
+        note: i.note,
+        medicine: i.medicine ? toMedicineView(i.medicine) : null,
+        batches: live.map((a) => ({ batchId: a.batchId, batchNumber: a.batch.batchNumber, expiryDate: dateStr(a.batch.expiryDate), quantity: a.quantity, unitPrice: num(a.unitPrice), dispensed: a.dispensed })),
+        amount: live.reduce((s, a) => s + a.quantity * Number(a.unitPrice), 0),
+      };
+    }),
+  };
+}
+
+/**
+ * Prescription → token → FEFO preparation (stock reserved) → hand-over (stock leaves the ledger).
+ * Partial supply is explicit per line: READY, SHORT, UNAVAILABLE or SKIPPED.
+ */
+@Injectable()
+export class PharmacyService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  private async load(db: Db, ctx: ClinicalCtx, id: string) {
+    const d = await db.dispensation.findFirst({ where: { id, hospitalId: ctx.scope.hospitalId }, include: DISPENSATION_INCLUDE });
+    if (!d) throw Errors.notFound('Dispensation');
+    return d;
+  }
+
+  /** Finalized prescriptions not yet at the counter, and dispensations by status. */
+  async queue(ctx: ClinicalCtx, q: PharmacyQueueQuery) {
+    requireAny(ctx, 'pharmacy.prescription.read');
+    const hospitalId = ctx.scope.hospitalId;
+    const today = await hospitalToday(this.prisma, hospitalId);
+    const search: Prisma.PatientWhereInput | undefined = q.q ? { OR: [{ fullName: { contains: q.q, mode: 'insensitive' } }, { globalPatientId: { contains: q.q.toUpperCase() } }] } : undefined;
+    const since = new Date(Date.now() - 7 * 86_400_000);
+    const incoming =
+      q.status === 'waiting'
+        ? await this.prisma.prescription.findMany({
+            where: { hospitalId, status: 'FINALIZED', dispensation: null, finalizedAt: { gte: since }, ...(search ? { patient: search } : {}) },
+            include: { patient: { select: { id: true, globalPatientId: true, fullName: true } }, prescriber: PERSON, visit: { select: { visitNumber: true } }, items: { select: { id: true } } },
+            orderBy: { finalizedAt: 'asc' },
+            take: 100,
+          })
+        : [];
+    const statuses: Prisma.EnumDispensationStatusFilter = q.status === 'waiting' ? { in: ['QUEUED', 'READY'] } : q.status === 'all' ? {} : { equals: q.status };
+    const date = q.date ?? (q.status === 'DISPENSED' || q.status === 'CANCELLED' || q.status === 'all' ? today : undefined);
+    const dispensations = await this.prisma.dispensation.findMany({
+      where: { hospitalId, status: statuses, ...(date ? { tokenDate: new Date(`${date}T00:00:00Z`) } : {}), ...(search ? { patient: search } : {}) },
+      include: DISPENSATION_INCLUDE,
+      orderBy: [{ tokenDate: 'asc' }, { tokenNumber: 'asc' }],
+      take: 200,
+    });
+    return {
+      today,
+      incoming: incoming.map((p) => ({ prescriptionId: p.id, prescriptionNumber: p.prescriptionNumber, finalizedAt: p.finalizedAt?.toISOString() ?? null, patient: p.patient, prescriber: p.prescriber.user.fullName, visitNumber: p.visit.visitNumber, lines: p.items.length })),
+      dispensations: dispensations.map(toDispensationView),
+    };
+  }
+
+  async get(ctx: ClinicalCtx, id: string) {
+    requireAny(ctx, 'pharmacy.prescription.read');
+    return toDispensationView(await this.load(this.prisma, ctx, id));
+  }
+
+  /** Catalogue medicines that look like a prescribed name, with free stock in the warehouse. */
+  async suggestions(ctx: ClinicalCtx, id: string) {
+    requireAny(ctx, 'pharmacy.prescription.read');
+    const d = await this.load(this.prisma, ctx, id);
+    const today = await hospitalToday(this.prisma, ctx.scope.hospitalId);
+    const out: Record<string, unknown[]> = {};
+    for (const i of d.items) {
+      const words = i.prescriptionItem.medicineName.split(/[\s,/()+-]+/).filter((w) => w.length >= 3).slice(0, 3);
+      const meds = await this.prisma.medicine.findMany({
+        where: { hospitalId: ctx.scope.hospitalId, isActive: true, OR: words.flatMap((w) => [{ genericName: { contains: w, mode: 'insensitive' as const } }, { brandName: { contains: w, mode: 'insensitive' as const } }]) },
+        take: 8,
+      });
+      const bal = await this.prisma.stockBalance.findMany({ where: { warehouseId: d.warehouseId, batch: { medicineId: { in: meds.map((m) => m.id) } } }, include: { batch: true } });
+      out[i.id] = meds
+        .map((m) => ({
+          ...toMedicineView(m),
+          available: bal.filter((b) => b.batch.medicineId === m.id && !isExpired(b.batch.expiryDate, today)).reduce((s, b) => s + b.quantity - b.reserved, 0),
+          strengthMatches: Boolean(i.prescriptionItem.strength && m.strength && m.strength.replace(/\s/g, '').toLowerCase() === i.prescriptionItem.strength.replace(/\s/g, '').toLowerCase()),
+        }))
+        .sort((a, b) => Number(b.strengthMatches) - Number(a.strengthMatches) || b.available - a.available);
+    }
+    return out;
+  }
+
+  /** Puts a finalized prescription in the pharmacy queue with today's token. */
+  async create(ctx: ClinicalCtx, input: CreateDispensationInput) {
+    requireAny(ctx, 'pharmacy.token.manage');
+    const staffId = requireStaff(ctx);
+    const hospitalId = ctx.scope.hospitalId;
+    const today = await hospitalToday(this.prisma, hospitalId);
+    return this.prisma.$transaction(async (tx) => {
+      const p = await tx.prescription.findFirst({ where: { id: input.prescriptionId, hospitalId }, include: { items: { orderBy: { sortOrder: 'asc' } }, dispensation: { select: { id: true } }, patient: { select: { status: true } } } });
+      if (!p) throw Errors.notFound('Prescription');
+      if (p.status !== 'FINALIZED') throw Errors.conflict('Only a finalized, current prescription can be dispensed', 'PRESCRIPTION_NOT_FINAL');
+      if (p.patient.status === 'MERGED') throw Errors.conflict('This patient record was merged into another', 'PATIENT_MERGED');
+      if (p.dispensation) throw Errors.conflict('This prescription is already at the pharmacy', 'ALREADY_QUEUED');
+      const wh = input.warehouseId
+        ? await tx.warehouse.findFirst({ where: { id: input.warehouseId, hospitalId, isActive: true } })
+        : await tx.warehouse.findFirst({ where: { hospitalId, isActive: true, type: 'PHARMACY' }, orderBy: { createdAt: 'asc' } });
+      if (!wh) throw Errors.badRequest('No active pharmacy warehouse in this hospital', 'WAREHOUSE_NOT_FOUND');
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pharmacy-token:${hospitalId}:${today}`}))`;
+      const last = await tx.dispensation.aggregate({ where: { hospitalId, tokenDate: new Date(`${today}T00:00:00Z`) }, _max: { tokenNumber: true } });
+      const dispenseNumber = await nextReadableId(tx, 'PHARMACY_TOKEN');
+      const d = await tx.dispensation.create({
+        data: {
+          dispenseNumber,
+          hospitalId,
+          patientId: p.patientId,
+          visitId: p.visitId,
+          prescriptionId: p.id,
+          warehouseId: wh.id,
+          tokenDate: new Date(`${today}T00:00:00Z`),
+          tokenNumber: (last._max.tokenNumber ?? 0) + 1,
+          createdById: staffId,
+          items: { create: p.items.map((i) => ({ prescriptionItemId: i.id, prescribedName: i.medicineName, quantityRequested: unitsRequested(i.quantity) })) },
+        },
+      });
+      await clinicalEvent(this.audit, tx, ctx, 'pharmacy.token.created', 'Dispensation', d.id, { dispenseNumber, token: d.tokenNumber, prescriptionId: p.id }, { eventType: 'pharmacy.token.created', payload: { dispensationId: d.id, patientId: p.patientId, token: d.tokenNumber } });
+      return toDispensationView(await this.load(tx, ctx, d.id));
+    });
+  }
+
+  private async releaseAll(tx: Tx, d: DispRow) {
+    for (const i of d.items) {
+      for (const a of i.allocations.filter((x) => !x.released && !x.dispensed)) {
+        await unreserve(tx, d.warehouseId, a.batchId, a.quantity);
+        await tx.dispensationAllocation.update({ where: { id: a.id }, data: { released: true } });
+      }
+    }
+  }
+
+  /** Chooses a medicine and quantity per line and reserves stock FEFO. Can be redone until hand-over. */
+  async prepare(ctx: ClinicalCtx, id: string, input: PrepareDispensationInput) {
+    requireAny(ctx, 'pharmacy.dispense');
+    const staffId = requireStaff(ctx);
+    const hospitalId = ctx.scope.hospitalId;
+    const today = await hospitalToday(this.prisma, hospitalId);
+    return this.prisma.$transaction(async (tx) => {
+      const d = await this.load(tx, ctx, id);
+      if (d.status !== 'QUEUED' && d.status !== 'READY') throw Errors.conflict('Only a waiting prescription can be prepared', 'INVALID_STATUS_TRANSITION');
+      const lines = new Map(input.items.map((i) => [i.itemId, i]));
+      for (const i of input.items) if (!d.items.some((x) => x.id === i.itemId)) throw Errors.badRequest('A line is not part of this prescription', 'ITEM_NOT_IN_DISPENSATION');
+      const missing = d.items.filter((i) => !lines.has(i.id));
+      if (missing.length) throw Errors.badRequest('Decide every line (give a quantity, or 0 to skip it)', 'ITEMS_INCOMPLETE', missing.map((m) => ({ path: 'items', message: m.prescribedName })));
+      // Lock the dispensation so two preparers cannot double-reserve.
+      await tx.$executeRaw`SELECT 1 FROM "dispensations" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      await this.releaseAll(tx, d);
+      const meds = await tx.medicine.findMany({ where: { hospitalId, isActive: true, id: { in: input.items.map((i) => i.medicineId).filter((x): x is string => Boolean(x)) } } });
+      let short = 0;
+      for (const item of d.items) {
+        const line = lines.get(item.id)!;
+        if (line.quantity === 0) {
+          await tx.dispensationItem.update({ where: { id: item.id }, data: { status: 'SKIPPED', medicineId: line.medicineId ?? null, quantityReserved: 0, note: line.note ?? null } });
+          continue;
+        }
+        const med = meds.find((m) => m.id === line.medicineId);
+        if (!med) throw Errors.badRequest('A chosen medicine is not in the active catalogue', 'MEDICINE_NOT_AVAILABLE');
+        const balances = await tx.stockBalance.findMany({ where: { warehouseId: d.warehouseId, batch: { medicineId: med.id } }, include: { batch: true } });
+        // FEFO over every usable batch; each step re-reads free stock under a row lock.
+        const order = fefoPlan(balances.map((b) => ({ batchId: b.batchId, expiryDate: b.batch.expiryDate, available: b.quantity })), Number.MAX_SAFE_INTEGER, today);
+        let got = 0;
+        for (const step of order) {
+          if (got >= line.quantity) break;
+          const took = await reserveUpTo(tx, d.warehouseId, step.batchId, line.quantity - got);
+          if (took === 0) continue;
+          const batch = balances.find((b) => b.batchId === step.batchId)!.batch;
+          await tx.dispensationAllocation.create({ data: { itemId: item.id, batchId: step.batchId, quantity: took, unitPrice: batch.sellingPrice } });
+          got += took;
+        }
+        const status = got === 0 ? 'UNAVAILABLE' : got < line.quantity ? 'SHORT' : 'READY';
+        if (status !== 'READY') short++;
+        await tx.dispensationItem.update({ where: { id: item.id }, data: { medicineId: med.id, quantityRequested: line.quantity, quantityReserved: got, status, note: line.note ?? null } });
+      }
+      await tx.dispensation.update({ where: { id }, data: { status: 'READY', preparedById: staffId, readyAt: new Date() } });
+      await clinicalEvent(this.audit, tx, ctx, 'pharmacy.prepared', 'Dispensation', id, { dispenseNumber: d.dispenseNumber, shortLines: short }, { eventType: 'pharmacy.medicine.ready', payload: { dispensationId: id, patientId: d.patientId, token: d.tokenNumber } });
+      return toDispensationView(await this.load(tx, ctx, id));
+    });
+  }
+
+  /** Hands the reserved medicines over. Expired-since-preparation batches stop the hand-over. */
+  async dispense(ctx: ClinicalCtx, id: string) {
+    requireAny(ctx, 'pharmacy.dispense');
+    const staffId = requireStaff(ctx);
+    const hospitalId = ctx.scope.hospitalId;
+    const today = await hospitalToday(this.prisma, hospitalId);
+    return this.prisma.$transaction(async (tx) => {
+      const d = await this.load(tx, ctx, id);
+      const n = await tx.dispensation.updateMany({ where: { id, status: 'READY' }, data: { status: 'DISPENSED', dispensedById: staffId, dispensedAt: new Date() } });
+      if (n.count !== 1) throw Errors.conflict('Prepare the medicines before handing them over', 'INVALID_STATUS_TRANSITION');
+      let units = 0;
+      for (const item of d.items) {
+        const live = item.allocations.filter((a) => !a.released && !a.dispensed);
+        for (const a of live) {
+          if (isExpired(a.batch.expiryDate, today)) throw Errors.conflict(`Batch ${a.batch.batchNumber} expired after preparation; prepare again`, 'BATCH_EXPIRED');
+          await moveStock(tx, { hospitalId, warehouseId: d.warehouseId, batchId: a.batchId, medicineId: a.batch.medicineId, type: 'DISPENSE', quantity: -a.quantity, fromReserved: a.quantity, referenceType: 'Dispensation', referenceId: d.id, staffId });
+          await tx.dispensationAllocation.update({ where: { id: a.id }, data: { dispensed: true } });
+        }
+        const given = live.reduce((s, a) => s + a.quantity, 0);
+        units += given;
+        if (given > 0) await tx.dispensationItem.update({ where: { id: item.id }, data: { quantityDispensed: given, quantityReserved: 0, status: item.status === 'SHORT' ? 'SHORT' : 'DISPENSED' } });
+      }
+      if (units === 0) throw Errors.conflict('Nothing was prepared to hand over', 'NOTHING_TO_DISPENSE');
+      await clinicalEvent(this.audit, tx, ctx, 'pharmacy.dispensed', 'Dispensation', id, { dispenseNumber: d.dispenseNumber, units }, { eventType: 'pharmacy.dispensed', payload: { dispensationId: id, patientId: d.patientId } });
+      return toDispensationView(await this.load(tx, ctx, id));
+    });
+  }
+
+  async cancel(ctx: ClinicalCtx, id: string, reason: string) {
+    requireAny(ctx, 'pharmacy.token.manage');
+    requireStaff(ctx);
+    return this.prisma.$transaction(async (tx) => {
+      const d = await this.load(tx, ctx, id);
+      const n = await tx.dispensation.updateMany({ where: { id, status: { in: ['QUEUED', 'READY'] } }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: reason } });
+      if (n.count !== 1) throw Errors.conflict('Medicines already handed over cannot be cancelled here', 'INVALID_STATUS_TRANSITION');
+      await this.releaseAll(tx, d);
+      await clinicalEvent(this.audit, tx, ctx, 'pharmacy.cancelled', 'Dispensation', id, { dispenseNumber: d.dispenseNumber });
+      return toDispensationView(await this.load(tx, ctx, id));
+    });
+  }
+
+  /** Patient portal: medicine status per prescription, without stock or price internals. */
+  async portalMedicines(patientId: string) {
+    const rows = await this.prisma.dispensation.findMany({
+      where: { patientId },
+      include: { hospital: { select: { name: true } }, prescription: { select: { prescriptionNumber: true } }, items: { include: { prescriptionItem: { select: { medicineName: true, strength: true, sortOrder: true } } } } },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+    const LABEL: Record<string, string> = { QUEUED: 'Waiting at the pharmacy', READY: 'Ready to collect', DISPENSED: 'Collected', CANCELLED: 'Cancelled' };
+    return rows.map((d) => ({
+      id: d.id,
+      token: d.tokenNumber,
+      tokenDate: dateStr(d.tokenDate),
+      status: d.status,
+      statusLabel: LABEL[d.status],
+      hospital: d.hospital.name,
+      prescriptionNumber: d.prescription.prescriptionNumber,
+      readyAt: d.readyAt?.toISOString() ?? null,
+      dispensedAt: d.dispensedAt?.toISOString() ?? null,
+      items: d.items
+        .sort((a, b) => a.prescriptionItem.sortOrder - b.prescriptionItem.sortOrder)
+        .map((i) => ({ name: [i.prescriptionItem.medicineName, i.prescriptionItem.strength].filter(Boolean).join(' '), status: i.status, quantityDispensed: i.quantityDispensed, quantityRequested: i.quantityRequested })),
+    }));
+  }
+}

@@ -85,7 +85,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     scope: 'HOSPITAL',
     description: 'Manages staff, configuration and reports of one hospital.',
     requiresMfa: true,
-    permissions: [...HOSPITAL_ADMIN_CORE, 'patient.search', 'patient.read', 'patient.merge', 'appointment.read', 'queue.read', 'billing.invoice.read', 'inventory.read', 'admission.read'],
+    permissions: [...HOSPITAL_ADMIN_CORE, 'patient.search', 'patient.read', 'patient.merge', 'appointment.read', 'queue.read', 'billing.invoice.read', 'billing.discount.approve', 'inventory.read', 'admission.read'],
   },
   {
     code: 'RECEPTIONIST',
@@ -209,7 +209,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     scope: 'PATIENT',
     description: 'Patient portal user. Accesses only their own released records.',
     requiresMfa: false,
-    permissions: ['self.profile.manage', 'self.records.read', 'self.appointments.manage'],
+    permissions: ['self.profile.manage', 'self.records.read', 'self.appointments.manage', 'self.billing.read'],
   },
 ];
 

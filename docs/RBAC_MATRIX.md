@@ -84,7 +84,7 @@
 | `billing.invoice.read` — View invoices | HOSPITAL |  |  |  | ✓ | ✓ |  |  |  |  |  | ✓ |  |  |  |  |
 | `billing.invoice.create` — Create invoices | HOSPITAL |  |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |
 | `billing.payment.receive` — Receive payments | HOSPITAL | ● |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |
-| `billing.discount.approve` — Approve discounts | HOSPITAL | ● |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `billing.discount.approve` — Approve discounts | HOSPITAL | ● |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |
 | `billing.refund.process` — Process refunds | HOSPITAL | ● |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |
 | `billing.reconcile` — Cashier sessions and reconciliation | HOSPITAL | ● |  |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |
 | `admission.read` — View admissions | HOSPITAL |  |  |  | ✓ |  | ✓ |  |  |  |  |  |  |  | ✓ |  |
@@ -97,6 +97,7 @@
 | `voice_agent.calls.read` — View AI call history and analytics | HOSPITAL | ● |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |
 | `self.profile.manage` — Manage own profile and consents | SELF |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `self.records.read` — Read own released records | SELF |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `self.billing.read` — Read own bills, payments and refunds | SELF |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `self.appointments.manage` — Book and manage own appointments | SELF |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 
 ## Resolution rules (enforced in `resolveHospitalPermissions` and the API guards)

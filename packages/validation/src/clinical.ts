@@ -178,7 +178,7 @@ export const clinicalAccessQuerySchema = z.object({
 });
 export type ClinicalAccessQuery = z.output<typeof clinicalAccessQuerySchema>;
 
-export const timelineKinds = ['appointment', 'visit', 'consultation', 'diagnosis', 'vital', 'prescription', 'follow_up', 'referral', 'allergy', 'note', 'lab', 'radiology'] as const;
+export const timelineKinds = ['appointment', 'visit', 'consultation', 'diagnosis', 'vital', 'prescription', 'follow_up', 'referral', 'allergy', 'note', 'lab', 'radiology', 'pharmacy', 'billing'] as const;
 export const timelineQuerySchema = z.object({
   kinds: z
     .string()

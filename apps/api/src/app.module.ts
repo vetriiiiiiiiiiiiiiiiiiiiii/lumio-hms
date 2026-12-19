@@ -14,6 +14,8 @@ import { PrismaModule } from './common/prisma/prisma.module';
 import { DepartmentsModule } from './departments/departments.module';
 import { ClinicalModule } from './clinical/clinical.module';
 import { DiagnosticsModule } from './diagnostics/diagnostics.module';
+import { PharmacyModule } from './pharmacy/pharmacy.module';
+import { BillingModule } from './billing/billing.module';
 import { DirectoryModule } from './directory/directory.module';
 import { HealthModule } from './health/health.module';
 import { HospitalsModule } from './hospitals/hospitals.module';
@@ -57,6 +59,8 @@ const reflector = new Reflector();
     DirectoryModule,
     ClinicalModule,
     DiagnosticsModule,
+    PharmacyModule,
+    BillingModule,
   ],
   providers: [
     // Order matters: rate limit → authenticate → authorize.
