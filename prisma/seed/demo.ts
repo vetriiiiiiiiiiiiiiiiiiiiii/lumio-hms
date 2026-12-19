@@ -89,6 +89,36 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
       create: { hospitalId: h.id, code: 'PHARM-MAIN', name: `${h.name} Main Pharmacy`, type: 'PHARMACY' },
       update: {},
     });
+
+    // Front desk and doctors with OPD sessions so booking works out of the box.
+    const code = h.code.toLowerCase();
+    const addStaff = async (email: string, fullName: string, role: string, designation: string) => {
+      const u = await upsertUser(email, fullName, 'STAFF');
+      await prisma.userHospitalAccess.upsert({ where: { userId_hospitalId: { userId: u.id, hospitalId: h.id } }, create: { userId: u.id, hospitalId: h.id, isDefault: true }, update: {} });
+      const st = await prisma.staff.upsert({ where: { userId_hospitalId: { userId: u.id, hospitalId: h.id } }, create: { userId: u.id, hospitalId: h.id, designation }, update: {} });
+      if (!(await prisma.userRole.findFirst({ where: { userId: u.id, hospitalId: h.id, roleId: roleId(role), revokedAt: null } }))) {
+        await prisma.userRole.create({ data: { userId: u.id, roleId: roleId(role), hospitalId: h.id } });
+      }
+      return st;
+    };
+    await addStaff(`reception.${code}@lumio.local`, `${h.name} Reception`, 'RECEPTIONIST', 'Front desk');
+    const doctors = [
+      { email: `dr.meena.${code}@lumio.local`, name: 'Dr Meena Krishnan', dept: 'CARDIO', specialization: 'Cardiology', qualifications: 'MBBS, MD, DM (Cardiology)', fee: 800 },
+      { email: `dr.arun.${code}@lumio.local`, name: 'Dr Arun Prakash', dept: 'GEN-MED', specialization: 'General Medicine', qualifications: 'MBBS, MD', fee: 400 },
+    ];
+    for (const d of doctors) {
+      const st = await addStaff(d.email, d.name, 'DOCTOR', 'Consultant');
+      const dept = await prisma.department.findUniqueOrThrow({ where: { hospitalId_code: { hospitalId: h.id, code: d.dept } } });
+      await prisma.staffDepartment.upsert({ where: { staffId_departmentId: { staffId: st.id, departmentId: dept.id } }, create: { staffId: st.id, departmentId: dept.id, isPrimary: true }, update: {} });
+      await prisma.doctorProfile.upsert({ where: { staffId: st.id }, create: { staffId: st.id, specialization: d.specialization, qualifications: d.qualifications, consultationFee: d.fee }, update: {} });
+      if ((await prisma.doctorSchedule.count({ where: { doctorStaffId: st.id } })) === 0) {
+        for (const day of [1, 2, 3, 4, 5, 6]) {
+          for (const [startMinute, endMinute] of [[9 * 60, 13 * 60], [16 * 60, 19 * 60]] as const) {
+            await prisma.doctorSchedule.create({ data: { hospitalId: h.id, doctorStaffId: st.id, departmentId: dept.id, dayOfWeek: day, startMinute, endMinute, slotMinutes: 15, capacity: 1, validFrom: new Date('2026-01-01T00:00:00Z') } });
+          }
+        }
+      }
+    }
   }
-  console.log('Demo data ready: 1 organization, 2 hospitals, 1 platform admin, 2 hospital admins.');
+  console.log('Demo data ready: 1 organization, 2 hospitals, platform admin, and per hospital an admin, a receptionist and 2 doctors with OPD schedules (Mon–Sat 09:00–13:00, 16:00–19:00).');
 }

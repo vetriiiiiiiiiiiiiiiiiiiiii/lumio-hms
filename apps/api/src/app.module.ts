@@ -18,6 +18,7 @@ import { HospitalsModule } from './hospitals/hospitals.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { PatientsModule } from './patients/patients.module';
+import { SchedulingModule } from './scheduling/scheduling.module';
 import { StaffModule } from './staff/staff.module';
 
 const reflector = new Reflector();
@@ -50,6 +51,7 @@ const reflector = new Reflector();
     DepartmentsModule,
     StaffModule,
     PatientsModule,
+    SchedulingModule,
     DirectoryModule,
   ],
   providers: [

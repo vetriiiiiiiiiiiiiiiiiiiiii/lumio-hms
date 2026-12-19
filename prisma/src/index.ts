@@ -5,10 +5,12 @@ export * from '@prisma/client';
 
 /**
  * PostgreSQL sequences backing readable business identifiers. Each is created in a migration.
- * Phase 1 creates patient_global_id_seq; later phases add their sequences with their tables.
+ * Each sequence is created by the migration that adds its table.
  */
 export const READABLE_ID_SEQUENCES: Partial<Record<ReadableIdKind, string>> = {
   PATIENT: 'patient_global_id_seq',
+  APPOINTMENT: 'appointment_number_seq',
+  VISIT: 'visit_number_seq',
 };
 
 type SqlClient = Pick<PrismaClient, '$queryRaw'> | Prisma.TransactionClient;

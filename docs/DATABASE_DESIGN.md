@@ -61,8 +61,36 @@ All of these are covered by `apps/api/test/database.e2e-spec.ts` or the API e2e 
 * `patient_identifiers`: stores identifiers like ABHA numbers. **Do not store full Aadhaar
   numbers.** Restricted by law; requires legal review before any Aadhaar-related feature.
 
+## Phase 2 entities (`20261219014056_phase2_appointments`)
+| Model | Purpose |
+|---|---|
+| `DoctorSchedule` | Weekly OPD session: day of week, start/end as **local minutes** in the hospital timezone, slot length, patients per slot, validity range. |
+| `DoctorAvailabilityException` | `UNAVAILABLE` (leave, whole or part day) or `EXTRA_HOURS` (an extra session on one date). |
+| `AppointmentSlot` | Created on demand for a bookable time (`INSERT … ON CONFLICT`). Holds `capacity`, `bookedCount` and `heldCount`. Unique on (doctor, startAt). |
+| `AppointmentSlotHold` | A 5-minute hold from the patient portal. Status `ACTIVE`, `CONSUMED`, `RELEASED` or `EXPIRED`. |
+| `Appointment` | One booking. Readable `LUM-A-000001`, `source` (WEB, PHONE, WALK_IN, STAFF, AI_CALL), status, `rescheduledFromId` (one-to-one link to the appointment it replaced). |
+| `AppointmentStatusHistory` | Every status change with actor and reason. **Append-only** (trigger). |
+| `Visit` | Created at check-in. Readable `LUM-V-000001`, token number per doctor per local day, links the appointment. Later phases hang consultations, orders and bills off it. |
+| `PatientMergeRequest` | Duplicate report → second-person approval. Approval moves contacts, identifiers, consents, appointments, visits and the portal account, then writes `PatientMergeHistory` with a snapshot. The merged record stays (status `MERGED`) for audit. |
+
+### Phase 2 constraints Prisma cannot express (hand-written in the migration)
+| Constraint | Rule |
+|---|---|
+| `appointment_number_seq`, `visit_number_seq` | Gap-tolerant, race-free readable IDs. |
+| `appointment_slots_counts_chk` | `bookedCount + heldCount <= capacity` and both ≥ 0. The engine also takes a place with a conditional `UPDATE … WHERE bookedCount + heldCount < capacity`, so two parallel bookings for the last place cannot both succeed (tested with 10 parallel requests). |
+| `appointment_slot_holds_active_uq` | One active hold per patient per slot. |
+| `appointments_patient_slot_active_uq` | A patient cannot hold two live appointments in the same slot. |
+| `doctor_schedules_*_chk`, `dae_*_chk` | Day 0–6, 0 ≤ start < end ≤ 1440, slot 5–240 min, capacity 1–100, validTo ≥ validFrom; extra hours need department and slot length. |
+| `visits_hospitalId_doctorStaffId_queueDate_tokenNumber_key` + `visits_token_chk` | Unique token ≥ 1 per doctor per day. Tokens are numbered under a transaction advisory lock. |
+| `patient_merge_requests_distinct_chk`, `patient_merge_requests_open_uq` | Cannot merge a patient into itself; only one open request per merged record. |
+| `append_only_reject_mutation()` trigger on `appointment_status_history` | `UPDATE` and `DELETE` are rejected. |
+
+Business rules enforced in the engine (and covered by e2e tests): one live appointment per patient
+per doctor per local day (`DUPLICATE_BOOKING`); no booking in the past or outside a session;
+a doctor on leave has no slots; deleting extra hours that have bookings is refused
+(`HAS_BOOKINGS`); expired holds are released by a sweeper every 60 s and lazily on access.
+
 ## Planned (later migrations)
-Appointments and slots (with an exclusion constraint against double booking), visits, clinical
-records, lab and radiology (versioned reports), pharmacy (batch ledger with a non-negative balance
+Clinical records, lab and radiology (versioned reports), pharmacy (batch ledger with a non-negative balance
 CHECK), billing (immutable invoice snapshots), IPD (bed allocation exclusion constraint),
 notifications, documents, and the AI voice tables listed in the master brief §20.

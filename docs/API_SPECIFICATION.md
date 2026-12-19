@@ -91,6 +91,55 @@ request schemas are generated from the same Zod schemas that validate requests.
 | POST | `/hospitals/{hospitalId}/staff/{staffId}/deactivate` | `staff.manage` |
 | GET | `/hospitals/{hospitalId}/audit-logs` | `audit.read` (filters: action, entityType, actorUserId, from, to) |
 
+### Hospital-scoped — Phase 2 (patients, doctors, appointments)
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/hospitals/{id}/patients?q=` | `patient.search` (ID, phone, email or name; contacts masked; audited without the query text) |
+| POST | `/hospitals/{id}/patients/duplicate-check` | `patient.register` |
+| POST | `/hospitals/{id}/patients` | `patient.register` (409 `POSSIBLE_DUPLICATE` with candidates unless `acknowledgePossibleDuplicates`) |
+| GET | `/hospitals/{id}/patients/{patientId}` | `patient.read` (audited) |
+| PATCH | `/hospitals/{id}/patients/{patientId}` | `patient.update` (reason required) |
+| GET / POST | `/hospitals/{id}/patient-merges` | `patient.read` / `patient.update` |
+| POST | `/hospitals/{id}/patient-merges/{requestId}/decision` | `patient.merge`, and not the requester |
+| GET | `/hospitals/{id}/doctors` | `appointment.read` |
+| PUT | `/hospitals/{id}/doctors/{staffId}/profile` | `staff.manage` |
+| GET / POST / DELETE | `/hospitals/{id}/doctors/{staffId}/schedules[/{scheduleId}]` | read: `appointment.read`; write: `schedule.manage` |
+| GET / POST / DELETE | `/hospitals/{id}/doctors/{staffId}/exceptions[/{exceptionId}]` | read: `appointment.read`; write: `schedule.manage` |
+| GET | `/hospitals/{id}/doctors/{staffId}/slots?date=` | `appointment.read` |
+| GET | `/hospitals/{id}/appointments?tab=&date=&doctorStaffId=&departmentId=&source=&status=` | `appointment.read` |
+| GET | `/hospitals/{id}/appointments/stats?date=` | `appointment.read` |
+| GET | `/hospitals/{id}/appointments/{appointmentId}` | `appointment.read` (includes status history) |
+| POST | `/hospitals/{id}/appointments` | `appointment.create` (source PHONE, STAFF or WALK_IN; `checkInNow`) |
+| POST | `/hospitals/{id}/appointments/{appointmentId}/cancel` | `appointment.cancel` |
+| POST | `/hospitals/{id}/appointments/{appointmentId}/reschedule` | `appointment.update` |
+| POST | `/hospitals/{id}/appointments/{appointmentId}/check-in` | `appointment.checkin` (creates the visit and token) |
+| POST | `/hospitals/{id}/appointments/{appointmentId}/status` | `queue.read` + treating doctor or `queue.manage`; `NO_SHOW` needs `appointment.checkin` |
+| GET | `/hospitals/{id}/queue?doctorStaffId=` | `queue.read` |
+
+### Public directory (no sign-in)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/directory/hospitals` | Active hospitals and clinical departments |
+| GET | `/directory/hospitals/{id}/doctors?departmentId=` | Doctors taking appointments |
+| GET | `/directory/hospitals/{id}/doctors/{staffId}/slots?date=` | Availability only, no patient data |
+
+### Patient portal (self)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/patients/me/appointments` | `{ upcoming, past }` across all hospitals |
+| POST | `/patients/me/appointment-holds` | Hold a slot for 5 minutes (max 2 active). `rescheduleOf` when moving a booking |
+| DELETE | `/patients/me/appointment-holds/{holdId}` | Release a hold |
+| POST | `/patients/me/appointments` | Confirm a hold (source WEB) |
+| POST | `/patients/me/appointments/{id}/cancel` | Own appointment only |
+| POST | `/patients/me/appointments/{id}/reschedule` | Same doctor, via a new hold |
+
+Error codes added in Phase 2:
+* Patients: `POSSIBLE_DUPLICATE`, `PATIENT_INACTIVE`, `PATIENT_MERGED`, `NO_CHANGES`.
+* Merges: `MERGE_ALREADY_REQUESTED`, `ALREADY_DECIDED`, `SAME_PERSON_APPROVAL`, `PORTAL_ACCOUNT_CONFLICT`, `APPOINTMENT_CONFLICT`.
+* Schedules: `SCHEDULE_OVERLAP`, `DOCTOR_NOT_IN_DEPARTMENT`, `HAS_BOOKINGS`.
+* Booking: `DOCTOR_NOT_ACCEPTING`, `SLOT_NOT_AVAILABLE`, `SLOT_IN_PAST`, `SLOT_FULL`, `OUTSIDE_BOOKING_WINDOW`, `DUPLICATE_BOOKING`, `HOLD_EXPIRED`, `TOO_MANY_HOLDS`, `SAME_SLOT`, `DIFFERENT_DOCTOR`.
+* Status changes: `INVALID_STATUS_TRANSITION`, `NOT_APPOINTMENT_DAY`, `TOO_EARLY_FOR_NO_SHOW`, `TOO_LATE_TO_CANCEL`, `TOO_LATE_TO_CHANGE`.
+
 ### Other
 | Method | Path | Access |
 |---|---|---|
@@ -98,7 +147,7 @@ request schemas are generated from the same Zod schemas that validate requests.
 | GET | `/patients/me` | patient (`self.profile.manage`) |
 
 ## Planned route groups
-`/hospitals/{id}/patients`, `/appointments`, `/visits`, `/consultations`, `/lab`, `/radiology`,
+`/visits`, `/consultations`, `/lab`, `/radiology`,
 `/prescriptions`, `/pharmacy`, `/inventory`, `/billing`, `/payments`, `/admissions`, `/nursing`,
 `/documents`, `/notifications`, `/reports`, `/voice-agent`, `/integrations`. These follow the same
 scope and permission model and are added phase by phase.

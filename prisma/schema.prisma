@@ -193,6 +193,53 @@ enum OutboxStatus {
   FAILED
 }
 
+enum AppointmentSource {
+  WEB
+  PHONE
+  WALK_IN
+  STAFF
+  AI_CALL
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  CHECKED_IN
+  IN_CONSULTATION
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+  RESCHEDULED
+}
+
+enum SlotHoldStatus {
+  ACTIVE
+  CONSUMED
+  RELEASED
+  EXPIRED
+}
+
+enum AvailabilityExceptionType {
+  UNAVAILABLE
+  EXTRA_HOURS
+}
+
+enum VisitType {
+  OPD
+}
+
+enum VisitStatus {
+  OPEN
+  COMPLETED
+  CANCELLED
+}
+
+enum MergeRequestStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+}
+
 // ───────────────────────── Organization ─────────────────────────
 
 model Organization {
@@ -231,16 +278,23 @@ model Hospital {
   createdAt      DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
 
-  organization   Organization         @relation(fields: [organizationId], references: [id])
-  departments    Department[]
-  locations      Location[]
-  counters       Counter[]
-  warehouses     Warehouse[]
-  staff          Staff[]
-  memberships    UserHospitalAccess[]
-  userRoles      UserRole[]
-  supportGrants  SupportAccessGrant[]
-  registeredPatients Patient[]        @relation("PatientRegisteredAt")
+  organization       Organization         @relation(fields: [organizationId], references: [id])
+  departments        Department[]
+  locations          Location[]
+  counters           Counter[]
+  warehouses         Warehouse[]
+  staff              Staff[]
+  memberships        UserHospitalAccess[]
+  userRoles          UserRole[]
+  supportGrants      SupportAccessGrant[]
+  registeredPatients Patient[]            @relation("PatientRegisteredAt")
+
+  doctorSchedules        DoctorSchedule[]
+  availabilityExceptions DoctorAvailabilityException[]
+  appointmentSlots       AppointmentSlot[]
+  appointments           Appointment[]
+  visits                 Visit[]
+  mergeRequests          PatientMergeRequest[]
 
   @@unique([code])
   @@index([organizationId])
@@ -262,6 +316,10 @@ model Department {
   locations Location[]
   counters  Counter[]
   staff     StaffDepartment[]
+
+  doctorSchedules DoctorSchedule[]
+  appointments    Appointment[]
+  visits          Visit[]
 
   @@unique([hospitalId, code])
   @@index([hospitalId])
@@ -347,16 +405,16 @@ model User {
   updatedAt         DateTime   @updatedAt @db.Timestamptz(3)
 
   mfa              MfaConfiguration?
-  roles            UserRole[]           @relation("UserRoleUser")
-  rolesGranted     UserRole[]           @relation("UserRoleGrantedBy")
-  hospitalAccess   UserHospitalAccess[] @relation("MembershipUser")
+  roles            UserRole[]            @relation("UserRoleUser")
+  rolesGranted     UserRole[]            @relation("UserRoleGrantedBy")
+  hospitalAccess   UserHospitalAccess[]  @relation("MembershipUser")
   sessions         Session[]
   tokens           UserToken[]
   loginAudits      LoginAudit[]
   staffRecords     Staff[]
   portalAccount    PatientPortalAccount?
-  supportRequested SupportAccessGrant[] @relation("SupportRequestedBy")
-  supportApproved  SupportAccessGrant[] @relation("SupportApprovedBy")
+  supportRequested SupportAccessGrant[]  @relation("SupportRequestedBy")
+  supportApproved  SupportAccessGrant[]  @relation("SupportApprovedBy")
 
   @@index([userType, status])
   @@map("users")
@@ -581,15 +639,21 @@ model Patient {
   createdAt              DateTime           @default(now()) @db.Timestamptz(3)
   updatedAt              DateTime           @updatedAt @db.Timestamptz(3)
 
-  registeredAt  Hospital?            @relation("PatientRegisteredAt", fields: [registeredAtHospitalId], references: [id])
-  mergedInto    Patient?             @relation("PatientMerge", fields: [mergedIntoId], references: [id])
-  mergedFrom    Patient[]            @relation("PatientMerge")
-  contacts      PatientContact[]
-  identifiers   PatientIdentifier[]
-  consents      PatientConsent[]
-  portalAccount PatientPortalAccount?
+  registeredAt     Hospital?             @relation("PatientRegisteredAt", fields: [registeredAtHospitalId], references: [id])
+  mergedInto       Patient?              @relation("PatientMerge", fields: [mergedIntoId], references: [id])
+  mergedFrom       Patient[]             @relation("PatientMerge")
+  contacts         PatientContact[]
+  identifiers      PatientIdentifier[]
+  consents         PatientConsent[]
+  portalAccount    PatientPortalAccount?
   mergesAsSurvivor PatientMergeHistory[] @relation("MergeSurvivor")
   mergesAsMerged   PatientMergeHistory[] @relation("MergeMerged")
+
+  appointments            Appointment[]
+  visits                  Visit[]
+  slotHolds               AppointmentSlotHold[]
+  mergeRequestsAsSurvivor PatientMergeRequest[] @relation("MergeRequestSurvivor")
+  mergeRequestsAsMerged   PatientMergeRequest[] @relation("MergeRequestMerged")
 
   @@index([fullName])
   @@index([dateOfBirth])
@@ -637,17 +701,17 @@ model PatientIdentifier {
 
 /// Consent records are append-only in practice: withdrawal sets withdrawnAt + status.
 model PatientConsent {
-  id           String        @id @default(uuid()) @db.Uuid
-  patientId    String        @db.Uuid
+  id           String             @id @default(uuid()) @db.Uuid
+  patientId    String             @db.Uuid
   type         ConsentType
   status       ConsentStatus
   /// Version of the consent text the patient agreed to.
   version      String
   source       RegistrationSource
-  hospitalId   String?       @db.Uuid
-  capturedById String?       @db.Uuid
-  grantedAt    DateTime      @default(now()) @db.Timestamptz(3)
-  withdrawnAt  DateTime?     @db.Timestamptz(3)
+  hospitalId   String?            @db.Uuid
+  capturedById String?            @db.Uuid
+  grantedAt    DateTime           @default(now()) @db.Timestamptz(3)
+  withdrawnAt  DateTime?          @db.Timestamptz(3)
 
   patient Patient @relation(fields: [patientId], references: [id])
 
@@ -668,15 +732,15 @@ model PatientPortalAccount {
 }
 
 model PatientMergeHistory {
-  id                String   @id @default(uuid()) @db.Uuid
-  survivingPatientId String  @db.Uuid
-  mergedPatientId   String   @db.Uuid
-  reason            String
-  requestedById     String   @db.Uuid
-  approvedById      String   @db.Uuid
+  id                 String   @id @default(uuid()) @db.Uuid
+  survivingPatientId String   @db.Uuid
+  mergedPatientId    String   @db.Uuid
+  reason             String
+  requestedById      String   @db.Uuid
+  approvedById       String   @db.Uuid
   /// Full snapshot of the merged record before the merge, for audit and un-merge review.
-  snapshot          Json
-  mergedAt          DateTime @default(now()) @db.Timestamptz(3)
+  snapshot           Json
+  mergedAt           DateTime @default(now()) @db.Timestamptz(3)
 
   survivingPatient Patient @relation("MergeSurvivor", fields: [survivingPatientId], references: [id])
   mergedPatient    Patient @relation("MergeMerged", fields: [mergedPatientId], references: [id])
@@ -706,6 +770,12 @@ model Staff {
   doctorProfile DoctorProfile?
   nurseProfile  NurseProfile?
 
+  schedules              DoctorSchedule[]
+  availabilityExceptions DoctorAvailabilityException[]
+  slots                  AppointmentSlot[]
+  appointments           Appointment[]
+  visits                 Visit[]
+
   @@unique([userId, hospitalId])
   @@unique([hospitalId, employeeCode])
   @@index([hospitalId, status])
@@ -726,18 +796,18 @@ model StaffDepartment {
 }
 
 model DoctorProfile {
-  id                       String   @id @default(uuid()) @db.Uuid
-  staffId                  String   @unique @db.Uuid
-  specialization           String
-  qualifications           String?
-  registrationNumber       String?
-  registrationCouncil      String?
-  bio                      String?
+  id                      String   @id @default(uuid()) @db.Uuid
+  staffId                 String   @unique @db.Uuid
+  specialization          String
+  qualifications          String?
+  registrationNumber      String?
+  registrationCouncil     String?
+  bio                     String?
   /// Phase 2 moves fees to the service catalogue; kept here as a default.
-  consultationFee          Decimal? @db.Decimal(12, 2)
-  isAcceptingAppointments  Boolean  @default(true)
-  createdAt                DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt                DateTime @updatedAt @db.Timestamptz(3)
+  consultationFee         Decimal? @db.Decimal(12, 2)
+  isAcceptingAppointments Boolean  @default(true)
+  createdAt               DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime @updatedAt @db.Timestamptz(3)
 
   staff Staff @relation(fields: [staffId], references: [id])
 
@@ -755,6 +825,217 @@ model NurseProfile {
   staff Staff @relation(fields: [staffId], references: [id])
 
   @@map("nurse_profiles")
+}
+
+// ─────────────────────── Scheduling & appointments ───────────────────────
+
+/// Weekly recurring OPD session for a doctor in one hospital/department. Times are minutes from
+/// local midnight in the hospital's timezone.
+model DoctorSchedule {
+  id            String    @id @default(uuid()) @db.Uuid
+  hospitalId    String    @db.Uuid
+  doctorStaffId String    @db.Uuid
+  departmentId  String    @db.Uuid
+  /// 0 = Sunday … 6 = Saturday
+  dayOfWeek     Int
+  startMinute   Int
+  endMinute     Int
+  slotMinutes   Int
+  /// Patients per slot (1 = strict appointment, >1 = batch slot).
+  capacity      Int       @default(1)
+  validFrom     DateTime  @db.Date
+  validTo       DateTime? @db.Date
+  isActive      Boolean   @default(true)
+  createdById   String?   @db.Uuid
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+
+  hospital   Hospital   @relation(fields: [hospitalId], references: [id])
+  doctor     Staff      @relation(fields: [doctorStaffId], references: [id])
+  department Department @relation(fields: [departmentId], references: [id])
+
+  @@index([hospitalId, doctorStaffId, dayOfWeek])
+  @@map("doctor_schedules")
+}
+
+/// Leave/unavailability, or extra hours, on one local date.
+model DoctorAvailabilityException {
+  id            String                    @id @default(uuid()) @db.Uuid
+  hospitalId    String                    @db.Uuid
+  doctorStaffId String                    @db.Uuid
+  date          DateTime                  @db.Date
+  type          AvailabilityExceptionType
+  /// Null on UNAVAILABLE = the whole day.
+  startMinute   Int?
+  endMinute     Int?
+  /// EXTRA_HOURS only.
+  departmentId  String?                   @db.Uuid
+  slotMinutes   Int?
+  capacity      Int?
+  reason        String?
+  createdById   String?                   @db.Uuid
+  createdAt     DateTime                  @default(now()) @db.Timestamptz(3)
+
+  hospital Hospital @relation(fields: [hospitalId], references: [id])
+  doctor   Staff    @relation(fields: [doctorStaffId], references: [id])
+
+  @@index([hospitalId, doctorStaffId, date])
+  @@map("doctor_availability_exceptions")
+}
+
+/// Materialized on first hold/booking. booked + held <= capacity is enforced by a CHECK constraint;
+/// bookings change the counters with conditional UPDATEs, so concurrent requests cannot oversell.
+model AppointmentSlot {
+  id            String   @id @default(uuid()) @db.Uuid
+  hospitalId    String   @db.Uuid
+  doctorStaffId String   @db.Uuid
+  departmentId  String   @db.Uuid
+  startAt       DateTime @db.Timestamptz(3)
+  endAt         DateTime @db.Timestamptz(3)
+  capacity      Int
+  bookedCount   Int      @default(0)
+  heldCount     Int      @default(0)
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+
+  hospital     Hospital              @relation(fields: [hospitalId], references: [id])
+  doctor       Staff                 @relation(fields: [doctorStaffId], references: [id])
+  holds        AppointmentSlotHold[]
+  appointments Appointment[]
+
+  @@unique([doctorStaffId, startAt])
+  @@index([hospitalId, startAt])
+  @@map("appointment_slots")
+}
+
+model AppointmentSlotHold {
+  id          String         @id @default(uuid()) @db.Uuid
+  slotId      String         @db.Uuid
+  patientId   String         @db.Uuid
+  createdById String?        @db.Uuid
+  status      SlotHoldStatus @default(ACTIVE)
+  expiresAt   DateTime       @db.Timestamptz(3)
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @db.Timestamptz(3)
+
+  slot    AppointmentSlot @relation(fields: [slotId], references: [id])
+  patient Patient         @relation(fields: [patientId], references: [id])
+
+  @@index([status, expiresAt])
+  @@index([patientId])
+  @@map("appointment_slot_holds")
+}
+
+model Appointment {
+  id                String            @id @default(uuid()) @db.Uuid
+  /// LUM-A-000001
+  appointmentNumber String            @unique
+  hospitalId        String            @db.Uuid
+  departmentId      String            @db.Uuid
+  doctorStaffId     String            @db.Uuid
+  patientId         String            @db.Uuid
+  /// Null for walk-ins seen outside a scheduled slot.
+  slotId            String?           @db.Uuid
+  startAt           DateTime          @db.Timestamptz(3)
+  endAt             DateTime          @db.Timestamptz(3)
+  source            AppointmentSource
+  status            AppointmentStatus
+  reason            String?
+  notes             String?
+  bookedById        String?           @db.Uuid
+  rescheduledFromId String?           @unique @db.Uuid
+  cancelledAt       DateTime?         @db.Timestamptz(3)
+  cancelReason      String?
+  checkedInAt       DateTime?         @db.Timestamptz(3)
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @db.Timestamptz(3)
+
+  hospital        Hospital                   @relation(fields: [hospitalId], references: [id])
+  department      Department                 @relation(fields: [departmentId], references: [id])
+  doctor          Staff                      @relation(fields: [doctorStaffId], references: [id])
+  patient         Patient                    @relation(fields: [patientId], references: [id])
+  slot            AppointmentSlot?           @relation(fields: [slotId], references: [id])
+  rescheduledFrom Appointment?               @relation("Reschedule", fields: [rescheduledFromId], references: [id])
+  rescheduledTo   Appointment?               @relation("Reschedule")
+  statusHistory   AppointmentStatusHistory[]
+  visit           Visit?
+
+  @@index([hospitalId, startAt])
+  @@index([hospitalId, doctorStaffId, startAt])
+  @@index([patientId, startAt])
+  @@index([hospitalId, status])
+  @@map("appointments")
+}
+
+model AppointmentStatusHistory {
+  id            String             @id @default(uuid()) @db.Uuid
+  appointmentId String             @db.Uuid
+  fromStatus    AppointmentStatus?
+  toStatus      AppointmentStatus
+  reason        String?
+  changedById   String?            @db.Uuid
+  actorType     ActorType          @default(USER)
+  changedAt     DateTime           @default(now()) @db.Timestamptz(3)
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id])
+
+  @@index([appointmentId, changedAt])
+  @@map("appointment_status_history")
+}
+
+/// One OPD encounter. Every later department operation (consultation, orders, billing) references it.
+model Visit {
+  id            String      @id @default(uuid()) @db.Uuid
+  /// LUM-V-000001
+  visitNumber   String      @unique
+  hospitalId    String      @db.Uuid
+  patientId     String      @db.Uuid
+  departmentId  String      @db.Uuid
+  doctorStaffId String      @db.Uuid
+  appointmentId String?     @unique @db.Uuid
+  type          VisitType   @default(OPD)
+  status        VisitStatus @default(OPEN)
+  /// Local date of the queue the token belongs to.
+  queueDate     DateTime    @db.Date
+  tokenNumber   Int
+  checkedInAt   DateTime    @default(now()) @db.Timestamptz(3)
+  checkedInById String?     @db.Uuid
+  completedAt   DateTime?   @db.Timestamptz(3)
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime    @updatedAt @db.Timestamptz(3)
+
+  hospital    Hospital     @relation(fields: [hospitalId], references: [id])
+  patient     Patient      @relation(fields: [patientId], references: [id])
+  department  Department   @relation(fields: [departmentId], references: [id])
+  doctor      Staff        @relation(fields: [doctorStaffId], references: [id])
+  appointment Appointment? @relation(fields: [appointmentId], references: [id])
+
+  @@unique([hospitalId, doctorStaffId, queueDate, tokenNumber])
+  @@index([hospitalId, queueDate])
+  @@index([patientId])
+  @@map("visits")
+}
+
+/// Two-person merge workflow: requested by one user, approved by a different user holding patient.merge.
+model PatientMergeRequest {
+  id                 String             @id @default(uuid()) @db.Uuid
+  hospitalId         String             @db.Uuid
+  survivingPatientId String             @db.Uuid
+  mergedPatientId    String             @db.Uuid
+  reason             String
+  status             MergeRequestStatus @default(REQUESTED)
+  requestedById      String             @db.Uuid
+  decidedById        String?            @db.Uuid
+  decidedAt          DateTime?          @db.Timestamptz(3)
+  decisionNote       String?
+  createdAt          DateTime           @default(now()) @db.Timestamptz(3)
+
+  hospital         Hospital @relation(fields: [hospitalId], references: [id])
+  survivingPatient Patient  @relation("MergeRequestSurvivor", fields: [survivingPatientId], references: [id])
+  mergedPatient    Patient  @relation("MergeRequestMerged", fields: [mergedPatientId], references: [id])
+
+  @@index([hospitalId, status])
+  @@map("patient_merge_requests")
 }
 
 // ───────────────────── Audit, idempotency, outbox ─────────────────────

@@ -45,10 +45,10 @@
 | `audit.read` — Read hospital audit logs | HOSPITAL | ● |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |
 | `reports.read` — View operational and financial reports | HOSPITAL |  |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |
 | `patient.register` — Register new patients | HOSPITAL |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |
-| `patient.search` — Search patient demographics | HOSPITAL |  |  |  |  | ✓ | ✓ |  |  |  |  | ✓ |  |  |  |  |
-| `patient.read` — View patient demographic profile | HOSPITAL |  |  |  |  | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |
-| `patient.update` — Update patient demographics | HOSPITAL | ● |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| `patient.merge` — Approve merging of duplicate patients | HOSPITAL | ● |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `patient.search` — Search patient demographics | HOSPITAL |  |  |  | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  |  |  |  |
+| `patient.read` — View patient demographic profile | HOSPITAL |  |  |  | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |
+| `patient.update` — Update patient demographics | HOSPITAL | ● |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |
+| `patient.merge` — Approve merging of duplicate patients | HOSPITAL | ● |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |
 | `patient.clinical.read` — Read clinical history of patients under care | HOSPITAL | ● |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |  |
 | `appointment.read` — View appointments | HOSPITAL |  |  |  | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  |
 | `appointment.create` — Book appointments | HOSPITAL |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |

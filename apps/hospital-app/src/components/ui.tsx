@@ -1,3 +1,4 @@
+import { useCallback, useState } from 'react';
 import { ApiError } from '../lib/api';
 
 export function Field(props: React.InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string; hint?: string }) {
@@ -29,7 +30,7 @@ export function ErrorBox({ error }: { error: unknown }) {
 }
 
 export function fieldErrors(error: unknown): Record<string, string> {
-  return error instanceof ApiError && error.details ? Object.fromEntries(error.details.map((d) => [d.path, d.message])) : {};
+  return error instanceof ApiError && Array.isArray(error.details) ? Object.fromEntries(error.details.map((d) => [d.path, d.message])) : {};
 }
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: React.ReactNode }) {
@@ -82,3 +83,66 @@ export function Logo() {
 
 export const fmtDateTime = (iso: string | null | undefined, tz = 'Asia/Kolkata') =>
   iso ? new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: tz }).format(new Date(iso)) : '—';
+
+export const fmtTime = (iso: string, tz = 'Asia/Kolkata') => new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: tz }).format(new Date(iso));
+export const fmtDate = (iso: string, tz = 'Asia/Kolkata') => new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: tz }).format(new Date(iso));
+/** "YYYY-MM-DD" in the hospital timezone. */
+export const localDay = (d = new Date(), tz = 'Asia/Kolkata') => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+export const addDay = (date: string, n: number) => {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+};
+export const age = (dob: string) => {
+  const b = new Date(`${dob}T00:00:00Z`);
+  const now = new Date();
+  let a = now.getUTCFullYear() - b.getUTCFullYear();
+  if (now.getUTCMonth() < b.getUTCMonth() || (now.getUTCMonth() === b.getUTCMonth() && now.getUTCDate() < b.getUTCDate())) a -= 1;
+  return a;
+};
+export const titleCase = (s: string) => s.toLowerCase().replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+
+const STATUS_STYLE: Record<string, string> = {
+  CONFIRMED: 'bg-primary-subtle text-primary',
+  PENDING: 'bg-warning/10 text-warning',
+  CHECKED_IN: 'bg-warning/10 text-warning',
+  IN_CONSULTATION: 'bg-navy/10 text-navy',
+  COMPLETED: 'bg-success/10 text-success',
+  CANCELLED: 'bg-canvas text-muted',
+  NO_SHOW: 'bg-critical/10 text-critical',
+  RESCHEDULED: 'bg-canvas text-muted',
+};
+export function StatusBadge({ status }: { status: string }) {
+  return <span className={`badge ${STATUS_STYLE[status] ?? 'bg-canvas text-muted'}`}>{status === 'CHECKED_IN' ? 'Waiting' : titleCase(status)}</span>;
+}
+
+export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: Array<{ id: T; label: string; count?: number }> }) {
+  return (
+    <div className="mb-4 flex flex-wrap gap-1 border-b border-line" role="tablist">
+      {tabs.map((t) => (
+        <button key={t.id} role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)}
+          className={`-mb-px border-b-2 px-3 py-2 text-sm ${value === t.id ? 'border-primary font-medium text-primary' : 'border-transparent text-muted hover:text-ink'}`}>
+          {t.label}{t.count !== undefined ? <span className="ml-1.5 text-xs text-muted">{t.count}</span> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Runs an async action with busy + error state. */
+export function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const run = useCallback(async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+    setBusy(true);
+    setError(null);
+    try {
+      return await fn();
+    } catch (e) {
+      setError(e);
+      return undefined;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  return { busy, error, setError, run };
+}

@@ -23,6 +23,13 @@ export const personNameSchema = z.string().trim().min(1).max(150);
 
 export const isoDateSchema = z.iso.date();
 
+/** A date of birth: not in the future and not more than 130 years ago. */
+export const birthDateSchema = isoDateSchema.refine((v) => {
+  const d = new Date(`${v}T00:00:00Z`).getTime();
+  const now = Date.now();
+  return d <= now && d >= now - 130 * 365.25 * 86_400_000;
+}, 'Enter a valid date of birth');
+
 export const paginationSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),

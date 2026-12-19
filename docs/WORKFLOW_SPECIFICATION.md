@@ -36,8 +36,46 @@ first. The staff member then sets a password through the reset flow (invitation 
 Platform admin creates an organization and its hospitals, and can suspend or activate a hospital.
 A suspended hospital rejects all hospital-scoped operational requests.
 
-## W7–W20 ⏳
-Appointment booking (all channels, one engine), check-in & queue, OPD consultation, lab, radiology,
+## W7 Patient registration at reception ✅
+Search first (ID, phone, email or name). If not found, register. The API checks for possible
+duplicates (same phone, same email, same or similar name with the same date of birth) and returns
+409 `POSSIBLE_DUPLICATE` with candidates. Reception either uses an existing record or confirms
+"different person". Records are never merged automatically.
+
+## W8 Duplicate merge ✅
+Anyone with `patient.update` reports a duplicate (keep A, merge B, reason). A *different* user with
+`patient.merge` approves or rejects. Approval moves contacts, identifiers, consents,
+appointments, visits and the portal account to A in one transaction, marks B `MERGED` and records
+`PatientMergeHistory`. Conflicts (both have portal accounts, or both are booked in the same slot)
+stop the merge with a clear error.
+
+## W9 Doctor schedules ✅
+Weekly sessions per doctor and department (local time), leave (whole or part day) and extra hours.
+Slots are computed on demand from sessions minus leave plus extra hours. Adding leave over existing
+bookings succeeds but returns the affected appointments so reception can move them.
+
+## W10 Appointment booking — one engine for every channel ✅
+* **Website (WEB):** patient chooses hospital → department → doctor → date → time. The time is held
+  for 5 minutes; the patient confirms; the hold becomes the booking in one transaction.
+* **Phone (PHONE) / desk (STAFF):** reception searches or registers the patient, picks doctor and
+  live slot, confirms, reads out the `LUM-A-…` reference.
+* **Walk-in (WALK_IN):** no slot; the patient joins today's queue immediately and gets a token.
+* **AI call (AI_CALL):** reserved for Phase 7; it will call the same engine.
+A slot's places are taken with a conditional update, so the last place can only go to one request.
+One live appointment per patient per doctor per day.
+
+## W11 Check-in, token and queue ✅
+Check-in (today only) creates the visit (`LUM-V-…`) and the next token for that doctor's day. The
+queue lists tokens in order with positions. The treating doctor (or `queue.manage`) calls the
+patient in (`IN_CONSULTATION`) and completes. A past, un-checked-in appointment can be marked
+`NO_SHOW`. Every status change is in the append-only history and emits an outbox event.
+
+## W12 Cancel and reschedule ✅
+Cancel needs a reason and frees the place. Reschedule creates a new appointment linked to the old
+one (status `RESCHEDULED`); the patient portal moves via a new hold with the same doctor.
+
+## W13–W20 ⏳
+OPD consultation, lab, radiology,
 pharmacy & FEFO dispensing, billing & payments, IPD & nursing, notifications, AI voice booking,
 patient timeline. Each is specified in the master product brief §9–§19 and gets a detailed
 section here when its phase starts.

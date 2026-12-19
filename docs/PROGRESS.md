@@ -3,9 +3,61 @@
 Read this first when resuming work. Update it at the end of every session.
 
 ## Current state
-**Phase 1 — Foundation: complete (2026-12-18).** **Prototype website + hospital app: built
-(2026-12-19), not yet deployed.** Next: deploy to hms.lumiodigital.store, then **Phase 2 —
-Patients & Appointments.**
+**Phase 1 — Foundation: complete (2026-12-18).** **Prototype website + hospital app: built and
+released as v0.2.0 (2026-12-19).** **Phase 2 — Patients & Appointments: complete (2026-12-19).**
+Server deploy is still waiting on the owner's one-time setup (docs/DEPLOYMENT.md).
+Next: **Phase 3 — Doctors & OPD consultations.**
+
+Automated tests: **865** (283 unit + 582 API e2e against real PostgreSQL). Target across all
+phases: 1000+.
+
+## Phase 2 log (2026-12-19)
+### Delivered
+* **Schema** (`20261219014056_phase2_appointments`): doctor schedules and exceptions, slots, holds,
+  appointments, append-only status history, visits with tokens, merge requests. See
+  DATABASE_DESIGN.md for the hand-written constraints.
+* **Booking engine** (`apps/api/src/scheduling`): one engine for WEB, PHONE, STAFF, WALK_IN (and
+  AI_CALL later). Slots are computed from local-time sessions minus leave plus extra hours. Places
+  are taken by a conditional update with a CHECK as a backstop. 5-minute holds with a sweeper.
+  Check-in creates the visit and token under an advisory lock. Every change is audited and writes
+  an outbox event.
+* **Patients for staff**: search (masked contacts, audited), registration with duplicate
+  detection (never auto-merges), audited corrections with a reason, merge requests that need a
+  second person's approval.
+* **Public directory** of doctors and live availability; **patient portal APIs** for hold,
+  confirm, cancel and reschedule.
+* **Hospital app**: Appointments (live stats, tabs, filters, phone/desk/walk-in booking, check-in,
+  cancel, reschedule, no-show), OPD queue (call in, complete), Patients (search, register with
+  duplicate review, profile, correct details, report duplicate), Doctors & schedules (profile,
+  weekly sessions, leave, extra hours), Duplicate records (approve/reject). Front-desk users land
+  on Appointments.
+* **Patient website**: booking flow (hospital → department → doctor → date → time → confirm, with a
+  hold countdown), My appointments (cancel, change time), upcoming appointments on the dashboard.
+* **Permissions**: HOSPITAL_ADMIN gains `patient.search`, `patient.read`, `patient.merge`;
+  RECEPTIONIST gains `patient.update`. RBAC_MATRIX.md regenerated.
+* **Validation**: shared `birthDateSchema` (no future dates or >130 years) for every registration
+  path; the new tests found that self-registration accepted a future date of birth.
+* **Demo seed**: per hospital, a receptionist and two doctors (cardiology, general medicine) with
+  Mon–Sat OPD sessions, so booking works immediately on a fresh server.
+
+### Verification (2026-12-19)
+| Check | Result |
+|---|---|
+| `turbo run build typecheck lint test --force` | 32/32 tasks pass |
+| Unit tests | 283 (api 193, validation 77, permissions 10, shared-utils 3) |
+| API e2e | 582/582 pass: appointments 62, schedules 45, staff patients 61, portal booking 32, Phase 2 RBAC matrix 338, Phase 1 44 |
+| Concurrency | 10 parallel bookings for one place → exactly 1 succeeds; parallel check-ins get distinct tokens |
+| Browser, hospital app (local) | Receptionist registers a new caller (LUM-P-000002), books by phone (LUM-A-000001), adds a walk-in (token 1, LUM-V-000001), which appears in the queue |
+| Browser, website (local) | New patient registers, books at Hospital B with a 5-minute hold, sees it in My appointments, moves it to another time (new reference, old one marked moved) |
+| Fixed during browser checks | Booking sidebar pushed off-screen by the date strip; unknown hospital/doctor IDs in a link showed a raw validation error |
+
+### Known issues (Phase 2)
+* Confirmation SMS/email are written to the outbox but not delivered until Phase 7 adds the
+  delivery worker and providers.
+* Screens refresh by polling (20–30 s). Socket.IO push arrives in Phase 7.
+* Doctor queue matching uses the signed-in user's staff record; a doctor working in two hospitals
+  sees each hospital's queue separately (by design).
+* The booking window is fixed (today to 90 days ahead); per-hospital settings come in Phase 8.
 
 ## Prototype log (2026-12-19)
 ### Delivered
@@ -126,18 +178,16 @@ The machine had Node 22.23 and npm, but no pnpm (corepack is available), Docker,
 | Monitoring | Sentry DSN (Phase 9) |
 | ABDM | Sandbox registration (optional, later) |
 
-## Next: Phase 2 — Patients & Appointments (planned order)
-1. Staff patient APIs under `/hospitals/:id/patients`: register (reception/phone/walk-in sources),
-   search (Global ID, phone, email, name + DOB), profile, update (audited).
-2. Duplicate-candidate detection (verified phone/email, identifiers, name+DOB similarity), with
-   a merge request → approval (`patient.merge`) → `PatientMergeHistory` and no data loss.
-3. Doctor profiles and `DoctorSchedule` / availability exceptions.
-4. Appointment engine with slots, `AppointmentSlotHold` with expiry, and booking in one
-   transaction. A partial unique index plus row locks prevent double booking. Status history and
-   all sources (WEB, PHONE, WALK_IN, STAFF, AI_CALL). Readable appointment IDs (sequence).
-5. Concurrency test: N parallel bookings for one slot → exactly 1 succeeds.
-6. Reception dashboard APIs (tabs/filters from live queries).
-7. `@lumio/api-client` and the Next.js patient portal foundation (register, login, MFA, booking).
+## Next: Phase 3 — Doctors & OPD consultations (planned order)
+1. Consultation record on a visit: chief complaint, history, examination, vitals, assessment,
+   plan, follow-up instructions. Draft → finalized; corrections are new versions.
+2. Allergies, medical history, diagnoses (ICD-10 code + text).
+3. Prescriptions with items (medicine, strength, dose, route, frequency, duration, quantity,
+   instructions). Only clinicians with `prescription.finalize` can finalize. Version history.
+4. Follow-ups that book through the appointment engine, and referrals.
+5. Patient timeline built from persisted events only, filterable and permission-aware.
+6. Doctor workspace screens in the hospital app; consultation summaries and prescriptions in the
+   patient portal (released records only).
 
 ## How to resume
 ```bash

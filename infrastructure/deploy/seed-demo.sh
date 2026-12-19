@@ -10,9 +10,11 @@ sudo -u lumio -H env HOME="$APP_DIR" COREPACK_HOME="$APP_DIR/.cache/corepack" DA
   ALLOW_DEMO_SEED=true SEED_ADMIN_PASSWORD="$PASSWORD" corepack pnpm --filter @lumio/db seed:demo
 cat <<MSG
 
-Demo accounts (password for all three, shown once; existing accounts keep their old password):
+Demo accounts (one password for all, shown once; existing accounts keep their old password):
   superadmin@lumio.local        Lumio platform admin
   admin.hosp-a@lumio.local      Lumio Demo Hospital A admin
   admin.hosp-b@lumio.local      Lumio Demo Hospital B admin
+  reception.hosp-a@lumio.local  Hospital A reception (also .hosp-b)
+  dr.meena.hosp-a@lumio.local   Hospital A cardiologist (also dr.arun.hosp-a, and .hosp-b)
   Password: $PASSWORD
 MSG

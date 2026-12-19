@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { emailSchema, isoDateSchema, passwordSchema, personNameSchema, phoneSchema } from './common';
+import { birthDateSchema, emailSchema, passwordSchema, personNameSchema, phoneSchema } from './common';
 
 export const loginSchema = z.object({
   email: emailSchema,
@@ -37,7 +37,7 @@ export const patientRegistrationSchema = z.object({
   fullName: personNameSchema,
   email: emailSchema,
   phone: phoneSchema,
-  dateOfBirth: isoDateSchema,
+  dateOfBirth: birthDateSchema,
   password: passwordSchema,
   acceptTerms: z.literal(true, { message: 'You must accept the terms and privacy notice' }),
 });

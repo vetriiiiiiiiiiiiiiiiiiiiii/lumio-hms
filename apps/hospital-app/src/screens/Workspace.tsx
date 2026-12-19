@@ -9,6 +9,11 @@ import { AuditLog } from './AuditLog';
 import { Account } from './Account';
 import { ComingSoon } from './ComingSoon';
 import { PlatformHospitals } from './PlatformHospitals';
+import { Appointments } from './reception/Appointments';
+import { Doctors } from './reception/Doctors';
+import { Merges } from './reception/Merges';
+import { Patients } from './reception/Patients';
+import { Queue } from './reception/Queue';
 
 export type Hospital = MeResponse['hospitals'][number];
 
@@ -31,9 +36,18 @@ const NAV: Array<{ section: string; items: NavItem[] }> = [
     ],
   },
   {
+    section: 'Front desk',
+    items: [
+      { id: 'appointments', label: 'Appointments', permission: 'appointment.read' },
+      { id: 'queue', label: 'OPD queue', permission: 'queue.read' },
+      { id: 'patients', label: 'Patients', permission: 'patient.search' },
+      { id: 'doctors', label: 'Doctors & schedules', permission: 'appointment.read' },
+      { id: 'merges', label: 'Duplicate records', permission: 'patient.merge' },
+    ],
+  },
+  {
     section: 'Operations',
     items: [
-      { id: 'reception', label: 'Reception & appointments', permission: 'appointment.read', soon: 'Patient registration, phone and walk-in booking, check-in and queues.' },
       { id: 'consult', label: 'Consultations', permission: 'consultation.read', soon: 'Today’s patients, clinical notes, diagnoses, prescriptions and follow-ups.' },
       { id: 'lab', label: 'Laboratory', permission: 'lab.order.read', soon: 'Orders, sample collection, result entry and verification.' },
       { id: 'radiology', label: 'Radiology', permission: 'radiology.order.read', soon: 'Imaging orders, scheduling and verified reports.' },
@@ -49,7 +63,8 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
   const isPlatform = me.platformPermissions.includes('platform.hospitals.manage');
   const [hospitalId, setHospitalId] = useState<string | null>(me.hospitals[0]?.hospitalId ?? null);
   const hospital = me.hospitals.find((h) => h.hospitalId === hospitalId) ?? null;
-  const [view, setView] = useState<string>(hospital ? 'overview' : isPlatform ? 'platform' : 'account');
+  const firstView = (h: Hospital | null) => !h ? (isPlatform ? 'platform' : 'account') : h.permissions.includes('hospital.settings.manage') ? 'overview' : h.permissions.includes('appointment.read') ? 'appointments' : h.permissions.includes('queue.read') ? 'queue' : 'overview';
+  const [view, setView] = useState<string>(firstView(hospital));
   const [online, setOnline] = useState(true);
 
   useEffect(() => {
@@ -74,7 +89,7 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
         {me.hospitals.length > 0 ? (
           <div className="border-b border-line p-3">
             <label htmlFor="hospital" className="mb-1 block text-xs font-medium uppercase tracking-wide text-muted">Hospital</label>
-            <select id="hospital" className="field-input" value={hospitalId ?? ''} onChange={(e) => { setHospitalId(e.target.value); setView('overview'); }}>
+            <select id="hospital" className="field-input" value={hospitalId ?? ''} onChange={(e) => { setHospitalId(e.target.value); setView(firstView(me.hospitals.find((h) => h.hospitalId === e.target.value) ?? null)); }}>
               {me.hospitals.map((h) => <option key={h.hospitalId} value={h.hospitalId}>{h.name}</option>)}
             </select>
             {hospital ? <p className="mt-1.5 truncate text-xs text-muted">{hospital.roles.map(roleLabel).join(', ')}</p> : null}
@@ -122,6 +137,11 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
            view === 'departments' ? <Departments hospital={hospital} /> :
            view === 'staff' ? <Staff hospital={hospital} me={me} /> :
            view === 'audit' ? <AuditLog hospital={hospital} /> :
+           view === 'appointments' ? <Appointments hospital={hospital} /> :
+           view === 'queue' ? <Queue hospital={hospital} me={me} /> :
+           view === 'patients' ? <Patients hospital={hospital} /> :
+           view === 'doctors' ? <Doctors hospital={hospital} /> :
+           view === 'merges' ? <Merges hospital={hospital} myUserId={me.id} /> :
            active?.soon ? <ComingSoon title={active.label} body={active.soon} /> : null}
         </main>
       </div>

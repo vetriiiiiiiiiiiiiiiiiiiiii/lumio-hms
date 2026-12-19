@@ -26,6 +26,6 @@ export function FormError({ error }: { error: unknown }) {
 
 /** Maps API validation details to { field: message }. */
 export function fieldErrors(error: unknown): Record<string, string> {
-  if (!(error instanceof ApiError) || !error.details) return {};
+  if (!(error instanceof ApiError) || !Array.isArray(error.details)) return {};
   return Object.fromEntries(error.details.map((d) => [d.path, d.message]));
 }

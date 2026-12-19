@@ -3,14 +3,15 @@
 import { useEffect, useState } from 'react';
 import { SiteHeader } from '@/components/brand';
 import { FormError } from '@/components/form';
+import Link from 'next/link';
 import { api } from '@/lib/api';
+import { fmtLongDate, fmtTime, type MyAppointment } from '@/lib/booking';
 import { signOut, usePatient, type DirectoryHospital } from '@/lib/patient';
 
 const dateFmt = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 /** Features of the full portal that are not built yet. Shown honestly, never with fake data. */
 const UPCOMING = [
-  { title: 'Appointments', body: 'Book, reschedule and cancel visits with any doctor.' },
   { title: 'Lab & scan reports', body: 'Verified reports appear here once released by the hospital.' },
   { title: 'Prescriptions', body: 'Medicines prescribed at your visits and their pharmacy status.' },
   { title: 'Bills & payments', body: 'Invoices, receipts and payment history.' },
@@ -20,6 +21,11 @@ export default function PatientDashboard() {
   const { me, profile, error } = usePatient();
   const [hospitals, setHospitals] = useState<DirectoryHospital[] | null>(null);
   const [resend, setResend] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
+  const [upcoming, setUpcoming] = useState<MyAppointment[] | null>(null);
+
+  useEffect(() => {
+    if (profile) api<{ upcoming: MyAppointment[] }>('/patients/me/appointments').then((r) => setUpcoming(r.upcoming)).catch(() => setUpcoming([]));
+  }, [profile]);
 
   useEffect(() => {
     api<DirectoryHospital[]>('/directory/hospitals', { auth: false }).then(setHospitals).catch(() => setHospitals([]));
@@ -76,7 +82,18 @@ export default function PatientDashboard() {
               </section>
 
               <section className="lg:col-span-2">
-                <h2 className="text-base font-semibold text-navy">My health records</h2>
+                <div className="card p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-base font-semibold text-navy">Appointments</h2>
+                    <span className="flex gap-2"><Link href="/patient/appointments" className="btn-ghost">View all</Link><Link href="/patient/book" className="btn-primary">Book an appointment</Link></span>
+                  </div>
+                  {upcoming === null ? <div className="mt-3 h-12 animate-pulse rounded bg-canvas" /> : upcoming.length === 0 ? <p className="mt-2 text-sm text-muted">No upcoming appointments.</p> : (
+                    <ul className="mt-3 divide-y divide-line">{upcoming.slice(0, 3).map((a) => (
+                      <li key={a.id} className="py-2 text-sm"><span className="font-medium text-navy">{fmtLongDate(a.startAt)}, {fmtTime(a.startAt)}</span><span className="block text-muted">{a.doctor.fullName} · {a.department.name} · {a.hospital.name} · <span className="font-mono">{a.appointmentNumber}</span></span></li>
+                    ))}</ul>
+                  )}
+                </div>
+                <h2 className="mt-6 text-base font-semibold text-navy">My health records</h2>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   {UPCOMING.map((f) => (
                     <div key={f.title} className="card p-4">
