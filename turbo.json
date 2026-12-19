@@ -61,6 +61,12 @@
         "^build",
         "@lumio/db#build"
       ]
+    },
+    "@lumio/web#typecheck": {
+      "dependsOn": [
+        "^build",
+        "@lumio/web#build"
+      ]
     }
   }
 }
