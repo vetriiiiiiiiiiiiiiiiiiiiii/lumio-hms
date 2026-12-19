@@ -149,7 +149,39 @@ a doctor on leave has no slots; deleting extra hours that have bookings is refus
 * Files are stored outside the database in private storage (`STORAGE_LOCAL_DIR`, mode 0600, keys
   `prefix/YYYY/MM/uuid`). They are only served through permission-checked, audited API routes.
 
+## Phase 5 entities (`20261219074340_phase5_pharmacy_billing`)
+- **Medicine** (per hospital, `code` unique per hospital and matched by code across hospitals on transfer),
+  **Supplier**, **MedicineBatch** (batch number + expiry per medicine; prices per batch).
+- **StockBalance** (warehouse × batch: `quantity`, `reserved`) and **StockTransaction**, the ledger: every
+  movement is a signed row with `balanceAfter`. The ledger is the source of truth; `GET /inventory/reconciliation`
+  compares each balance with the sum of its ledger rows.
+- **GoodsReceipt/GoodsReceiptItem**, **StockTransfer/StockTransferItem** (REQUESTED → APPROVED → DISPATCHED → RECEIVED,
+  or CANCELLED; the receiving batch is matched or created with the same number and expiry).
+- **Dispensation** (one per prescription, daily token per hospital) → **DispensationItem** (one per prescription line,
+  status PENDING/READY/SHORT/UNAVAILABLE/SKIPPED/DISPENSED) → **DispensationAllocation** (batch, quantity, price).
+- **BillableService**; **Invoice** (DRAFT → FINALIZED, or CANCELLED) → **InvoiceItem** (source type + id, price
+  snapshot, discount with reason and approver, tax); **CashierSession**; **Payment** and **Refund** (idempotency
+  key unique per hospital).
+
+Constraints in the migration SQL:
+- `stock_balances`: `quantity ≥ 0`, `reserved ≥ 0`, `reserved ≤ quantity` — stock can never go negative or be over-reserved.
+- `stock_transactions`: sign must match the type (receipts and returns positive, dispensing and write-offs negative);
+  adjustments and write-offs need a reason. Append-only trigger.
+- `medicine_batches`: batch number, expiry and medicine cannot change; batches are never deleted.
+- `goods_receipts`, `goods_receipt_items`, `payments`, `refunds`: append-only.
+- `dispensations`, `stock_transfers`: never deleted.
+- `invoices`: amounts non-negative, `amountRefunded ≤ amountPaid`, `amountPaid − amountRefunded ≤ total`;
+  a finalized invoice's amounts and lines are frozen (trigger), it cannot return to DRAFT, a cancelled
+  invoice cannot change, a finalized invoice can be cancelled only when net paid is 0, and drafts cannot hold payments.
+- `invoice_items`: discount ≤ gross; a discount needs a reason and an approver; only lines of a DRAFT invoice
+  change (except deactivating lines of a cancelled invoice). Partial unique index
+  `invoice_items_source_uq` stops a consultation, test, scan or dispensed batch being billed on two live invoices.
+- `invoices_one_draft_per_visit_uq`, `cashier_sessions_open_uq` (one open counter per cashier).
+- `payments`: CASH needs a cashier session; other methods need a reference.
+
+Concurrency: preparing a dispensation reserves each batch with a row-locked
+`UPDATE … SET reserved = reserved + LEAST(wanted, quantity − reserved)`, so two pharmacists can never
+reserve the same units. Payments lock the invoice row; a duplicate idempotency key replays the first result.
+
 ## Planned (later migrations)
-Pharmacy (batch ledger with a non-negative balance
-CHECK), billing (immutable invoice snapshots), IPD (bed allocation exclusion constraint),
-notifications, documents, and the AI voice tables listed in the master brief §20.
+IPD (bed allocation exclusion constraint), notifications, documents, and the AI voice tables listed in the master brief §20.

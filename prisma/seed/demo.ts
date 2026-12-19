@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import { hash } from 'argon2';
 import { seedDiagnosticsCatalogue } from './diagnostics-catalogue';
+import { seedPharmacyCatalogue } from './pharmacy-catalogue';
 
 /**
  * Development/pilot bootstrap: one organization, two hospitals, a platform admin and one
@@ -113,6 +114,11 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
     await inDept((await addStaff(`lab.verifier.${code}@lumio.local`, 'Dr Lakshmi Narayanan', 'LAB_VERIFIER', 'Pathologist')).id, 'LAB');
     await inDept((await addStaff(`radiographer.${code}@lumio.local`, 'Priya Selvam', 'RADIOLOGY_STAFF', 'Radiographer')).id, 'RAD');
     await inDept((await addStaff(`dr.kavya.${code}@lumio.local`, 'Dr Kavya Raman', 'RADIOLOGIST', 'Consultant radiologist')).id, 'RAD');
+    const pharmacist = await addStaff(`pharmacist.${code}@lumio.local`, 'Anitha Rajan', 'PHARMACIST', 'Pharmacist');
+    await inDept(pharmacist.id, 'PHARM');
+    await inDept((await addStaff(`stores.${code}@lumio.local`, 'Karthik Subramani', 'INVENTORY_MANAGER', 'Stores in-charge')).id, 'PHARM');
+    await inDept((await addStaff(`billing.${code}@lumio.local`, 'Deepa Murugan', 'BILLING_STAFF', 'Cashier')).id, 'BILL');
+    await seedPharmacyCatalogue(prisma, h.id, pharmacist.id);
     const doctors = [
       { email: `dr.meena.${code}@lumio.local`, name: 'Dr Meena Krishnan', dept: 'CARDIO', specialization: 'Cardiology', qualifications: 'MBBS, MD, DM (Cardiology)', fee: 800 },
       { email: `dr.arun.${code}@lumio.local`, name: 'Dr Arun Prakash', dept: 'GEN-MED', specialization: 'General Medicine', qualifications: 'MBBS, MD', fee: 400 },
@@ -131,5 +137,5 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
       }
     }
   }
-  console.log('Demo data ready: 1 organization, 2 hospitals, platform admin, and per hospital an admin, a receptionist, 2 doctors with OPD schedules (Mon–Sat 09:00–13:00, 16:00–19:00), lab and radiology staff, and a demo lab/radiology catalogue.');
+  console.log('Demo data ready: 1 organization, 2 hospitals, platform admin, and per hospital an admin, a receptionist, 2 doctors with OPD schedules (Mon–Sat 09:00–13:00, 16:00–19:00), lab, radiology, pharmacy, stores and billing staff, a demo lab/radiology catalogue, and demo medicines with opening stock and billable services.');
 }

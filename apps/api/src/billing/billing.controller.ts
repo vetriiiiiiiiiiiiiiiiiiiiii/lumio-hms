@@ -72,6 +72,13 @@ export class BillingController {
     return this.billing.updateService(await this.ctx(a, s, r), id, b);
   }
 
+  @Get('patients/:patientId/visits')
+  @HospitalAccess('hospital.read')
+  @ApiOperation({ summary: "A patient's recent visits here, with unbilled amounts" })
+  async patientVisits(@Param('patientId', uuidPipe) patientId: string, @CurrentAuth() a: AuthContext, @CurrentHospital() s: HospitalScope, @ReqCtx() r: AppRequest) {
+    return this.billing.patientVisits(await this.ctx(a, s, r), patientId);
+  }
+
   @Get('visits/:visitId/charges')
   @HospitalAccess('hospital.read')
   @ApiOperation({ summary: 'Unbilled consultation, lab, imaging and medicine charges of a visit' })

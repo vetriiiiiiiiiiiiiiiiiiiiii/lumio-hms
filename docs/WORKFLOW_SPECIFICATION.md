@@ -127,6 +127,33 @@ records only.
 5. Corrections create a new draft version with a reason; the released version stays visible until
    the correction is verified. There is no PACS/DICOM viewer: DICOM files can only be downloaded.
 
-## W17–W20 ⏳
-Pharmacy & FEFO dispensing, billing & payments, IPD & nursing, notifications and AI voice booking.
-Each is specified in the master product brief and gets a detailed section here when its phase starts.
+## W17 Pharmacy dispensing ✅
+1. A finalized prescription appears as *new* at the pharmacy of the prescribing hospital.
+2. The pharmacist issues a token (numbered per hospital per day); the patient sees it in the portal.
+3. For each line the pharmacist chooses a catalogue medicine (suggestions match name and strength) and a
+   quantity, or gives none with a note. Stock is reserved first-expiry-first-out; expired batches are never
+   used. Lines end READY, SHORT (part), UNAVAILABLE (no stock) or SKIPPED. Re-preparing releases the old hold.
+4. *Hand over* writes DISPENSE ledger rows from the reservation. If a reserved batch expired meanwhile, the
+   hand-over is refused and the token must be prepared again. A token can be cancelled before hand-over,
+   which releases the stock.
+
+## W18 Stock control ✅
+Goods receipt (supplier, batches, expiry, cost) → stock; adjustments with a reason; transfers between
+warehouses or hospitals need a second person to approve, leave on dispatch and arrive on receipt by the
+receiving hospital; reconciliation compares balances to the ledger. Low-stock and expiry lists come from live stock.
+
+## W19 Billing and payments ✅
+1. Billing staff pick the patient and the visit; the invoice pulls every unbilled charge: the doctor's
+   consultation fee, ordered lab tests and scans (price at ordering) and dispensed medicine batches (batch price
+   plus GST). Catalogue services can be added. Each source can be on only one live invoice.
+2. Discounts need `billing.discount.approve` and a reason. Finalizing freezes the invoice.
+3. Payments: cash needs an open counter; card/UPI/bank need a reference and are recorded, not verified —
+   no gateway is connected. Every payment has an idempotency key; repeats return the first receipt.
+4. Refunds need a reason and cannot exceed the payment. A finalized invoice can be cancelled only after
+   everything is refunded; its charges become billable again.
+5. Investigations are never blocked by unpaid bills.
+6. The cashier closes the counter with counted cash; the difference is recorded. The daily report
+   adds up payments and refunds by method from the rows themselves.
+
+## W20–W22 ⏳
+IPD & nursing, notifications and AI voice booking. Each gets a detailed section here when its phase starts.

@@ -20,6 +20,9 @@ import { Results } from './doctor/Results';
 import { Laboratory } from './diagnostics/Laboratory';
 import { Radiology } from './diagnostics/Radiology';
 import { Catalogue } from './diagnostics/Catalogue';
+import { Pharmacy } from './pharmacy/Pharmacy';
+import { Inventory } from './pharmacy/Inventory';
+import { Billing } from './billing/Billing';
 
 export type Hospital = MeResponse['hospitals'][number];
 
@@ -66,9 +69,9 @@ const NAV: Array<{ section: string; items: NavItem[] }> = [
     items: [
       { id: 'lab', label: 'Laboratory', permission: 'lab.order.read' },
       { id: 'radiology', label: 'Radiology', permission: 'radiology.order.read' },
-      { id: 'pharmacy', label: 'Pharmacy', permission: 'pharmacy.prescription.read', soon: 'Prescription queue, tokens and FEFO dispensing.' },
-      { id: 'inventory', label: 'Inventory', permission: 'inventory.read', soon: 'Batch stock, purchase orders and transfers.' },
-      { id: 'billing', label: 'Billing', permission: 'billing.invoice.read', soon: 'Invoices, payments, refunds and reconciliation.' },
+      { id: 'pharmacy', label: 'Pharmacy', permission: 'pharmacy.prescription.read' },
+      { id: 'inventory', label: 'Inventory', permission: 'inventory.read' },
+      { id: 'billing', label: 'Billing', permission: 'billing.invoice.read' },
       { id: 'wards', label: 'Wards & IPD', permission: 'admission.read', soon: 'Admissions, beds, nursing and discharge.' },
     ],
   },
@@ -78,7 +81,7 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
   const isPlatform = me.platformPermissions.includes('platform.hospitals.manage');
   const [hospitalId, setHospitalId] = useState<string | null>(me.hospitals[0]?.hospitalId ?? null);
   const hospital = me.hospitals.find((h) => h.hospitalId === hospitalId) ?? null;
-  const firstView = (h: Hospital | null) => !h ? (isPlatform ? 'platform' : 'account') : h.permissions.includes('hospital.settings.manage') ? 'overview' : h.permissions.includes('prescription.create') ? 'consult' : h.permissions.includes('appointment.read') ? 'appointments' : h.permissions.includes('lab.result.enter') || h.permissions.includes('lab.result.verify') ? 'lab' : h.permissions.includes('radiology.schedule.manage') || h.permissions.includes('radiology.report.write') ? 'radiology' : h.permissions.includes('queue.read') ? 'queue' : 'overview';
+  const firstView = (h: Hospital | null) => !h ? (isPlatform ? 'platform' : 'account') : h.permissions.includes('hospital.settings.manage') ? 'overview' : h.permissions.includes('prescription.create') ? 'consult' : h.permissions.includes('appointment.read') ? 'appointments' : h.permissions.includes('lab.result.enter') || h.permissions.includes('lab.result.verify') ? 'lab' : h.permissions.includes('radiology.schedule.manage') || h.permissions.includes('radiology.report.write') ? 'radiology' : h.permissions.includes('pharmacy.dispense') ? 'pharmacy' : h.permissions.includes('billing.payment.receive') ? 'billing' : h.permissions.includes('inventory.manage') ? 'inventory' : h.permissions.includes('queue.read') ? 'queue' : 'overview';
   const [view, setView] = useState<string>(firstView(hospital));
   const [online, setOnline] = useState(true);
 
@@ -163,6 +166,9 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
            view === 'radiology' ? <Radiology hospital={hospital} /> :
            view === 'lab-catalogue' ? <Catalogue key="lab" hospital={hospital} initial="lab" /> :
            view === 'rad-catalogue' ? <Catalogue key="rad" hospital={hospital} initial="radiology" /> :
+           view === 'pharmacy' ? <Pharmacy hospital={hospital} /> :
+           view === 'inventory' ? <Inventory hospital={hospital} /> :
+           view === 'billing' ? <Billing hospital={hospital} /> :
            view === 'merges' ? <Merges hospital={hospital} myUserId={me.id} /> :
            active?.soon ? <ComingSoon title={active.label} body={active.soon} /> : null}
         </main>

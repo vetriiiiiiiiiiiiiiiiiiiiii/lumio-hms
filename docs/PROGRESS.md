@@ -7,10 +7,48 @@ Read this first when resuming work. Update it at the end of every session.
 released as v0.2.0 (2026-12-19).** **Phase 2 — Patients & Appointments: complete (2026-12-19).**
 **Phase 3 — Doctors & OPD consultations: complete (2026-12-19).**
 **Phase 4 — Laboratory & radiology: complete (2026-12-19).**
+**Phase 5 — Pharmacy, inventory & billing: complete (2026-12-19).**
 Server deploy is still waiting on the owner's one-time setup (docs/DEPLOYMENT.md).
-Next: **Phase 5 — Pharmacy, inventory & billing.**
+Next: **Phase 6 — IPD & nursing.**
 
-Automated tests: **2,318** (464 unit + 1,854 API e2e against real PostgreSQL).
+Automated tests: **3,131** (533 unit + 2,598 API e2e against real PostgreSQL).
+
+## Phase 5 log (2026-12-19)
+### Delivered
+- Migration `20261219074340_phase5_pharmacy_billing`: medicines, suppliers, batches, stock balances,
+  append-only stock ledger, goods receipts, transfers, dispensations, billable services, invoices,
+  cashier sessions, payments, refunds. CHECKs and triggers listed in DATABASE_DESIGN.md.
+- API: catalogue, goods receipt, adjustments, stock/alerts/ledger, reconciliation, approved transfers
+  between warehouses and hospitals; pharmacy queue, daily tokens, FEFO preparation with row-locked
+  reservations, hand-over, cancel; invoices from real visit charges, services, discounts with approval,
+  finalize, idempotent payments and refunds, cashier counters, daily report; `GET billing/patients/:id/visits`.
+- Patient portal API: `/patients/me/medicines`, `/patients/me/invoices[/:id]` (`self.billing.read`, new).
+  Pharmacy and billing events on the patient timeline (billing events only for staff with `billing.invoice.read`).
+- Permissions: `self.billing.read` (patient); hospital admin gets `billing.discount.approve`.
+- Hospital app: Pharmacy (incoming prescriptions, tokens, prepare with suggestions, hand over), Inventory
+  (stock, medicines, goods received, transfers, ledger, reconciliation), Billing (invoices, payments,
+  refunds, print, cash counter, daily report, service prices).
+- Website: My medicines and Bills & payments pages; the portal's "coming soon" cards are gone.
+- Demo seed: pharmacist, stores in-charge and cashier per hospital; 10 demo medicines with opening stock
+  recorded as a real goods receipt; 5 billable services.
+
+### Verification (2026-12-19)
+- `pnpm turbo run build typecheck lint test --force`: 32/32 tasks pass.
+- Unit: 533 (API 310, validation 210, permissions 10, shared-utils 3).
+- E2E: 2,598/2,598 in 15 suites, including `pharmacy-billing` (120) and `rbac-phase5` (624).
+- Found and fixed: two pharmacists preparing at the same moment could reserve the same units; reservation
+  now takes up to the free quantity under a row lock (test repeated three times).
+- Browser, local servers: pharmacist issued token 1, FEFO reserved the earlier-expiring batches, a
+  missing medicine was skipped with a note, hand-over reduced stock (Amlodipine A001 100 → 70). Cashier billed
+  the visit (₹800 consultation + ₹150 medicines + ₹18 GST = ₹968), part-paid ₹500 by UPI, cash was refused until
+  the counter was opened, then the balance was paid in cash.
+
+### Known issues (Phase 5)
+- No payment gateway: card, UPI and bank transfers are recorded by reference only, not verified.
+- The invoice layout has not been reviewed against GST invoice rules by a tax professional; no GSTIN on invoices yet.
+- No purchase orders (goods are received directly against a supplier) and no supplier returns.
+- One draft invoice per visit; IPD running bills arrive with Phase 6.
+- Demo medicine prices and GST rates are placeholders.
 
 ## Phase 4 log (2026-12-19)
 ### Delivered
@@ -265,15 +303,13 @@ The machine had Node 22.23 and npm, but no pnpm (corepack is available), Docker,
 | Monitoring | Sentry DSN (Phase 9) |
 | ABDM | Sandbox registration (optional, later) |
 
-## Next: Phase 5 — Pharmacy, inventory & billing (planned order)
-1. Medicine catalogue; per-hospital warehouses; batches with expiry; an append-only stock ledger
-   with a non-negative balance constraint; goods receipt, adjustments, inter-hospital transfers.
-2. Prescription queue from finalized prescriptions; FEFO allocation that never picks expired
-   stock; pharmacy tokens; partial dispensing with item-level status.
-3. Billing: service catalogue, invoices with price snapshots (consultation, lab, radiology,
-   pharmacy), discounts with approval, partial payments, idempotent payment recording, receipts,
-   refunds, cashier sessions and reconciliation. No gateway until credentials exist.
-4. Hospital app screens and portal bills/payments; e2e + RBAC matrix.
+## Next: Phase 6 — IPD & nursing (planned order)
+1. Wards and beds with status and cleaning; admission request → approval → admission number; bed
+   allocation that cannot double-book (exclusion constraint); transfers with history.
+2. Nursing assignments, observations/vitals, notes, shift handover, medication administration
+   (due/administered/withheld/missed with reason and staff).
+3. Discharge: doctor approval, discharge summary, IPD running bill into billing, bed release.
+4. Hospital app screens, portal admission view; e2e + RBAC matrix.
 
 ## How to resume
 ```bash

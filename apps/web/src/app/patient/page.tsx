@@ -10,11 +10,6 @@ import { signOut, usePatient, type DirectoryHospital } from '@/lib/patient';
 
 const dateFmt = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
-/** Features of the full portal that are not built yet. Shown honestly, never with fake data. */
-const UPCOMING = [
-  { title: 'Lab & scan reports', body: 'Verified reports appear here once released by the hospital.' },
-  { title: 'Bills & payments', body: 'Invoices, receipts and payment history.' },
-];
 
 export default function PatientDashboard() {
   const { me, profile, error } = usePatient();
@@ -92,18 +87,7 @@ export default function PatientDashboard() {
                     ))}</ul>
                   )}
                 </div>
-                <div className="mt-6 flex items-center justify-between"><h2 className="text-base font-semibold text-navy">My health records</h2><span className="flex gap-2"><Link href="/patient/reports" className="btn-secondary">Lab & scan reports</Link><Link href="/patient/records" className="btn-secondary">Visits, prescriptions & journey</Link></span></div>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  {UPCOMING.map((f) => (
-                    <div key={f.title} className="card p-4">
-                      <div className="flex items-center justify-between">
-                        <h3 className="font-medium text-navy">{f.title}</h3>
-                        <span className="badge bg-canvas text-muted">Coming soon</span>
-                      </div>
-                      <p className="mt-1 text-sm text-muted">{f.body}</p>
-                    </div>
-                  ))}
-                </div>
+                <div className="mt-6"><h2 className="text-base font-semibold text-navy">My health records</h2><span className="mt-2 flex flex-wrap gap-2"><Link href="/patient/reports" className="btn-secondary">Lab & scan reports</Link><Link href="/patient/medicines" className="btn-secondary">Medicines</Link><Link href="/patient/bills" className="btn-secondary">Bills</Link><Link href="/patient/records" className="btn-secondary">Visits, prescriptions & journey</Link></span></div>
               </section>
             </div>
 

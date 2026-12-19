@@ -60,6 +60,7 @@ const ROUTES: Route[] = [
   { name: 'billable services', method: 'get', path: (c) => `${h(c)}/billing/services`, permission: 'hospital.read', anyOf: [...BILL_READ, 'hospital.settings.manage'] },
   { name: 'create service', method: 'post', path: (c) => `${h(c)}/billing/services`, permission: 'hospital.settings.manage', body: { code: 'ZZZ', name: 'Matrix', category: 'OTHER', price: 1 } },
   { name: 'update service', method: 'patch', path: (c) => `${h(c)}/billing/services/${ZERO}`, permission: 'hospital.settings.manage', body: { price: 2 } },
+  { name: 'patient visits for billing', method: 'get', path: (c) => `${h(c)}/billing/patients/${ZERO}/visits`, permission: 'hospital.read', anyOf: BILL_READ },
   { name: 'visit charges', method: 'get', path: (c) => `${h(c)}/billing/visits/${ZERO}/charges`, permission: 'hospital.read', anyOf: BILL_READ },
   { name: 'list invoices', method: 'get', path: (c) => `${h(c)}/billing/invoices`, permission: 'billing.invoice.read' },
   { name: 'create invoice', method: 'post', path: (c) => `${h(c)}/billing/invoices`, permission: 'billing.invoice.create', body: { patientId: ZERO } },

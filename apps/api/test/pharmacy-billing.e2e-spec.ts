@@ -634,6 +634,13 @@ describe('Pharmacy, inventory and billing (e2e)', () => {
       expect(medLine).toMatchObject({ quantity: 6, unitPrice: 2.2, taxRatePercent: 12, taxAmount: 1.58, lineTotal: 14.78 });
     });
 
+    it('lists the patient’s visits here with what is still unbilled', async () => {
+      const res = await get(`/billing/patients/${portal.patientId}/visits`, billing).expect(200);
+      expect(res.body).toEqual([expect.objectContaining({ id: visitId, unbilledLines: 2, unbilledAmount: 514.78, invoices: [] })]);
+      expect((await get(`/billing/patients/${portal.patientId}/visits`, billingB, c.hospB.id).expect(200)).body).toEqual([]);
+      await get(`/billing/patients/${portal.patientId}/visits`, pharmacist).expect(403);
+    });
+
     it('starts a draft invoice with every unbilled charge', async () => {
       const res = await post('/billing/invoices', billing, { patientId: portal.patientId, visitId }).expect(201);
       invoiceId = res.body.id;

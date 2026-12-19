@@ -227,6 +227,52 @@ Error codes: `CODE_TAKEN`, `DUPLICATE_TEST`, `DUPLICATE_SERVICE`, `DUPLICATE_PAR
 `SLOT_CONFLICT`, `OVERRIDE_NOT_ALLOWED`, `NO_CHANGES`, `REPORT_FINAL`, `IMPRESSION_REQUIRED`, `FILE_REQUIRED`,
 `FILE_TYPE_NOT_ALLOWED`, `FILE_TYPE_MISMATCH`, `FILE_TOO_LARGE`, `CARE_RELATIONSHIP_REQUIRED`.
 
+### Pharmacy & inventory (Phase 5) — under `/hospitals/:hospitalId`
+| Method | Path | Access |
+|---|---|---|
+| GET | `/medicines?q=&includeInactive=` | `hospital.read` + (`inventory.read`, `inventory.manage` or `pharmacy.prescription.read`) |
+| POST / PATCH | `/medicines`, `/medicines/:id` (price changes audited) | `inventory.manage` |
+| GET / POST | `/suppliers` | `inventory.read` / `inventory.manage` |
+| GET | `/warehouses` (own, plus other hospitals' of the organization as transfer targets, `mine` flag) | as medicines |
+| GET | `/inventory/stock?warehouseId=&q=&filter=all\|low\|expiring\|expired&days=`, `/inventory/alerts` | as medicines |
+| GET | `/inventory/ledger?warehouseId=&batchId=&medicineId=` | `inventory.read` |
+| GET | `/inventory/reconciliation` (balance vs ledger sum per batch) | `inventory.manage` |
+| GET / POST | `/inventory/receipts`, GET `/inventory/receipts/:id` | `inventory.read` / `inventory.manage` |
+| POST | `/inventory/adjustments` (signed quantity; DAMAGED/EXPIRED only remove) | `inventory.manage` |
+| GET / POST | `/stock-transfers`, GET `/stock-transfers/:id` (either hospital of the transfer) | `inventory.read` / `inventory.manage` |
+| POST | `/stock-transfers/:id/approve` (not by the requester) | `inventory.transfer.approve` |
+| POST | `/stock-transfers/:id/dispatch`, `/cancel` (sending hospital), `/receive` (receiving hospital) | `inventory.manage` |
+| GET | `/pharmacy/queue?status=waiting\|QUEUED\|READY\|DISPENSED\|CANCELLED\|all&q=&date=` | `pharmacy.prescription.read` |
+| POST | `/pharmacy/dispensations` (token for a finalized prescription), `/:id/cancel` | `pharmacy.token.manage` |
+| GET | `/pharmacy/dispensations/:id`, `/:id/suggestions` | `pharmacy.prescription.read` |
+| POST | `/pharmacy/dispensations/:id/prepare` (FEFO reservation), `/:id/dispense` | `pharmacy.dispense` |
+
+Patient portal: `GET /patients/me/medicines` (`self.records.read`) — token and status only, no batch data.
+
+### Billing (Phase 5) — under `/hospitals/:hospitalId/billing`
+| Method | Path | Access |
+|---|---|---|
+| GET | `/services` | `hospital.read` + (`billing.invoice.read`, `billing.invoice.create` or `hospital.settings.manage`) |
+| POST / PATCH | `/services`, `/services/:id` | `hospital.settings.manage` |
+| GET | `/patients/:patientId/visits` (recent visits here with unbilled amount), `/visits/:visitId/charges` | `hospital.read` + (`billing.invoice.read` or `billing.invoice.create`) |
+| GET | `/invoices?status=DRAFT\|FINALIZED\|CANCELLED\|unpaid\|all&q=&patientId=&from=&to=`, `/invoices/:id` | `billing.invoice.read` |
+| POST | `/invoices`, `/invoices/:id/visit-charges`, `/invoices/:id/items`, `/invoices/:id/finalize`, `/invoices/:id/cancel`; DELETE `/invoices/:id/items/:itemId` | `billing.invoice.create` (cancelling a finalized invoice also needs `billing.refund.process`) |
+| PUT | `/invoices/:id/items/:itemId/discount` (reason required, approver recorded, audited) | `billing.discount.approve` |
+| POST | `/invoices/:id/payments` (`idempotencyKey` required; replays return the first result) | `billing.payment.receive` |
+| POST | `/invoices/:id/refunds` (idempotent, audited) | `billing.refund.process` |
+| GET | `/session`; POST `/session/open`, `/session/close` | `billing.payment.receive` |
+| GET | `/sessions?date=`, `/reports/daily?date=` | `billing.reconcile` |
+
+Patient portal: `GET /patients/me/invoices[/:id]` (`self.billing.read`) — finalized and cancelled invoices only, staff names removed.
+
+Error codes: `CODE_TAKEN`, `NAME_TAKEN`, `WAREHOUSE_NOT_FOUND`, `SUPPLIER_NOT_FOUND`, `MEDICINE_NOT_AVAILABLE`, `DUPLICATE_BATCH`,
+`BATCH_EXPIRED`, `BATCH_EXPIRY_MISMATCH`, `INVALID_ADJUSTMENT`, `INSUFFICIENT_STOCK`, `SAME_WAREHOUSE`, `BATCH_NOT_IN_WAREHOUSE`,
+`SELF_APPROVAL`, `NOT_SENDING_HOSPITAL`, `NOT_RECEIVING_HOSPITAL`, `MEDICINE_NOT_IN_CATALOGUE`, `PRESCRIPTION_NOT_FINAL`,
+`ALREADY_QUEUED`, `ITEM_NOT_IN_DISPENSATION`, `ITEMS_INCOMPLETE`, `NOTHING_TO_DISPENSE`, `DRAFT_EXISTS`, `VISIT_PATIENT_MISMATCH`,
+`NO_VISIT`, `SERVICE_NOT_AVAILABLE`, `INVOICE_NOT_DRAFT`, `INVOICE_NOT_FINALIZED`, `DISCOUNT_TOO_LARGE`, `EMPTY_INVOICE`,
+`PAYMENTS_HELD`, `OVERPAYMENT`, `NO_OPEN_SESSION`, `IDEMPOTENCY_KEY_REUSED`, `PAYMENT_NOT_ON_INVOICE`, `REFUND_EXCEEDS_PAYMENT`,
+`SESSION_ALREADY_OPEN`.
+
 ### Other
 | Method | Path | Access |
 |---|---|---|
@@ -234,6 +280,6 @@ Error codes: `CODE_TAKEN`, `DUPLICATE_TEST`, `DUPLICATE_SERVICE`, `DUPLICATE_PAR
 | GET | `/patients/me` | patient (`self.profile.manage`) |
 
 ## Planned route groups
-`/pharmacy`, `/inventory`, `/billing`, `/payments`, `/admissions`, `/nursing`,
+`/admissions`, `/nursing`,
 `/documents`, `/notifications`, `/reports`, `/voice-agent`, `/integrations`. These follow the same
 scope and permission model and are added phase by phase.

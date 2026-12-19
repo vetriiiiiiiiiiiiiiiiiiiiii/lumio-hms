@@ -180,6 +180,31 @@ export class BillingService {
     return { visitId, charges: charges.map((c) => ({ ...c, ...lineAmounts(c.quantity, c.unitPrice, 0, c.taxRatePercent) })) };
   }
 
+  /** A patient's recent visits at this hospital, with how much is still unbilled on each. */
+  async patientVisits(ctx: ClinicalCtx, patientId: string) {
+    requireAny(ctx, 'billing.invoice.read', 'billing.invoice.create');
+    const visits = await this.prisma.visit.findMany({
+      where: { hospitalId: ctx.scope.hospitalId, patientId },
+      orderBy: { checkedInAt: 'desc' },
+      take: 20,
+      select: { id: true, visitNumber: true, checkedInAt: true, doctor: { select: { user: { select: { fullName: true } } } }, invoices: { where: { status: { not: 'CANCELLED' } }, select: { id: true, invoiceNumber: true, status: true } } },
+    });
+    return Promise.all(
+      visits.map(async (v) => {
+        const charges = await this.unbilledCharges(this.prisma, ctx.scope.hospitalId, v.id);
+        return {
+          id: v.id,
+          visitNumber: v.visitNumber,
+          checkedInAt: v.checkedInAt.toISOString(),
+          doctor: v.doctor.user.fullName,
+          invoices: v.invoices,
+          unbilledLines: charges.length,
+          unbilledAmount: rupees(charges.reduce((sum, c) => sum + paise(lineAmounts(c.quantity, c.unitPrice, 0, c.taxRatePercent).lineTotal), 0)),
+        };
+      }),
+    );
+  }
+
   private async load(db: Db, ctx: ClinicalCtx, id: string) {
     const i = await db.invoice.findFirst({ where: { id, hospitalId: ctx.scope.hospitalId }, include: INVOICE_INCLUDE });
     if (!i) throw Errors.notFound('Invoice');
