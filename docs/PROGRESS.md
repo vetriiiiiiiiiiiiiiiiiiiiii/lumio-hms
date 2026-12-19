@@ -41,7 +41,8 @@ Patients & Appointments.**
 | macOS `.dmg` built locally | Universal (x86_64 + arm64), ad-hoc signed, 224 MB; the packaged app opens and shows the server status |
 | Production rehearsal | API in `NODE_ENV=production` on :4100 using the env template: health ready, Swagger off, CORS allows `app://lumio-hms` and rejects other origins. Website on :3100: all pages and the API proxy return 200. |
 | Deploy forced command | Accepts only `deploy <40-hex sha>` and rejects injection |
-| Not yet run | Windows .exe and Android .apk (built only by CI); the deploy scripts on a real server; CI itself |
+| GitHub Actions | CI passes; Release v0.2.0 published exe (122 MB), dmg (224 MB), apk (4 MB); download links return 200. Deploy workflow skips until secrets are set. |
+| Not yet run | Deploy scripts on the real server; installing the .exe and .apk on real devices |
 
 ### Known issues (prototype)
 * Installers are unsigned (SmartScreen/Gatekeeper warnings); the APK is debug-signed.
