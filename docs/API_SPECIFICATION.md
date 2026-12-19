@@ -57,7 +57,8 @@ request schemas are generated from the same Zod schemas that validate requests.
 | POST | `/auth/password/forgot` | public, rate-limited | always 202 |
 | POST | `/auth/password/reset` | public, rate-limited | also used for staff invitations |
 | POST | `/auth/verify-email` | public, rate-limited | |
-| GET | `/auth/me` | authenticated (allowed while MFA pending) | profile, accessible hospitals, roles |
+| GET | `/auth/me` | authenticated (allowed while MFA pending) | profile, accessible hospitals with roles and effective `permissions` per hospital (clients use it to show menus; the API still checks every call) |
+| GET | `/directory/hospitals` | public | Active hospitals with public contact details and their active clinical, diagnostic and pharmacy departments. No staff or patient data. |
 | POST | `/auth/verify-email/resend` | authenticated | |
 | POST | `/auth/password/change` | authenticated | ends other sessions |
 | POST | `/auth/logout` | authenticated | revokes current session |

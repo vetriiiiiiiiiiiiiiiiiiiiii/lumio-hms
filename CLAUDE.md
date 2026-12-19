@@ -4,6 +4,7 @@
   the end of each session with what changed and the test results.
 * Package manager: pnpm via corepack (`corepack enable`). Monorepo tasks run through turbo
   (`pnpm build | typecheck | lint | test | test:e2e`).
+* No Docker (dev machine or server). Deploy: `infrastructure/deploy` + docs/DEPLOYMENT.md; push to main auto-deploys after CI.
 * No Docker on the original dev machine. `pnpm db:local` runs an embedded PostgreSQL 17 on :5433.
   E2E tests start their own throwaway PostgreSQL unless `TEST_DATABASE_URL` is set.
 * Permissions live in `packages/permissions` (source of truth). After changing roles or

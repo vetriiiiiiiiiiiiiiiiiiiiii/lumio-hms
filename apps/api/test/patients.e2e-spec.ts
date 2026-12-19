@@ -97,3 +97,25 @@ describe('Patient identity & portal sign-up (e2e)', () => {
     await ctx.http().get(`${API}/patients/me`).set(bearer(t.accessToken)).expect(403);
   });
 });
+
+describe('Public hospital directory (e2e)', () => {
+  let ctx: TestContext;
+  beforeAll(async () => {
+    ctx = await createTestApp();
+  });
+  afterAll(() => ctx.close());
+
+  it('lists only active hospitals with public fields, no login needed', async () => {
+    const { hospitals } = await createOrgWithHospitals(ctx.prisma, 2);
+    await ctx.prisma.department.create({ data: { hospitalId: hospitals[0]!.id, code: 'CARD', name: 'Cardiology', type: 'CLINICAL' } });
+    await ctx.prisma.department.create({ data: { hospitalId: hospitals[0]!.id, code: 'ADM', name: 'Admin Office', type: 'ADMINISTRATIVE' } });
+    await ctx.prisma.hospital.update({ where: { id: hospitals[1]!.id }, data: { status: 'SUSPENDED' } });
+    const res = await ctx.http().get(`${API}/directory/hospitals`).expect(200);
+    const ids = res.body.map((h: { id: string }) => h.id);
+    expect(ids).toContain(hospitals[0]!.id);
+    expect(ids).not.toContain(hospitals[1]!.id);
+    const h = res.body.find((x: { id: string }) => x.id === hospitals[0]!.id);
+    expect(h.departments.map((d: { name: string }) => d.name)).toEqual(['Cardiology']);
+    expect(h.settings).toBeUndefined();
+  });
+});

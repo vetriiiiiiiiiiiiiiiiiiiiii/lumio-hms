@@ -1,0 +1,163 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { SiteHeader } from '@/components/brand';
+import { FormError } from '@/components/form';
+import { api } from '@/lib/api';
+import { signOut, usePatient, type DirectoryHospital } from '@/lib/patient';
+
+const dateFmt = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+/** Features of the full portal that are not built yet. Shown honestly, never with fake data. */
+const UPCOMING = [
+  { title: 'Appointments', body: 'Book, reschedule and cancel visits with any doctor.' },
+  { title: 'Lab & scan reports', body: 'Verified reports appear here once released by the hospital.' },
+  { title: 'Prescriptions', body: 'Medicines prescribed at your visits and their pharmacy status.' },
+  { title: 'Bills & payments', body: 'Invoices, receipts and payment history.' },
+];
+
+export default function PatientDashboard() {
+  const { me, profile, error } = usePatient();
+  const [hospitals, setHospitals] = useState<DirectoryHospital[] | null>(null);
+  const [resend, setResend] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
+
+  useEffect(() => {
+    api<DirectoryHospital[]>('/directory/hospitals', { auth: false }).then(setHospitals).catch(() => setHospitals([]));
+  }, []);
+
+  async function resendVerification() {
+    setResend('sending');
+    try {
+      const r = await api<{ sent: boolean }>('/auth/verify-email/resend', { method: 'POST' });
+      setResend(r.sent ? 'sent' : 'failed');
+    } catch {
+      setResend('failed');
+    }
+  }
+
+  const phone = profile?.contacts.find((c) => c.type === 'PHONE' && c.isPrimary);
+  const email = profile?.contacts.find((c) => c.type === 'EMAIL' && c.isPrimary);
+
+  return (
+    <>
+      <SiteHeader>
+        {me ? <span className="hidden text-sm text-muted sm:inline">{me.fullName}</span> : null}
+        <button className="btn-secondary" onClick={() => signOut()}>Sign out</button>
+      </SiteHeader>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-8">
+        <FormError error={error} />
+        {!profile || !me ? (
+          !error && <DashboardSkeleton />
+        ) : (
+          <div className="space-y-6">
+            {!me.emailVerified ? (
+              <div className="flex flex-col gap-3 rounded-lg border border-warning/40 bg-warning/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm text-navy">Please verify your email address. We use it for appointment and report notifications.</p>
+                <button className="btn-secondary shrink-0" disabled={resend === 'sending' || resend === 'sent'} onClick={resendVerification}>
+                  {resend === 'sent' ? 'Link sent' : resend === 'failed' ? 'Try again' : resend === 'sending' ? 'Sending…' : 'Resend link'}
+                </button>
+              </div>
+            ) : null}
+
+            <div className="grid gap-6 lg:grid-cols-3">
+              <section className="card overflow-hidden lg:col-span-1">
+                <div className="bg-navy px-5 py-4 text-white">
+                  <p className="text-xs uppercase tracking-wide text-white/70">Lumio patient ID</p>
+                  <p className="mt-1 font-mono text-xl font-semibold">{profile.globalPatientId}</p>
+                </div>
+                <dl className="divide-y divide-line text-sm">
+                  <Row label="Name" value={profile.fullName} />
+                  <Row label="Date of birth" value={dateFmt.format(new Date(profile.dateOfBirth))} />
+                  <Row label="Mobile" value={phone?.value ?? '—'} />
+                  <Row label="Email" value={email?.value ?? '—'} badge={email?.verifiedAt ? 'Verified' : 'Not verified'} ok={Boolean(email?.verifiedAt)} />
+                  <Row label="Member since" value={dateFmt.format(new Date(profile.createdAt))} />
+                </dl>
+                <p className="border-t border-line px-5 py-3 text-xs text-muted">Show this ID at reception in any Lumio hospital.</p>
+              </section>
+
+              <section className="lg:col-span-2">
+                <h2 className="text-base font-semibold text-navy">My health records</h2>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {UPCOMING.map((f) => (
+                    <div key={f.title} className="card p-4">
+                      <div className="flex items-center justify-between">
+                        <h3 className="font-medium text-navy">{f.title}</h3>
+                        <span className="badge bg-canvas text-muted">Coming soon</span>
+                      </div>
+                      <p className="mt-1 text-sm text-muted">{f.body}</p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+
+            <section>
+              <h2 className="text-base font-semibold text-navy">Our hospitals</h2>
+              <p className="text-sm text-muted">Your patient ID works at every hospital below.</p>
+              <div className="mt-3 grid gap-3 md:grid-cols-2">
+                {hospitals === null ? (
+                  <div className="card h-28 animate-pulse" />
+                ) : hospitals.length === 0 ? (
+                  <p className="text-sm text-muted">No hospitals are listed yet.</p>
+                ) : (
+                  hospitals.map((h) => (
+                    <article key={h.id} className="card p-4">
+                      <h3 className="font-semibold text-navy">{h.name}</h3>
+                      <p className="text-sm text-muted">{[h.addressLine1, h.city, h.state].filter(Boolean).join(', ') || 'Address not listed'}</p>
+                      {h.phone ? <a href={`tel:${h.phone}`} className="mt-1 inline-block text-sm text-primary">{h.phone}</a> : null}
+                      {h.departments.length ? (
+                        <ul className="mt-3 flex flex-wrap gap-1.5">
+                          {h.departments.map((d) => (
+                            <li key={d.id} className="badge bg-primary-subtle text-primary">{d.name}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </article>
+                  ))
+                )}
+              </div>
+            </section>
+
+            <section className="card p-5">
+              <h2 className="text-base font-semibold text-navy">Privacy & consent</h2>
+              <ul className="mt-2 space-y-1 text-sm">
+                {profile.consents.map((c) => (
+                  <li key={c.id} className="flex items-center justify-between">
+                    <span className="text-ink">{c.type === 'REGISTRATION_TERMS' ? 'Terms of use & privacy notice' : c.type} <span className="text-muted">(v{c.version})</span></span>
+                    <span className={`badge ${c.status === 'GRANTED' ? 'bg-success/10 text-success' : 'bg-canvas text-muted'}`}>
+                      {c.status === 'GRANTED' ? `Accepted ${dateFmt.format(new Date(c.grantedAt))}` : 'Withdrawn'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
+                <button className="btn-secondary" onClick={() => signOut(true)}>Sign out on all devices</button>
+              </div>
+            </section>
+          </div>
+        )}
+      </main>
+    </>
+  );
+}
+
+function Row({ label, value, badge, ok }: { label: string; value: string; badge?: string; ok?: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-3 px-5 py-2.5">
+      <dt className="text-muted">{label}</dt>
+      <dd className="flex items-center gap-2 text-right text-ink">
+        <span className="break-all">{value}</span>
+        {badge ? <span className={`badge ${ok ? 'bg-success/10 text-success' : 'bg-warning/15 text-warning'}`}>{badge}</span> : null}
+      </dd>
+    </div>
+  );
+}
+
+function DashboardSkeleton() {
+  return (
+    <div className="grid gap-6 lg:grid-cols-3" aria-busy="true" aria-label="Loading">
+      <div className="card h-72 animate-pulse" />
+      <div className="card h-72 animate-pulse lg:col-span-2" />
+    </div>
+  );
+}

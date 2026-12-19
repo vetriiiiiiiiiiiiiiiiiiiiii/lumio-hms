@@ -1,0 +1,92 @@
+{
+  "name": "@lumio/hospital-app",
+  "productName": "Lumio HMS",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Lumio HMS hospital app \u2014 one React UI shipped as an Electron desktop app (Windows/macOS) and a Capacitor Android app",
+  "author": "Lumio Digital Enterprises",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json --noEmit && vite build && tsc -p tsconfig.electron.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "lint": "eslint src electron",
+    "electron": "electron .",
+    "dist:mac": "electron-builder --mac --universal --publish never",
+    "dist:win": "electron-builder --win --x64 --publish never",
+    "android:sync": "cap sync android"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@capacitor/android": "8.7.1",
+    "@capacitor/cli": "8.7.1",
+    "@capacitor/core": "8.7.1",
+    "@lumio/types": "workspace:*",
+    "@lumio/ui": "workspace:*",
+    "@lumio/validation": "workspace:*",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "^22.18.0",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "5.2.0",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "qrcode": "^1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "zod": "^4.1.12"
+  },
+  "build": {
+    "appId": "store.lumiodigital.hms",
+    "productName": "Lumio HMS",
+    "copyright": "\u00a9 Lumio Digital Enterprises",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "package.json"
+    ],
+    "asar": true,
+    "mac": {
+      "category": "public.app-category.medical",
+      "target": [
+        {
+          "target": "dmg"
+        }
+      ],
+      "artifactName": "Lumio-HMS.${ext}",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "notarize": false
+    },
+    "dmg": {
+      "title": "Lumio HMS"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Lumio-HMS-Setup.${ext}",
+      "signAndEditExecutable": true
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Lumio HMS"
+    }
+  }
+}

@@ -3,7 +3,52 @@
 Read this first when resuming work. Update it at the end of every session.
 
 ## Current state
-**Phase 1 — Foundation: complete (2026-12-18).** Next: **Phase 2 — Patients & Appointments.**
+**Phase 1 — Foundation: complete (2026-12-18).** **Prototype website + hospital app: built
+(2026-12-19), not yet deployed.** Next: deploy to hms.lumiodigital.store, then **Phase 2 —
+Patients & Appointments.**
+
+## Prototype log (2026-12-19)
+### Delivered
+* `apps/web` (Next.js 15, Tailwind 4):
+  * `/` chooser (patient / hospital).
+  * `/hospital` download page for Windows, macOS and Android, which detects the visitor's OS and gives install notes.
+  * `/patient` portal: register, which assigns a Global Patient ID; sign in with MFA; forgot/reset password; email verification.
+  * Patient dashboard: Global ID, hospitals directory, sign out everywhere. Appointments, reports, prescriptions and bills are labelled "Coming soon".
+  * Proxies `/api/v1` to the API.
+* `apps/hospital-app` (React + Vite, Electron 45, Capacitor 8):
+  * Sign-in, with the server address configurable; required MFA setup with a QR code.
+  * Hospital switcher; menus built from the per-hospital permissions.
+  * Working modules: Overview (real counts), Departments (list/add), Staff & roles (list, add with invite, grant/revoke roles, deactivate), Audit log, My account (MFA, password, sessions), Lumio platform → Hospitals (suspend/activate).
+  * Planned modules are labelled "Soon".
+  * Electron security: contextIsolation, sandbox, custom `app://` protocol, locked navigation.
+* API:
+  * Public `GET /directory/hospitals`.
+  * `/auth/me` now returns permissions for each hospital.
+  * The demo seed in production needs `ALLOW_DEMO_SEED=true`.
+* Deployment without Docker (`infrastructure/deploy`): setup script, `lumio-hms-deploy`, systemd units, nginx site, demo seed. Docker files removed.
+* GitHub Actions:
+  * `ci.yml`: build, typecheck, lint, unit and e2e tests.
+  * `deploy.yml`: automatic deploy after CI passes on main, over SSH, with a forced-command key restricted to `deploy <sha>`.
+  * `release.yml`: on tag `v*`, builds the exe, dmg and apk and publishes a Release.
+
+### Verification (2026-12-19)
+| Check | Result |
+|---|---|
+| `turbo run build typecheck lint test --force` | 32/32 tasks pass |
+| API e2e | 44/44 pass (adds directory and `/auth/me` permissions) |
+| Website in browser | Chooser and downloads render. A patient registers and gets `LUM-P-000001`. The dashboard shows the real hospital directory. |
+| Hospital app in browser and Electron | Sign-in leads to the required MFA setup; TOTP turns it on. Overview shows real counts. Adding staff gives an honest "email not configured" message. |
+| macOS `.dmg` built locally | Universal (x86_64 + arm64), ad-hoc signed, 224 MB; the packaged app opens and shows the server status |
+| Production rehearsal | API in `NODE_ENV=production` on :4100 using the env template: health ready, Swagger off, CORS allows `app://lumio-hms` and rejects other origins. Website on :3100: all pages and the API proxy return 200. |
+| Deploy forced command | Accepts only `deploy <40-hex sha>` and rejects injection |
+| Not yet run | Windows .exe and Android .apk (built only by CI); the deploy scripts on a real server; CI itself |
+
+### Known issues (prototype)
+* Installers are unsigned (SmartScreen/Gatekeeper warnings); the APK is debug-signed.
+* Patient portal tokens live in `sessionStorage`, so XSS could read them. Move to httpOnly cookies before the pilot.
+* Hospital app tokens are memory-only: you sign in again on every launch.
+* Emails are not sent until `RESEND_API_KEY` is set on the server.
+* No auto-update in the desktop app yet (Phase 8).
 
 ## Phase 1 log (2026-12-18)
 
@@ -56,7 +101,6 @@ The machine had Node 22.23 and npm, but no pnpm (corepack is available), Docker,
 | Manual smoke test | API boots, `/health/ready` reaches DB, OpenAPI served, error envelope and CSP headers present |
 
 ### Known issues / limitations
-* Docker image, compose stack and Nginx config are written but unverified.
 * Emails go directly through Resend after the transaction commits, with no retry. Phase 7 moves
   them to the transactional outbox with retries.
 * Staff and patient accounts are separate identities (a staff member who is also a patient

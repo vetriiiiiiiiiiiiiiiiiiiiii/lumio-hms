@@ -1,0 +1,9 @@
+@import "tailwindcss";
+@import "@lumio/ui/theme.css";
+
+html, body, #root { height: 100%; }
+body { @apply bg-canvas text-ink font-sans antialiased; }
+table.data { @apply w-full text-sm; }
+table.data th { @apply border-b border-line bg-canvas px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted; }
+table.data td { @apply border-b border-line px-3 py-2.5 align-top; }
+table.data tr:last-child td { @apply border-b-0; }

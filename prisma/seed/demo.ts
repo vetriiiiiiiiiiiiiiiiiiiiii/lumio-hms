@@ -8,8 +8,8 @@ import { hash } from 'argon2';
  * All seeded admins hold roles that require MFA, so they must enrol on first login.
  */
 export async function seedDemoData(prisma: PrismaClient): Promise<void> {
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('Demo seed is disabled in production');
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_SEED !== 'true') {
+    throw new Error('Demo seed is disabled in production (set ALLOW_DEMO_SEED=true for a prototype server)');
   }
   const password = process.env.SEED_ADMIN_PASSWORD;
   if (!password || password.length < 12) {

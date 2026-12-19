@@ -1,0 +1,5 @@
+@import "tailwindcss";
+@import "@lumio/ui/theme.css";
+
+html { -webkit-font-smoothing: antialiased; }
+body { @apply bg-canvas text-ink font-sans; }

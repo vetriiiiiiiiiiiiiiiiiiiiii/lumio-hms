@@ -57,7 +57,7 @@ packages/
   ui/                 Design tokens + Tailwind preset (components added with the first frontend)
   api-client/         Typed API client (Phase 2)
 prisma/               @lumio/db — schema.prisma, migrations, seed, exported PrismaClient
-infrastructure/       docker, nginx, backups, deployment, local-postgres tooling
+infrastructure/       deploy (systemd + nginx, no Docker), backups, local-postgres tooling
 docs/                 All specifications (this folder)
 ```
 

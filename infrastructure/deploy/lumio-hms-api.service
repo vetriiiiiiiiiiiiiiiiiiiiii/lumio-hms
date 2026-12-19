@@ -1,0 +1,25 @@
+[Unit]
+Description=Lumio HMS API
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=lumio
+Group=lumio
+WorkingDirectory=/opt/lumio-hms/apps/api
+EnvironmentFile=/etc/lumio-hms/lumio-hms.env
+ExecStart=/usr/bin/node dist/main.js
+Restart=always
+RestartSec=3
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/lumio-hms
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

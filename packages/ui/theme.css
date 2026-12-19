@@ -1,0 +1,29 @@
+/* Lumio HMS Tailwind v4 theme. Import after `@import "tailwindcss";` in each app. */
+@theme {
+  --color-primary: #087f68;
+  --color-primary-hover: #066b58;
+  --color-primary-subtle: #e6f3f0;
+  --color-navy: #172b3a;
+  --color-canvas: #f5f7f8;
+  --color-surface: #ffffff;
+  --color-ink: #18252e;
+  --color-muted: #687782;
+  --color-success: #16845b;
+  --color-warning: #d99a27;
+  --color-critical: #d64545;
+  --color-line: #e3e9ec;
+  --font-sans: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+}
+
+/* Component utilities (Tailwind v4 @utility so variants like hover: work on them too). */
+@utility btn { @apply inline-flex items-center justify-center gap-2 rounded-md px-4 h-10 text-sm font-semibold transition-colors disabled:opacity-60 disabled:cursor-not-allowed; }
+@utility btn-primary { @apply inline-flex items-center justify-center gap-2 rounded-md px-4 h-10 text-sm font-semibold transition-colors disabled:opacity-60 disabled:cursor-not-allowed bg-primary text-white hover:bg-primary-hover; }
+@utility btn-secondary { @apply inline-flex items-center justify-center gap-2 rounded-md px-4 h-10 text-sm font-semibold transition-colors disabled:opacity-60 disabled:cursor-not-allowed border border-line bg-surface text-ink hover:bg-canvas; }
+@utility btn-ghost { @apply inline-flex items-center justify-center gap-2 rounded-md px-4 h-10 text-sm font-semibold transition-colors disabled:opacity-60 disabled:cursor-not-allowed text-muted hover:text-ink hover:bg-canvas; }
+@utility field-label { @apply block text-sm font-medium text-ink mb-1; }
+@utility field-input { @apply w-full h-10 rounded-md border border-line bg-surface px-3 text-sm text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary; }
+@utility card { @apply rounded-lg border border-line bg-surface; }
+@utility badge { @apply inline-flex items-center whitespace-nowrap rounded-sm px-2 py-0.5 text-xs font-medium; }

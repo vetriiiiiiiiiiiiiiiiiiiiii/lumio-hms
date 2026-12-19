@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Build and (re)start Lumio HMS.
+#   Manual:      sudo lumio-hms-deploy            (deploys the latest origin/main)
+#   Exact commit: sudo lumio-hms-deploy <sha>      (must be a commit on origin/main)
+#   GitHub Actions reaches it through lumio-hms-deploy-ssh (a forced SSH command) on every push to main.
+# setup-server.sh installs this file to /usr/local/sbin/lumio-hms-deploy (root-owned), so pushes to the
+# repository cannot change what runs as root. Builds run as the unprivileged "lumio" user.
+set -euo pipefail
+APP_DIR="${APP_DIR:-/opt/lumio-hms}"
+ENV_FILE=/etc/lumio-hms/lumio-hms.env
+LOCK=/run/lumio-hms-deploy.lock
+cd "$APP_DIR"
+
+exec 9>"$LOCK"
+flock -n 9 || { echo "Another deploy is running." >&2; exit 1; }
+
+run() { sudo -u lumio -H env HOME="$APP_DIR" COREPACK_HOME="$APP_DIR/.cache/corepack" "$@"; }
+
+REF="${1:-}"
+
+if [[ "${SKIP_PULL:-0}" != 1 ]]; then
+  echo "==> Fetch origin/main"
+  run git fetch --quiet origin main
+  if [[ -n "$REF" ]]; then
+    [[ "$REF" =~ ^[0-9a-f]{40}$ ]] || { echo "Refused: ref must be a full 40-character commit sha" >&2; exit 2; }
+    run git merge-base --is-ancestor "$REF" origin/main || { echo "Refused: $REF is not on origin/main" >&2; exit 2; }
+    run git checkout --quiet --detach "$REF"
+  else
+    run git checkout --quiet --detach origin/main
+  fi
+  echo "    Deploying $(run git rev-parse --short HEAD): $(run git log -1 --pretty=%s)"
+fi
+
+echo "==> Install dependencies"
+# Server needs only the API, website and their workspace packages (no Electron/Capacitor).
+run corepack pnpm install --frozen-lockfile --filter @lumio/api... --filter @lumio/web...
+
+echo "==> Build API and website"
+# Rewrites in the website are fixed at build time.
+run env API_INTERNAL_URL=http://127.0.0.1:4100 corepack pnpm turbo run build --filter=@lumio/api... --filter=@lumio/web...
+
+echo "==> Database migrations and reference data"
+set -a; . "$ENV_FILE"; set +a
+run env DATABASE_URL="$DATABASE_URL" corepack pnpm --filter @lumio/db migrate:deploy
+run env DATABASE_URL="$DATABASE_URL" corepack pnpm --filter @lumio/db seed
+
+echo "==> Restart services"
+systemctl enable lumio-hms-api lumio-hms-web >/dev/null
+systemctl restart lumio-hms-api lumio-hms-web
+sleep 4
+curl -fsS http://127.0.0.1:4100/api/v1/health/ready && echo
+curl -fsS -o /dev/null -w 'website: HTTP %{http_code}\n' http://127.0.0.1:3100/

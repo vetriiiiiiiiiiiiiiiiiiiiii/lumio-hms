@@ -48,6 +48,8 @@ export interface MeResponse {
     code: string;
     status: 'ACTIVE' | 'SUSPENDED' | 'INACTIVE';
     roles: string[];
+    /** Effective permissions in this hospital (for navigation only; the API re-checks every call). */
+    permissions: string[];
   }>;
   patient?: { id: string; globalPatientId: string };
 }

@@ -4,7 +4,8 @@ Multi-hospital Hospital Management System by **Lumio Digital Enterprises**.
 One patient identity across hospitals, one backend for the patient portal, hospital desktop app,
 admin dashboards and the AI voice receptionist.
 
-**Status: Phase 1 (foundation) complete.** See [`docs/PROGRESS.md`](docs/PROGRESS.md) for exactly
+**Status: Phase 1 (foundation) complete, plus a prototype website and hospital app.**
+Live target: https://hms.lumiodigital.store. See [`docs/PROGRESS.md`](docs/PROGRESS.md) for exactly
 what works, what is pending, and the test results.
 
 ## Repository
@@ -16,14 +17,16 @@ what works, what is pending, and the test results.
 | `packages/validation` | Zod schemas shared by API and forms |
 | `packages/types`, `packages/shared-utils` | Contract types, readable IDs, normalizers |
 | `packages/ui` | Design tokens and Tailwind preset |
-| `infrastructure/` | Embedded PostgreSQL for dev/tests, Dockerfile, compose, Nginx, backups |
+| `apps/web` | Next.js website: patient/hospital chooser, patient portal, hospital app downloads |
+| `apps/hospital-app` | Hospital app: React + Vite, packaged with Electron (.exe, .dmg) and Capacitor (Android .apk) |
+| `infrastructure/` | Embedded PostgreSQL for dev/tests, no-Docker server deploy (systemd + nginx), backups |
 | `docs/` | Architecture, database, RBAC, API, security, workflows, deployment, roadmap |
 
-Frontend apps (patient portal, hospital admin, platform admin, Electron desktop) start in Phase 2
-and Phase 8. They are not in the repository yet.
+Deployment: push to `main` → CI → automatic deploy to the server; tag `v*` → installers
+published as a GitHub Release. See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
 ## Quick start (development)
-Requires Node ≥ 22.12. Docker is optional: an embedded PostgreSQL 17 is included.
+Requires Node ≥ 22.12. No Docker needed: an embedded PostgreSQL 17 is included.
 
 ```bash
 corepack enable

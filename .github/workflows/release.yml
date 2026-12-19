@@ -1,0 +1,116 @@
+# Builds the Lumio HMS hospital app installers and publishes them as a GitHub Release.
+# The website's download buttons link to releases/latest/download/<asset>, so asset names are fixed:
+#   Lumio-HMS-Setup.exe (Windows), Lumio-HMS.dmg (macOS universal), Lumio-HMS.apk (Android)
+# Trigger: push a tag like v0.2.0, or run manually from the Actions tab.
+name: Release hospital app
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create, e.g. v0.2.0'
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  # Server the installed apps connect to. Change here (or per run) when the server address changes.
+  VITE_DEFAULT_SERVER: https://hms.lumiodigital.store
+
+jobs:
+  desktop:
+    name: Desktop (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            script: dist:win
+            artifact: release/Lumio-HMS-Setup.exe
+          - os: macos-latest
+            script: dist:mac
+            artifact: release/Lumio-HMS.dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=@lumio/hospital-app
+      - name: Package
+        working-directory: apps/hospital-app
+        run: pnpm run ${{ matrix.script }}
+        env:
+          # Prototype builds are not code-signed (see docs/DEPLOYMENT.md §Installers).
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.os }}
+          path: apps/hospital-app/${{ matrix.artifact }}
+          if-no-files-found: error
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: android-actions/setup-android@v3
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=@lumio/hospital-app
+      - name: Generate Android project and sync web assets
+        working-directory: apps/hospital-app
+        run: |
+          pnpm exec cap add android
+          pnpm exec cap sync android
+      - name: Build APK
+        working-directory: apps/hospital-app/android
+        # Debug-signed so it installs directly on devices. Release signing needs a keystore (docs/DEPLOYMENT.md).
+        run: ./gradlew assembleDebug --no-daemon
+      - run: cp apps/hospital-app/android/app/build/outputs/apk/debug/app-debug.apk Lumio-HMS.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-android
+          path: Lumio-HMS.apk
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    needs: [desktop, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, pattern: installer-*, merge-multiple: true }
+      - name: Checksums
+        working-directory: out
+        run: sha256sum Lumio-HMS-Setup.exe Lumio-HMS.dmg Lumio-HMS.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: Lumio HMS ${{ github.event.inputs.tag || github.ref_name }} (prototype)
+          make_latest: true
+          body: |
+            Lumio HMS hospital app — prototype build.
+
+            | Platform | File |
+            |---|---|
+            | Windows 10/11 (64-bit) | `Lumio-HMS-Setup.exe` |
+            | macOS 12+ (Apple silicon & Intel) | `Lumio-HMS.dmg` |
+            | Android 8+ | `Lumio-HMS.apk` |
+
+            These builds are **not code-signed** yet: Windows SmartScreen and macOS Gatekeeper will warn on first launch, and Android asks to allow installing from your browser. Verify downloads with `SHA256SUMS.txt`.
+          files: |
+            out/Lumio-HMS-Setup.exe
+            out/Lumio-HMS.dmg
+            out/Lumio-HMS.apk
+            out/SHA256SUMS.txt

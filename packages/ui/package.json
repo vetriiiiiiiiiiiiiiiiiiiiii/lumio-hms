@@ -5,7 +5,11 @@
   "description": "Lumio HMS design tokens and Tailwind preset. React components are added with the first frontend app (Phase 2).",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "files": ["dist", "tokens.css"],
+  "files": [
+    "dist",
+    "tokens.css",
+    "theme.css"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -14,5 +18,13 @@
   "devDependencies": {
     "@lumio/config": "workspace:*",
     "typescript": "5.9.3"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./theme.css": "./theme.css",
+    "./tokens.css": "./tokens.css"
   }
 }

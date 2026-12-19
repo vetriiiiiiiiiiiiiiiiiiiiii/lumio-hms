@@ -302,6 +302,11 @@ export class AuthService {
     const assignments = await this.access.loadAssignments(user.id);
     const platformPermissions = [...(await this.access.platformPermissions(user.id))];
     const hospitals = await this.accessibleHospitals(user.id);
+    const permsByHospital = new Map(
+      await Promise.all(
+        hospitals.map(async (h) => [h.id, [...(await this.access.hospitalAccess(user.id, h.id)).permissions].sort()] as const),
+      ),
+    );
     return {
       id: user.id,
       email: user.email,
@@ -320,6 +325,7 @@ export class AuthService {
         roles: assignments
           .filter((a) => a.hospitalId === h.id || (a.roleScope === 'ORGANIZATION' && a.organizationId === h.organizationId))
           .map((a) => a.roleCode),
+        permissions: permsByHospital.get(h.id) ?? [],
       })),
       ...(user.portalAccount ? { patient: { id: user.portalAccount.patient.id, globalPatientId: user.portalAccount.patient.globalPatientId } } : {}),
     };

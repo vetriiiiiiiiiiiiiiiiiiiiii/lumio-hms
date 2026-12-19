@@ -25,6 +25,8 @@ describe('Authentication (e2e)', () => {
       const me = await ctx.http().get(`${API}/auth/me`).set(bearer(tokens.accessToken)).expect(200);
       expect(me.body.email).toBe(user.email);
       expect(me.body.hospitals.map((h: { hospitalId: string }) => h.hospitalId)).toEqual([hospitalId]);
+      expect(me.body.hospitals[0].permissions).toEqual(expect.arrayContaining(['appointment.create', 'patient.register']));
+      expect(me.body.hospitals[0].permissions).not.toContain('staff.manage');
       const audits = await ctx.prisma.loginAudit.findMany({ where: { userId: user.id } });
       expect(audits.map((a) => a.outcome)).toContain('SUCCESS');
     });

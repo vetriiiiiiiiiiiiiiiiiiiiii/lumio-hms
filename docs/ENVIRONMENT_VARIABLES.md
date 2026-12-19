@@ -2,7 +2,7 @@
 
 The API validates all variables at boot (`apps/api/src/common/config/env.ts`) and refuses to start
 on invalid values. Copy `.env.example` → `.env` (git-ignored). Production injects variables
-through the Docker Compose `.env` on the server, never through the repository.
+through `/etc/lumio-hms/lumio-hms.env` on the server (docs/DEPLOYMENT.md), never through the repository.
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
@@ -28,8 +28,20 @@ through the Docker Compose `.env` on the server, never through the repository.
 | `SWAGGER_ENABLED` | | on except production | Expose `/api/docs` |
 | `CONSENT_TERMS_VERSION` | | `2026-12` | Version recorded with registration consent |
 | `SEED_ADMIN_PASSWORD` | dev only | | Password for demo seed users (`pnpm --filter @lumio/db seed:demo`) |
+| `ALLOW_DEMO_SEED` | | `false` | Must be `true` for the demo seed to run when `NODE_ENV=production` (prototype only) |
 | `TEST_DATABASE_URL` | CI only | | Use an existing PostgreSQL for e2e tests instead of the embedded one |
 | `LOCAL_PG_PORT` | | `5433` | Port for `pnpm db:local` |
+
+### Website (`apps/web`, read at build time)
+| Variable | Default | Description |
+|---|---|---|
+| `API_INTERNAL_URL` | `http://127.0.0.1:4000` | Where the website proxies `/api/v1/*` (server: `http://127.0.0.1:4100`) |
+| `NEXT_PUBLIC_RELEASES_REPO` | `vetriiiiiiiiiiiiiiiiiiiiii/lumio-hms` | GitHub repo whose latest release hosts the installers |
+
+### Hospital app (`apps/hospital-app`, read at build time)
+| Variable | Default | Description |
+|---|---|---|
+| `VITE_DEFAULT_SERVER` | `https://hms.lumiodigital.store` | Server the desktop/Android app connects to (users can change it on the sign-in screen) |
 
 Reserved for later phases (not read yet): `REDIS_URL`, `S3_ENDPOINT`, `S3_BUCKET`,
 `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `SENTRY_DSN`, `SMS_*`, `WHATSAPP_*`, `TELEPHONY_*`,

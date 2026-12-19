@@ -1,0 +1,101 @@
+import type { ApiErrorBody, AuthTokens } from '@lumio/types';
+
+/**
+ * Hospital app API client.
+ * Tokens are kept in memory only: closing the app signs the user out (shared workstations).
+ * The server address is configurable for testing; it defaults to the production server.
+ */
+const DEFAULT_SERVER = import.meta.env.VITE_DEFAULT_SERVER ?? 'https://hms.lumiodigital.store';
+const SERVER_KEY = 'lumio.server';
+
+export function getServer(): string {
+  return localStorage.getItem(SERVER_KEY) ?? DEFAULT_SERVER;
+}
+export function setServer(url: string | null) {
+  if (url && url.replace(/\/$/, '') !== DEFAULT_SERVER) localStorage.setItem(SERVER_KEY, url.replace(/\/$/, ''));
+  else localStorage.removeItem(SERVER_KEY);
+}
+export const defaultServer = DEFAULT_SERVER;
+
+export class ApiError extends Error {
+  constructor(public readonly status: number, public readonly code: string, message: string, public readonly details?: Array<{ path: string; message: string }>) {
+    super(message);
+  }
+}
+
+let tokens: AuthTokens | null = null;
+let onSessionEnded: (() => void) | null = null;
+
+export const auth = {
+  set(t: AuthTokens | null) {
+    tokens = t;
+  },
+  get signedIn() {
+    return tokens !== null;
+  },
+  onEnded(fn: () => void) {
+    onSessionEnded = fn;
+  },
+};
+
+let refreshing: Promise<boolean> | null = null;
+async function refresh(): Promise<boolean> {
+  if (!tokens) return false;
+  const current = tokens;
+  refreshing ??= fetch(`${getServer()}/api/v1/auth/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken: current.refreshToken }),
+  })
+    .then(async (r) => {
+      if (!r.ok) return false;
+      tokens = (await r.json()) as AuthTokens;
+      return true;
+    })
+    .catch(() => false)
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
+}
+
+export async function api<T>(path: string, init: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
+  const send = () =>
+    fetch(`${getServer()}/api/v1${path}`, {
+      method: init.method ?? (init.body !== undefined ? 'POST' : 'GET'),
+      headers: {
+        'Content-Type': 'application/json',
+        ...(init.auth !== false && tokens ? { Authorization: `Bearer ${tokens.accessToken}` } : {}),
+      },
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+    });
+  let res: Response;
+  try {
+    res = await send();
+  } catch {
+    throw new ApiError(0, 'NETWORK_ERROR', `Cannot reach the Lumio HMS server (${getServer()}). Check the connection.`);
+  }
+  if (res.status === 401 && init.auth !== false && tokens) {
+    if (await refresh()) res = await send();
+    else {
+      tokens = null;
+      onSessionEnded?.();
+    }
+  }
+  if (res.status === 204) return undefined as T;
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    const e = (body as ApiErrorBody | null)?.error;
+    throw new ApiError(res.status, e?.code ?? 'ERROR', e?.message ?? `Request failed (${res.status})`, e?.details as never);
+  }
+  return body as T;
+}
+
+export async function checkServer(): Promise<boolean> {
+  try {
+    const r = await fetch(`${getServer()}/api/v1/health`, { signal: AbortSignal.timeout(5000) });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}

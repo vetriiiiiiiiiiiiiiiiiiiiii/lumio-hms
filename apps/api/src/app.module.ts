@@ -12,6 +12,7 @@ import { HttpExceptionFilter } from './common/http/http-exception.filter';
 import { RequestIdMiddleware } from './common/http/request-id.middleware';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { DepartmentsModule } from './departments/departments.module';
+import { DirectoryModule } from './directory/directory.module';
 import { HealthModule } from './health/health.module';
 import { HospitalsModule } from './hospitals/hospitals.module';
 import { NotificationsModule } from './notifications/notifications.module';
@@ -49,6 +50,7 @@ const reflector = new Reflector();
     DepartmentsModule,
     StaffModule,
     PatientsModule,
+    DirectoryModule,
   ],
   providers: [
     // Order matters: rate limit → authenticate → authorize.

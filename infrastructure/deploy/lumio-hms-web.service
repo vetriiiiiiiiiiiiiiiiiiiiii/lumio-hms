@@ -1,0 +1,21 @@
+[Unit]
+Description=Lumio HMS website (patient portal and downloads)
+After=network-online.target lumio-hms-api.service
+
+[Service]
+User=lumio
+Group=lumio
+WorkingDirectory=/opt/lumio-hms/apps/web
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node node_modules/next/dist/bin/next start -p 3100 -H 127.0.0.1
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/lumio-hms
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

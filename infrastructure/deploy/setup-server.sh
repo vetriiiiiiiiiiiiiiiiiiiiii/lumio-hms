@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# One-time setup of Lumio HMS on an Ubuntu 22.04/24.04 server that already runs nginx.
+# Run as root from a checkout of the repository:  sudo bash infrastructure/deploy/setup-server.sh
+# It does NOT touch existing nginx sites; it only adds /etc/nginx/sites-available/hms.lumiodigital.store.
+set -euo pipefail
+
+APP_DIR="${APP_DIR:-/opt/lumio-hms}"
+ENV_DIR=/etc/lumio-hms
+ENV_FILE="$ENV_DIR/lumio-hms.env"
+DOMAIN="${DOMAIN:-hms.lumiodigital.store}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+
+[[ $EUID -eq 0 ]] || { echo "Run as root (sudo)." >&2; exit 1; }
+[[ -d "$APP_DIR/.git" ]] || { echo "Clone the repository to $APP_DIR first (see docs/DEPLOYMENT.md)." >&2; exit 1; }
+
+echo "==> Checking ports 3100 and 4100 are free"
+if ! systemctl is-active --quiet lumio-hms-api && ss -ltn | awk '{print $4}' | grep -Eq ':(3100|4100)$'; then
+  echo "Port 3100 or 4100 is already in use. Edit the ports in the systemd units, env file and nginx site." >&2
+  exit 1
+fi
+
+echo "==> Node.js 22"
+if ! command -v node >/dev/null || [[ "$(node -p 'process.versions.node.split(".")[0]')" -lt 22 ]]; then
+  curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+  apt-get install -y nodejs
+fi
+corepack enable
+
+echo "==> PostgreSQL 17"
+if ! command -v psql >/dev/null; then
+  apt-get install -y postgresql-common
+  /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+  apt-get install -y postgresql-17
+fi
+systemctl enable --now postgresql
+
+echo "==> Service user and directories"
+id lumio >/dev/null 2>&1 || useradd --system --home "$APP_DIR" --shell /usr/sbin/nologin lumio
+chown -R lumio:lumio "$APP_DIR"
+install -d -m 750 -o root -g lumio "$ENV_DIR"
+
+if [[ ! -f "$ENV_FILE" ]]; then
+  echo "==> Database and secrets (first run)"
+  DB_PASSWORD="$(openssl rand -hex 24)"
+  sudo -u postgres psql -v ON_ERROR_STOP=1 <<SQL
+DO \$\$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'lumio') THEN CREATE ROLE lumio LOGIN PASSWORD '${DB_PASSWORD}'; END IF;
+END \$\$;
+SQL
+  sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='lumio_hms'" | grep -q 1 || sudo -u postgres createdb -O lumio lumio_hms
+  sed -e "s#__DB_PASSWORD__#${DB_PASSWORD}#" \
+      -e "s#^JWT_ACCESS_SECRET=.*#JWT_ACCESS_SECRET=$(openssl rand -base64 48 | tr -d '\n')#" \
+      -e "s#^JWT_MFA_CHALLENGE_SECRET=.*#JWT_MFA_CHALLENGE_SECRET=$(openssl rand -base64 48 | tr -d '\n')#" \
+      -e "s#^FIELD_ENCRYPTION_KEY=.*#FIELD_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr -d '\n')#" \
+      "$HERE/env.production.example" > "$ENV_FILE"
+  chown root:lumio "$ENV_FILE"; chmod 640 "$ENV_FILE"
+  echo "    Wrote $ENV_FILE (back it up: losing FIELD_ENCRYPTION_KEY disables all MFA enrolments)."
+else
+  echo "==> $ENV_FILE exists, keeping it"
+fi
+
+echo "==> Deploy command (root-owned copy; updated only by re-running this setup)"
+install -m 755 -o root -g root "$HERE/deploy.sh" /usr/local/sbin/lumio-hms-deploy
+
+echo "==> systemd services"
+install -m 644 "$HERE/lumio-hms-api.service" /etc/systemd/system/
+install -m 644 "$HERE/lumio-hms-web.service" /etc/systemd/system/
+systemctl daemon-reload
+
+echo "==> nginx site for $DOMAIN"
+install -m 644 "$HERE/nginx-hms.lumiodigital.store.conf" "/etc/nginx/sites-available/$DOMAIN"
+ln -sf "/etc/nginx/sites-available/$DOMAIN" "/etc/nginx/sites-enabled/$DOMAIN"
+nginx -t && systemctl reload nginx
+
+echo "==> First build and start"
+/usr/local/sbin/lumio-hms-deploy
+
+cat <<MSG
+
+Done. Next:
+  1. HTTPS:     certbot --nginx -d $DOMAIN
+  2. Demo data: sudo bash $HERE/seed-demo.sh
+  3. Check:     curl -s https://$DOMAIN/api/v1/health/ready
+  4. Auto-deploy from GitHub: docs/DEPLOYMENT.md §Automatic deployment
+MSG
