@@ -49,6 +49,18 @@
     "dev": {
       "cache": false,
       "persistent": true
+    },
+    "@lumio/db#typecheck": {
+      "dependsOn": [
+        "^build",
+        "@lumio/db#build"
+      ]
+    },
+    "@lumio/db#lint": {
+      "dependsOn": [
+        "^build",
+        "@lumio/db#build"
+      ]
     }
   }
 }
