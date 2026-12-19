@@ -12,6 +12,11 @@ export const READABLE_ID_SEQUENCES: Partial<Record<ReadableIdKind, string>> = {
   APPOINTMENT: 'appointment_number_seq',
   VISIT: 'visit_number_seq',
   PRESCRIPTION: 'prescription_number_seq',
+  LAB_ORDER: 'lab_order_number_seq',
+  LAB_SAMPLE: 'lab_sample_number_seq',
+  LAB_REPORT: 'lab_report_number_seq',
+  RADIOLOGY_ORDER: 'radiology_order_number_seq',
+  RADIOLOGY_REPORT: 'radiology_report_number_seq',
 };
 
 type SqlClient = Pick<PrismaClient, '$queryRaw'> | Prisma.TransactionClient;

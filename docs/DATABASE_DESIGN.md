@@ -120,7 +120,36 @@ a doctor on leave has no slots; deleting extra hours that have bookings is refus
   items (only the status may move to SUPERSEDED or CANCELLED). `vitals_guard` allows only the
   "entered in error" fields to change.
 
+## Phase 4 entities (`20261219071146_phase4_diagnostics`)
+| Entity | Purpose |
+|---|---|
+| `LabTest`, `LabParameter`, `LabReferenceRange` | Per-hospital test catalogue. Parameters are NUMERIC, OPTION or TEXT; ranges by sex and age band with optional critical limits. Dropped parameters are deactivated, never deleted. |
+| `LabPackage`, `LabPackageItem` | Bundles of tests at one price. On ordering, the package price is shared out over its tests in proportion to their list prices (in paise; the last test takes the remainder). |
+| `LabOrder` (`LUM-LO-…`), `LabOrderItem` | One order per request from a visit; one item per test with a **price snapshot**, status, result version, released version and correction reason. |
+| `LabSample` (`LUM-SMP-…`) | Collected specimen; several tests of the same specimen share one open sample. Rejection keeps the row with a reason. |
+| `LabResult` | One row per item × parameter × **version**; value, number, unit, the reference text that applied to this patient, and flag. Locked when verified. |
+| `LabVerification` | Append-only verify/send-back history (who, which version, comment). |
+| `LabReport` (`LUM-LR-…`) | Report number, created the first time results of an order are released. |
+| `LabCriticalAlert` | Raised for the ordering doctor when a critical value is verified; acknowledged with an optional note. |
+| `RadiologyService` | Imaging catalogue: modality, body part, slot length, price, preparation instructions. |
+| `RadiologyOrder` (`LUM-RO-…`, report `LUM-RR-…`) | One per examination: priority and reason, indication, schedule (+ override reason), technician, radiologist, status, report version, released version. |
+| `RadiologyReport` | Versioned findings/impression; FINAL rows are frozen. |
+| `RadiologyAttachment` | Private file metadata (name, type, size, SHA-256, storage key). Append-only. |
+
+### Phase 4 constraints Prisma cannot express (hand-written in the migration)
+* CHECKs: non-negative prices; option parameters must have options and `normalOptions <@ options`;
+  range low ≤ high and critical limits outside the normal range; sample rejection needs a reason;
+  a VERIFIED radiology order needs `verifiedAt`, a report number and a released version; a FINAL
+  report needs a verifier and an impression; versions above 1 need a correction reason.
+* Partial unique index `lab_samples_open_uq` on (order, lower(specimen)) where not rejected: one
+  open sample per specimen per order.
+* Triggers: locked `lab_results` cannot be changed or deleted; `lab_verifications` and
+  `radiology_attachments` are append-only; FINAL `radiology_reports` cannot be changed or deleted;
+  `lab_orders`, `lab_order_items` and `radiology_orders` cannot be deleted.
+* Files are stored outside the database in private storage (`STORAGE_LOCAL_DIR`, mode 0600, keys
+  `prefix/YYYY/MM/uuid`). They are only served through permission-checked, audited API routes.
+
 ## Planned (later migrations)
-Lab and radiology (versioned reports), pharmacy (batch ledger with a non-negative balance
+Pharmacy (batch ledger with a non-negative balance
 CHECK), billing (immutable invoice snapshots), IPD (bed allocation exclusion constraint),
 notifications, documents, and the AI voice tables listed in the master brief §20.

@@ -305,6 +305,15 @@ model Hospital {
   referrals              Referral[]
   mergeRequests          PatientMergeRequest[]
 
+  labTests          LabTest[]
+  labPackages       LabPackage[]
+  labOrders         LabOrder[]
+  labSamples        LabSample[]
+  labReports        LabReport[]
+  labCriticalAlerts LabCriticalAlert[]
+  radiologyServices RadiologyService[]
+  radiologyOrders   RadiologyOrder[]
+
   @@unique([code])
   @@index([organizationId])
   @@map("hospitals")
@@ -674,6 +683,11 @@ model Patient {
   followUps               FollowUp[]
   referrals               Referral[]
 
+  labOrders         LabOrder[]
+  labReports        LabReport[]
+  labCriticalAlerts LabCriticalAlert[]
+  radiologyOrders   RadiologyOrder[]
+
   @@index([fullName])
   @@index([dateOfBirth])
   @@map("patients")
@@ -807,6 +821,25 @@ model Staff {
   followUpsCreated       FollowUp[]                    @relation("FollowUpCreator")
   referralsMade          Referral[]                    @relation("ReferralFrom")
   referralsReceived      Referral[]                    @relation("ReferralTo")
+
+  labOrdersPlaced          LabOrder[]            @relation("LabOrderedBy")
+  labOrdersReviewed        LabOrder[]            @relation("LabReviewedBy")
+  labItemsResulted         LabOrderItem[]        @relation("LabResultedBy")
+  labItemsReleased         LabOrderItem[]        @relation("LabReleasedBy")
+  samplesCollected         LabSample[]           @relation("SampleCollectedBy")
+  samplesReceived          LabSample[]           @relation("SampleReceivedBy")
+  samplesRejected          LabSample[]           @relation("SampleRejectedBy")
+  labResultsEntered        LabResult[]           @relation("LabResultEnteredBy")
+  labVerifications         LabVerification[]     @relation("LabVerifiedBy")
+  criticalAlerts           LabCriticalAlert[]    @relation("CriticalAlertDoctor")
+  criticalAlertsAcked      LabCriticalAlert[]    @relation("CriticalAlertAckBy")
+  radiologyOrdersPlaced    RadiologyOrder[]      @relation("RadiologyOrderedBy")
+  radiologyAsTechnician    RadiologyOrder[]      @relation("RadiologyTechnician")
+  radiologyAsRadiologist   RadiologyOrder[]      @relation("RadiologyRadiologist")
+  radiologyReviewed        RadiologyOrder[]      @relation("RadiologyReviewedBy")
+  radiologyReportsAuthored RadiologyReport[]     @relation("RadiologyReportAuthor")
+  radiologyReportsVerified RadiologyReport[]     @relation("RadiologyReportVerifier")
+  radiologyUploads         RadiologyAttachment[] @relation("RadiologyAttachmentUploader")
 
   @@unique([userId, hospitalId])
   @@unique([hospitalId, employeeCode])
@@ -1049,6 +1082,9 @@ model Visit {
   prescriptions Prescription[]
   followUps     FollowUp[]
   referrals     Referral[]
+
+  labOrders       LabOrder[]
+  radiologyOrders RadiologyOrder[]
 
   @@unique([hospitalId, doctorStaffId, queueDate, tokenNumber])
   @@index([hospitalId, queueDate])
@@ -1525,4 +1561,466 @@ model Referral {
   @@index([hospitalId, status])
   @@index([toDoctorStaffId, status])
   @@map("referrals")
+}
+
+// ───────────────────────────── Phase 4: laboratory and radiology ─────────────────────────────
+
+enum InvestigationPriority {
+  ROUTINE
+  URGENT
+  STAT
+}
+
+enum LabValueType {
+  NUMERIC
+  TEXT
+  OPTION
+}
+
+enum LabOrderItemStatus {
+  ORDERED
+  COLLECTED
+  RECEIVED
+  IN_PROCESS
+  RESULTED
+  VERIFIED
+  RELEASED
+  CANCELLED
+}
+
+enum LabSampleStatus {
+  COLLECTED
+  RECEIVED
+  REJECTED
+}
+
+enum LabResultFlag {
+  NORMAL
+  LOW
+  HIGH
+  CRITICAL_LOW
+  CRITICAL_HIGH
+  ABNORMAL
+}
+
+enum RadiologyModality {
+  XRAY
+  ULTRASOUND
+  CT
+  MRI
+  MAMMOGRAPHY
+  FLUOROSCOPY
+  OTHER
+}
+
+enum RadiologyOrderStatus {
+  ORDERED
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  REPORTED
+  VERIFIED
+  CANCELLED
+}
+
+enum RadiologyReportStatus {
+  DRAFT
+  SUBMITTED
+  FINAL
+}
+
+/// A laboratory test in one hospital's catalogue.
+model LabTest {
+  id              String   @id @default(uuid()) @db.Uuid
+  hospitalId      String   @db.Uuid
+  code            String
+  name            String
+  category        String
+  specimenType    String
+  price           Decimal  @db.Decimal(10, 2)
+  turnaroundHours Int      @default(24)
+  instructions    String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+
+  hospital     Hospital         @relation(fields: [hospitalId], references: [id])
+  parameters   LabParameter[]
+  packageItems LabPackageItem[]
+  orderItems   LabOrderItem[]
+
+  @@unique([hospitalId, code])
+  @@index([hospitalId, isActive])
+  @@map("lab_tests")
+}
+
+model LabParameter {
+  id            String       @id @default(uuid()) @db.Uuid
+  testId        String       @db.Uuid
+  code          String
+  name          String
+  unit          String?
+  valueType     LabValueType @default(NUMERIC)
+  /// For OPTION parameters: the allowed answers, and which of them are normal.
+  options       String[]
+  normalOptions String[]
+  decimals      Int          @default(1)
+  sortOrder     Int          @default(0)
+  isActive      Boolean      @default(true)
+
+  test    LabTest             @relation(fields: [testId], references: [id], onDelete: Cascade)
+  ranges  LabReferenceRange[]
+  results LabResult[]
+
+  @@unique([testId, code])
+  @@map("lab_parameters")
+}
+
+/// Reference and critical limits. The most specific matching range (sex, then age) is used.
+model LabReferenceRange {
+  id           String   @id @default(uuid()) @db.Uuid
+  parameterId  String   @db.Uuid
+  sex          Gender?
+  ageMinYears  Int?
+  ageMaxYears  Int?
+  low          Decimal? @db.Decimal(12, 4)
+  high         Decimal? @db.Decimal(12, 4)
+  criticalLow  Decimal? @db.Decimal(12, 4)
+  criticalHigh Decimal? @db.Decimal(12, 4)
+  text         String?
+
+  parameter LabParameter @relation(fields: [parameterId], references: [id], onDelete: Cascade)
+
+  @@index([parameterId])
+  @@map("lab_reference_ranges")
+}
+
+model LabPackage {
+  id         String   @id @default(uuid()) @db.Uuid
+  hospitalId String   @db.Uuid
+  code       String
+  name       String
+  price      Decimal  @db.Decimal(10, 2)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+
+  hospital   Hospital         @relation(fields: [hospitalId], references: [id])
+  items      LabPackageItem[]
+  orderItems LabOrderItem[]
+
+  @@unique([hospitalId, code])
+  @@map("lab_packages")
+}
+
+model LabPackageItem {
+  packageId String @db.Uuid
+  testId    String @db.Uuid
+
+  package LabPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  test    LabTest    @relation(fields: [testId], references: [id])
+
+  @@id([packageId, testId])
+  @@map("lab_package_items")
+}
+
+model LabOrder {
+  id               String                @id @default(uuid()) @db.Uuid
+  /// LUM-LO-000001
+  orderNumber      String                @unique
+  hospitalId       String                @db.Uuid
+  patientId        String                @db.Uuid
+  visitId          String?               @db.Uuid
+  orderedByStaffId String                @db.Uuid
+  priority         InvestigationPriority @default(ROUTINE)
+  clinicalNotes    String?
+  reviewedAt       DateTime?             @db.Timestamptz(3)
+  reviewedById     String?               @db.Uuid
+  createdAt        DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime              @updatedAt @db.Timestamptz(3)
+
+  hospital   Hospital       @relation(fields: [hospitalId], references: [id])
+  patient    Patient        @relation(fields: [patientId], references: [id])
+  visit      Visit?         @relation(fields: [visitId], references: [id])
+  orderedBy  Staff          @relation("LabOrderedBy", fields: [orderedByStaffId], references: [id])
+  reviewedBy Staff?         @relation("LabReviewedBy", fields: [reviewedById], references: [id])
+  items      LabOrderItem[]
+  samples    LabSample[]
+  report     LabReport?
+
+  @@index([hospitalId, createdAt])
+  @@index([patientId])
+  @@index([visitId])
+  @@map("lab_orders")
+}
+
+model LabOrderItem {
+  id               String             @id @default(uuid()) @db.Uuid
+  orderId          String             @db.Uuid
+  testId           String             @db.Uuid
+  packageId        String?            @db.Uuid
+  sampleId         String?            @db.Uuid
+  /// Price and name at the time of ordering; catalogue changes never alter old orders.
+  testName         String
+  priceSnapshot    Decimal            @db.Decimal(10, 2)
+  status           LabOrderItemStatus @default(ORDERED)
+  resultVersion    Int                @default(1)
+  releasedVersion  Int?
+  correctionReason String?
+  resultedAt       DateTime?          @db.Timestamptz(3)
+  resultedById     String?            @db.Uuid
+  verifiedAt       DateTime?          @db.Timestamptz(3)
+  releasedAt       DateTime?          @db.Timestamptz(3)
+  releasedById     String?            @db.Uuid
+  cancelledAt      DateTime?          @db.Timestamptz(3)
+  cancelReason     String?
+  createdAt        DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime           @updatedAt @db.Timestamptz(3)
+
+  order         LabOrder           @relation(fields: [orderId], references: [id])
+  test          LabTest            @relation(fields: [testId], references: [id])
+  package       LabPackage?        @relation(fields: [packageId], references: [id])
+  sample        LabSample?         @relation(fields: [sampleId], references: [id])
+  resultedBy    Staff?             @relation("LabResultedBy", fields: [resultedById], references: [id])
+  releasedBy    Staff?             @relation("LabReleasedBy", fields: [releasedById], references: [id])
+  results       LabResult[]
+  verifications LabVerification[]
+  alerts        LabCriticalAlert[]
+
+  @@index([orderId])
+  @@index([status])
+  @@map("lab_order_items")
+}
+
+model LabSample {
+  id              String          @id @default(uuid()) @db.Uuid
+  /// LUM-SMP-000001, printed on the tube label.
+  sampleNumber    String          @unique
+  hospitalId      String          @db.Uuid
+  orderId         String          @db.Uuid
+  specimenType    String
+  status          LabSampleStatus @default(COLLECTED)
+  collectedAt     DateTime        @default(now()) @db.Timestamptz(3)
+  collectedById   String          @db.Uuid
+  receivedAt      DateTime?       @db.Timestamptz(3)
+  receivedById    String?         @db.Uuid
+  rejectedAt      DateTime?       @db.Timestamptz(3)
+  rejectedById    String?         @db.Uuid
+  rejectionReason String?
+
+  hospital    Hospital       @relation(fields: [hospitalId], references: [id])
+  order       LabOrder       @relation(fields: [orderId], references: [id])
+  collectedBy Staff          @relation("SampleCollectedBy", fields: [collectedById], references: [id])
+  receivedBy  Staff?         @relation("SampleReceivedBy", fields: [receivedById], references: [id])
+  rejectedBy  Staff?         @relation("SampleRejectedBy", fields: [rejectedById], references: [id])
+  items       LabOrderItem[]
+
+  @@index([orderId])
+  @@index([hospitalId, status])
+  @@map("lab_samples")
+}
+
+/// One value per parameter per result version. Locked rows (verified) can never change.
+model LabResult {
+  id            String        @id @default(uuid()) @db.Uuid
+  orderItemId   String        @db.Uuid
+  parameterId   String        @db.Uuid
+  version       Int
+  value         String
+  numericValue  Decimal?      @db.Decimal(14, 4)
+  unit          String?
+  referenceText String?
+  referenceLow  Decimal?      @db.Decimal(12, 4)
+  referenceHigh Decimal?      @db.Decimal(12, 4)
+  flag          LabResultFlag @default(NORMAL)
+  comment       String?
+  enteredById   String        @db.Uuid
+  enteredAt     DateTime      @default(now()) @db.Timestamptz(3)
+  locked        Boolean       @default(false)
+
+  orderItem LabOrderItem @relation(fields: [orderItemId], references: [id])
+  parameter LabParameter @relation(fields: [parameterId], references: [id])
+  enteredBy Staff        @relation("LabResultEnteredBy", fields: [enteredById], references: [id])
+
+  @@unique([orderItemId, parameterId, version])
+  @@map("lab_results")
+}
+
+/// Append-only record of each verification (and of results sent back for re-entry).
+model LabVerification {
+  id          String   @id @default(uuid()) @db.Uuid
+  orderItemId String   @db.Uuid
+  version     Int
+  approved    Boolean
+  comment     String?
+  staffId     String   @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  orderItem LabOrderItem @relation(fields: [orderItemId], references: [id])
+  staff     Staff        @relation("LabVerifiedBy", fields: [staffId], references: [id])
+
+  @@index([orderItemId])
+  @@map("lab_verifications")
+}
+
+/// Created the first time any result of an order is released to the patient.
+model LabReport {
+  id           String   @id @default(uuid()) @db.Uuid
+  /// LUM-LR-000001
+  reportNumber String   @unique
+  orderId      String   @unique @db.Uuid
+  hospitalId   String   @db.Uuid
+  patientId    String   @db.Uuid
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  order    LabOrder @relation(fields: [orderId], references: [id])
+  hospital Hospital @relation(fields: [hospitalId], references: [id])
+  patient  Patient  @relation(fields: [patientId], references: [id])
+
+  @@index([patientId])
+  @@map("lab_reports")
+}
+
+/// A critical value the ordering doctor must acknowledge.
+model LabCriticalAlert {
+  id               String        @id @default(uuid()) @db.Uuid
+  hospitalId       String        @db.Uuid
+  orderItemId      String        @db.Uuid
+  patientId        String        @db.Uuid
+  doctorStaffId    String        @db.Uuid
+  parameterName    String
+  value            String
+  flag             LabResultFlag
+  raisedAt         DateTime      @default(now()) @db.Timestamptz(3)
+  acknowledgedAt   DateTime?     @db.Timestamptz(3)
+  acknowledgedById String?       @db.Uuid
+  acknowledgeNote  String?
+
+  hospital       Hospital     @relation(fields: [hospitalId], references: [id])
+  orderItem      LabOrderItem @relation(fields: [orderItemId], references: [id])
+  patient        Patient      @relation(fields: [patientId], references: [id])
+  doctor         Staff        @relation("CriticalAlertDoctor", fields: [doctorStaffId], references: [id])
+  acknowledgedBy Staff?       @relation("CriticalAlertAckBy", fields: [acknowledgedById], references: [id])
+
+  @@index([hospitalId, acknowledgedAt])
+  @@index([doctorStaffId, acknowledgedAt])
+  @@map("lab_critical_alerts")
+}
+
+model RadiologyService {
+  id                      String            @id @default(uuid()) @db.Uuid
+  hospitalId              String            @db.Uuid
+  code                    String
+  name                    String
+  modality                RadiologyModality
+  bodyPart                String?
+  price                   Decimal           @db.Decimal(10, 2)
+  durationMinutes         Int               @default(15)
+  preparationInstructions String?
+  isActive                Boolean           @default(true)
+  createdAt               DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime          @updatedAt @db.Timestamptz(3)
+
+  hospital Hospital         @relation(fields: [hospitalId], references: [id])
+  orders   RadiologyOrder[]
+
+  @@unique([hospitalId, code])
+  @@index([hospitalId, isActive])
+  @@map("radiology_services")
+}
+
+model RadiologyOrder {
+  id                     String                @id @default(uuid()) @db.Uuid
+  /// LUM-RO-000001
+  orderNumber            String                @unique
+  /// LUM-RR-000001, assigned when the first report is verified.
+  reportNumber           String?               @unique
+  hospitalId             String                @db.Uuid
+  patientId              String                @db.Uuid
+  visitId                String?               @db.Uuid
+  serviceId              String                @db.Uuid
+  orderedByStaffId       String                @db.Uuid
+  serviceName            String
+  modality               RadiologyModality
+  priceSnapshot          Decimal               @db.Decimal(10, 2)
+  durationMinutes        Int
+  priority               InvestigationPriority @default(ROUTINE)
+  priorityReason         String?
+  clinicalIndication     String?
+  status                 RadiologyOrderStatus  @default(ORDERED)
+  scheduledAt            DateTime?             @db.Timestamptz(3)
+  scheduleOverrideReason String?
+  technicianStaffId      String?               @db.Uuid
+  radiologistStaffId     String?               @db.Uuid
+  startedAt              DateTime?             @db.Timestamptz(3)
+  completedAt            DateTime?             @db.Timestamptz(3)
+  reportVersion          Int                   @default(1)
+  verifiedAt             DateTime?             @db.Timestamptz(3)
+  releasedVersion        Int?
+  reviewedAt             DateTime?             @db.Timestamptz(3)
+  reviewedById           String?               @db.Uuid
+  cancelledAt            DateTime?             @db.Timestamptz(3)
+  cancelReason           String?
+  createdAt              DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime              @updatedAt @db.Timestamptz(3)
+
+  hospital    Hospital              @relation(fields: [hospitalId], references: [id])
+  patient     Patient               @relation(fields: [patientId], references: [id])
+  visit       Visit?                @relation(fields: [visitId], references: [id])
+  service     RadiologyService      @relation(fields: [serviceId], references: [id])
+  orderedBy   Staff                 @relation("RadiologyOrderedBy", fields: [orderedByStaffId], references: [id])
+  technician  Staff?                @relation("RadiologyTechnician", fields: [technicianStaffId], references: [id])
+  radiologist Staff?                @relation("RadiologyRadiologist", fields: [radiologistStaffId], references: [id])
+  reviewedBy  Staff?                @relation("RadiologyReviewedBy", fields: [reviewedById], references: [id])
+  reports     RadiologyReport[]
+  attachments RadiologyAttachment[]
+
+  @@index([hospitalId, status])
+  @@index([hospitalId, modality, scheduledAt])
+  @@index([patientId])
+  @@index([visitId])
+  @@map("radiology_orders")
+}
+
+/// One row per report version. FINAL rows can never change; corrections are new versions.
+model RadiologyReport {
+  id               String                @id @default(uuid()) @db.Uuid
+  orderId          String                @db.Uuid
+  version          Int
+  status           RadiologyReportStatus @default(DRAFT)
+  findings         String?
+  impression       String?
+  correctionReason String?
+  authorStaffId    String                @db.Uuid
+  submittedAt      DateTime?             @db.Timestamptz(3)
+  verifiedById     String?               @db.Uuid
+  verifiedAt       DateTime?             @db.Timestamptz(3)
+  createdAt        DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime              @updatedAt @db.Timestamptz(3)
+
+  order      RadiologyOrder @relation(fields: [orderId], references: [id])
+  author     Staff          @relation("RadiologyReportAuthor", fields: [authorStaffId], references: [id])
+  verifiedBy Staff?         @relation("RadiologyReportVerifier", fields: [verifiedById], references: [id])
+
+  @@unique([orderId, version])
+  @@map("radiology_reports")
+}
+
+/// Image or document attached to a radiology order. Stored privately; served only through the API.
+model RadiologyAttachment {
+  id           String   @id @default(uuid()) @db.Uuid
+  orderId      String   @db.Uuid
+  fileName     String
+  contentType  String
+  sizeBytes    Int
+  sha256       String
+  storageKey   String   @unique
+  uploadedById String   @db.Uuid
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  order      RadiologyOrder @relation(fields: [orderId], references: [id])
+  uploadedBy Staff          @relation("RadiologyAttachmentUploader", fields: [uploadedById], references: [id])
+
+  @@index([orderId])
+  @@map("radiology_attachments")
 }

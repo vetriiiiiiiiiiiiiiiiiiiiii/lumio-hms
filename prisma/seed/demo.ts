@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { hash } from 'argon2';
+import { seedDiagnosticsCatalogue } from './diagnostics-catalogue';
 
 /**
  * Development/pilot bootstrap: one organization, two hospitals, a platform admin and one
@@ -90,6 +91,8 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
       update: {},
     });
 
+    await seedDiagnosticsCatalogue(prisma, h.id);
+
     // Front desk and doctors with OPD sessions so booking works out of the box.
     const code = h.code.toLowerCase();
     const addStaff = async (email: string, fullName: string, role: string, designation: string) => {
@@ -102,6 +105,14 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
       return st;
     };
     await addStaff(`reception.${code}@lumio.local`, `${h.name} Reception`, 'RECEPTIONIST', 'Front desk');
+    const inDept = async (staffId: string, deptCode: string) => {
+      const dept = await prisma.department.findUniqueOrThrow({ where: { hospitalId_code: { hospitalId: h.id, code: deptCode } } });
+      await prisma.staffDepartment.upsert({ where: { staffId_departmentId: { staffId, departmentId: dept.id } }, create: { staffId, departmentId: dept.id, isPrimary: true }, update: {} });
+    };
+    await inDept((await addStaff(`lab.tech.${code}@lumio.local`, 'Suresh Babu', 'LAB_TECHNICIAN', 'Laboratory technician')).id, 'LAB');
+    await inDept((await addStaff(`lab.verifier.${code}@lumio.local`, 'Dr Lakshmi Narayanan', 'LAB_VERIFIER', 'Pathologist')).id, 'LAB');
+    await inDept((await addStaff(`radiographer.${code}@lumio.local`, 'Priya Selvam', 'RADIOLOGY_STAFF', 'Radiographer')).id, 'RAD');
+    await inDept((await addStaff(`dr.kavya.${code}@lumio.local`, 'Dr Kavya Raman', 'RADIOLOGIST', 'Consultant radiologist')).id, 'RAD');
     const doctors = [
       { email: `dr.meena.${code}@lumio.local`, name: 'Dr Meena Krishnan', dept: 'CARDIO', specialization: 'Cardiology', qualifications: 'MBBS, MD, DM (Cardiology)', fee: 800 },
       { email: `dr.arun.${code}@lumio.local`, name: 'Dr Arun Prakash', dept: 'GEN-MED', specialization: 'General Medicine', qualifications: 'MBBS, MD', fee: 400 },
@@ -120,5 +131,5 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
       }
     }
   }
-  console.log('Demo data ready: 1 organization, 2 hospitals, platform admin, and per hospital an admin, a receptionist and 2 doctors with OPD schedules (Mon–Sat 09:00–13:00, 16:00–19:00).');
+  console.log('Demo data ready: 1 organization, 2 hospitals, platform admin, and per hospital an admin, a receptionist, 2 doctors with OPD schedules (Mon–Sat 09:00–13:00, 16:00–19:00), lab and radiology staff, and a demo lab/radiology catalogue.');
 }

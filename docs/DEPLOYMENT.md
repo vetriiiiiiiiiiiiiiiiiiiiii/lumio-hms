@@ -100,3 +100,9 @@ pnpm dev:api                             # http://localhost:4000/api/docs
 pnpm --filter @lumio/web dev             # http://localhost:3000
 pnpm --filter @lumio/hospital-app dev    # Vite on :5173; or `build` then `pnpm exec electron .`
 ```
+
+## Uploaded files
+Radiology images and other uploads are stored privately in `/var/lib/lumio-hms/storage` (created by
+`setup-server.sh` and each deploy; owned by the `lumio` user, mode 700). They are not in the database:
+back this folder up together with the nightly database backup, e.g. `tar -czf` it to the same
+encrypted backup location.

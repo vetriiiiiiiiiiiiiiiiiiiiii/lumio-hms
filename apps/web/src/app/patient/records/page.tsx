@@ -43,7 +43,7 @@ export default function Records() {
 
   return (
     <>
-      <SiteHeader><Link href="/patient" className="btn-secondary">Home</Link></SiteHeader>
+      <SiteHeader><span className="flex gap-2"><Link href="/patient/reports" className="btn-secondary">Lab & scan reports</Link><Link href="/patient" className="btn-secondary">Home</Link></span></SiteHeader>
       <main className="mx-auto w-full max-w-4xl flex-1 px-5 py-8">
         <h1 className="text-2xl font-semibold tracking-tight text-navy">My health records</h1>
         <p className="text-sm text-muted">Shown once your doctor has finished and released them. Ask the hospital if something looks wrong.</p>

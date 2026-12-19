@@ -38,6 +38,9 @@ export const envSchema = z
     THROTTLE_DEFAULT_PER_MINUTE: z.coerce.number().int().min(10).default(300),
     THROTTLE_AUTH_PER_MINUTE: z.coerce.number().int().min(1).default(10),
     LOGIN_LOCK_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+    STORAGE_DRIVER: z.enum(['local']).default('local'),
+    STORAGE_LOCAL_DIR: z.string().min(1).default('.local/storage'),
+    ATTACHMENT_MAX_MB: z.coerce.number().int().min(1).max(200).default(25),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production') {

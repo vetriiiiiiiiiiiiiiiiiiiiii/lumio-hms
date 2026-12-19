@@ -4,7 +4,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { CareAccessService } from './care-access.service';
 import type { ClinicalCtx } from './context';
 
-export type TimelineKind = 'appointment' | 'visit' | 'consultation' | 'diagnosis' | 'vital' | 'prescription' | 'follow_up' | 'referral' | 'allergy' | 'note';
+export type TimelineKind = 'appointment' | 'visit' | 'consultation' | 'diagnosis' | 'vital' | 'prescription' | 'follow_up' | 'referral' | 'allergy' | 'note' | 'lab' | 'radiology';
 
 export interface TimelineEvent {
   /** Stable id: `${kind}:${rowId}:${suffix}` */
@@ -71,7 +71,7 @@ export class TimelineService {
       events: await this.build({
         patientId,
         hospitalIds: null,
-        kinds: new Set<TimelineKind>(['appointment', 'visit', 'consultation', 'diagnosis', 'vital', 'prescription', 'follow_up']),
+        kinds: new Set<TimelineKind>(['appointment', 'visit', 'consultation', 'diagnosis', 'vital', 'prescription', 'follow_up', 'lab', 'radiology']),
         patientView: true,
         limit,
       }),
@@ -91,7 +91,7 @@ export class TimelineService {
       out.push({ ...e, at: e.at.toISOString(), hospital: hosp(e.hospitalId) });
     };
 
-    const [history, visits, consultations, diagnoses, vitals, prescriptions, followUps, referrals, allergies, notes] = await Promise.all([
+    const [history, visits, consultations, diagnoses, vitals, prescriptions, followUps, referrals, allergies, notes, labOrders, radOrders] = await Promise.all([
       want('appointment')
         ? this.prisma.appointmentStatusHistory.findMany({
             where: { appointment: { patientId: s.patientId, ...h }, ...range('changedAt') },
@@ -129,6 +129,20 @@ export class TimelineService {
       // Allergies are shown across hospitals for safety.
       want('allergy') ? this.prisma.allergy.findMany({ where: { patientId: s.patientId, ...range('createdAt') } }) : [],
       want('note') && !s.patientView ? this.prisma.clinicalNote.findMany({ where: { patientId: s.patientId, ...h, ...range('createdAt') }, include: { author: { select: { user: { select: { fullName: true } } } } } }) : [],
+      want('lab')
+        ? this.prisma.labOrder.findMany({
+            where: { patientId: s.patientId, ...h },
+            include: {
+              orderedBy: { select: { user: { select: { fullName: true } } } },
+              report: { select: { reportNumber: true } },
+              samples: { select: { id: true, sampleNumber: true, specimenType: true, collectedAt: true, status: true } },
+              items: { select: { id: true, testName: true, status: true, verifiedAt: true, releasedAt: true, releasedVersion: true } },
+            },
+          })
+        : [],
+      want('radiology')
+        ? this.prisma.radiologyOrder.findMany({ where: { patientId: s.patientId, ...h }, include: { orderedBy: { select: { user: { select: { fullName: true } } } } } })
+        : [],
     ]);
 
     for (const r of history) {
@@ -221,10 +235,35 @@ export class TimelineService {
     for (const n of notes) {
       push({ id: `note:${n.id}`, kind: 'note', event: n.addendumToId ? 'note.addendum' : 'note.created', at: n.createdAt, hospitalId: n.hospitalId, title: n.addendumToId ? 'Addendum' : 'Clinical note', detail: n.author.user.fullName, ref: { type: 'ClinicalNote', id: n.id } });
     }
+    for (const o of labOrders) {
+      const tests = o.items.filter((i) => i.status !== 'CANCELLED').map((i) => i.testName);
+      push({ id: `lab:${o.id}:ordered`, kind: 'lab', event: 'lab.order.created', at: o.createdAt, hospitalId: o.hospitalId, title: `Lab tests ordered (${o.orderNumber})`, detail: `${tests.join(', ') || 'cancelled'} · ${o.orderedBy.user.fullName}`, ref: { type: 'LabOrder', id: o.id } });
+      if (!s.patientView) {
+        for (const smp of o.samples) {
+          push({ id: `lab:${smp.id}:collected`, kind: 'lab', event: 'lab.sample.collected', at: smp.collectedAt, hospitalId: o.hospitalId, title: `Sample collected (${smp.sampleNumber})`, detail: `${smp.specimenType}${smp.status === 'REJECTED' ? ' · rejected' : ''}`, ref: { type: 'LabOrder', id: o.id } });
+        }
+        for (const i of o.items) {
+          if (i.verifiedAt) push({ id: `lab:${i.id}:verified`, kind: 'lab', event: 'lab.report.verified', at: i.verifiedAt, hospitalId: o.hospitalId, title: `Result verified: ${i.testName}`, detail: o.orderNumber, ref: { type: 'LabOrder', id: o.id } });
+        }
+        if (o.reviewedAt) push({ id: `lab:${o.id}:reviewed`, kind: 'lab', event: 'lab.report.reviewed', at: o.reviewedAt, hospitalId: o.hospitalId, title: `Doctor reviewed lab results (${o.orderNumber})`, detail: null, ref: { type: 'LabOrder', id: o.id } });
+      }
+      // Group releases by the moment they happened (one release can cover several tests).
+      const released = new Map<number, string[]>();
+      for (const i of o.items) if (i.releasedAt && i.releasedVersion !== null) released.set(i.releasedAt.getTime(), [...(released.get(i.releasedAt.getTime()) ?? []), i.testName]);
+      for (const [t, names] of released) {
+        push({ id: `lab:${o.id}:released:${t}`, kind: 'lab', event: 'lab.report.released', at: new Date(t), hospitalId: o.hospitalId, title: `Lab report ready${o.report ? ` (${o.report.reportNumber})` : ''}`, detail: names.join(', '), ref: { type: 'LabOrder', id: o.id } });
+      }
+    }
+    for (const o of radOrders) {
+      push({ id: `radiology:${o.id}:ordered`, kind: 'radiology', event: 'radiology.order.created', at: o.createdAt, hospitalId: o.hospitalId, title: `Scan ordered: ${o.serviceName}`, detail: `${o.orderNumber} · ${o.orderedBy.user.fullName}${o.status === 'CANCELLED' ? ' · cancelled' : ''}`, ref: { type: 'RadiologyOrder', id: o.id } });
+      if (o.completedAt) push({ id: `radiology:${o.id}:performed`, kind: 'radiology', event: 'radiology.order.performed', at: o.completedAt, hospitalId: o.hospitalId, title: `Scan done: ${o.serviceName}`, detail: o.orderNumber, ref: { type: 'RadiologyOrder', id: o.id } });
+      if (o.verifiedAt && o.releasedVersion !== null) push({ id: `radiology:${o.id}:verified`, kind: 'radiology', event: 'radiology.report.verified', at: o.verifiedAt, hospitalId: o.hospitalId, title: `Scan report ready${o.reportNumber ? ` (${o.reportNumber})` : ''}`, detail: o.serviceName, ref: { type: 'RadiologyOrder', id: o.id } });
+      if (!s.patientView && o.reviewedAt) push({ id: `radiology:${o.id}:reviewed`, kind: 'radiology', event: 'radiology.report.reviewed', at: o.reviewedAt, hospitalId: o.hospitalId, title: `Doctor reviewed scan report (${o.orderNumber})`, detail: null, ref: { type: 'RadiologyOrder', id: o.id } });
+    }
     // Newest first; ties broken by id so the order is stable.
     out.sort((a, b) => (a.at === b.at ? a.id.localeCompare(b.id) : a.at < b.at ? 1 : -1));
     return out.slice(0, s.limit);
   }
 }
 
-const ALL_KINDS: TimelineKind[] = ['appointment', 'visit', 'consultation', 'diagnosis', 'vital', 'prescription', 'follow_up', 'referral', 'allergy', 'note'];
+const ALL_KINDS: TimelineKind[] = ['appointment', 'visit', 'consultation', 'diagnosis', 'vital', 'prescription', 'follow_up', 'referral', 'allergy', 'note', 'lab', 'radiology'];

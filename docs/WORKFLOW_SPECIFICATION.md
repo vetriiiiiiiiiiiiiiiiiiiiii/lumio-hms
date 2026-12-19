@@ -99,8 +99,34 @@ prescriptions, follow-ups, referrals, allergies, notes). Filterable by kind and 
 hospitals appear only with the patient's cross-hospital consent. Patients see their own released
 records only.
 
-## W15–W20 ⏳
-Lab, radiology,
-pharmacy & FEFO dispensing, billing & payments, IPD & nursing, notifications, AI voice booking,
-patient timeline. Each is specified in the master product brief §9–§19 and gets a detailed
-section here when its phase starts.
+## W15 Laboratory ✅
+1. The treating doctor orders tests and/or packages from the consultation (routine, urgent or
+   STAT, optional clinical notes). Prices are snapshotted; a package price is shared over its tests.
+2. The lab collects samples (one sample number per specimen type), receives them, and may reject a
+   sample with a reason — its tests go back to "awaiting sample" and unsaved drafts are discarded.
+3. Results are entered against the range for the patient's sex and age; flags (low/high/critical,
+   abnormal option) are computed by the server. Submit needs every active parameter.
+4. A verifier who did not enter or start the values verifies (or sends back with a reason).
+   Verification locks the values. Critical values raise an alert for the ordering doctor, who
+   acknowledges it; open alerts stay on the lab screen so the lab can phone the doctor.
+5. Release (by `lab.report.release`) creates the report number; only released versions reach the
+   patient portal. Doctors see verified versions straight away and mark them reviewed.
+6. Corrections start a new version with a reason; the old released version stays visible, marked
+   "under correction", until a different person verifies the new one.
+7. Payment is not a gate for any step (hospital policy applies at billing in Phase 5).
+
+## W16 Radiology ✅
+1. The treating doctor orders examinations with a clinical indication (one order per examination).
+2. Radiology schedules: no slot overlap on the same modality (one machine per modality is assumed
+   for now). Urgent/STAT examinations may be fitted into an occupied slot with a reason (audited).
+   Priority changes need a reason.
+3. The technician starts and completes the examination and attaches files (PDF, JPEG, PNG,
+   DICOM; type checked against contents, stored privately).
+4. The radiologist drafts and submits the report (impression required); verification makes it
+   FINAL, assigns the report number and releases it to the doctor and patient.
+5. Corrections create a new draft version with a reason; the released version stays visible until
+   the correction is verified. There is no PACS/DICOM viewer: DICOM files can only be downloaded.
+
+## W17–W20 ⏳
+Pharmacy & FEFO dispensing, billing & payments, IPD & nursing, notifications and AI voice booking.
+Each is specified in the master product brief and gets a detailed section here when its phase starts.

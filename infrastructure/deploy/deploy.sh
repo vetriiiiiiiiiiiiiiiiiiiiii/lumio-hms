@@ -39,12 +39,18 @@ echo "==> Build API and website"
 # Rewrites in the website are fixed at build time.
 run env API_INTERNAL_URL=http://127.0.0.1:4100 corepack pnpm turbo run build --filter=@lumio/api... --filter=@lumio/web...
 
+echo "==> Private storage"
+install -d -m 700 -o lumio -g lumio /var/lib/lumio-hms /var/lib/lumio-hms/storage
+grep -q "^STORAGE_LOCAL_DIR=" "$ENV_FILE" || printf 'STORAGE_DRIVER=local\nSTORAGE_LOCAL_DIR=/var/lib/lumio-hms/storage\nATTACHMENT_MAX_MB=25\n' >> "$ENV_FILE"
+
 echo "==> Database migrations and reference data"
 set -a; . "$ENV_FILE"; set +a
 run env DATABASE_URL="$DATABASE_URL" corepack pnpm --filter @lumio/db migrate:deploy
 run env DATABASE_URL="$DATABASE_URL" corepack pnpm --filter @lumio/db seed
 
 echo "==> Restart services"
+install -m 644 "$APP_DIR/infrastructure/deploy/lumio-hms-api.service" "$APP_DIR/infrastructure/deploy/lumio-hms-web.service" /etc/systemd/system/
+systemctl daemon-reload
 systemctl enable lumio-hms-api lumio-hms-web >/dev/null
 systemctl restart lumio-hms-api lumio-hms-web
 sleep 4

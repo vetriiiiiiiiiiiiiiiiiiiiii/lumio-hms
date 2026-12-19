@@ -184,6 +184,49 @@ Portal (self): `GET /patients/me/visits`, `/patients/me/prescriptions`,
 finalized consultations the doctor released, and finalized/superseded/cancelled prescriptions
 (never drafts), are returned.
 
+### Hospital-scoped — Phase 4 (laboratory and radiology)
+All under `/hospitals/:hospitalId`. Doctors outside the care relationship get 403 `CARE_RELATIONSHIP_REQUIRED` unless they pass `breakGlassReason` (audited).
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/lab/tests`, `/lab/packages` (`?q=&includeInactive=`) | `hospital.read` + any of `investigation.order`, `lab.order.read`, `lab.catalogue.manage` |
+| POST, PATCH | `/lab/tests[/:id]`, `/lab/packages[/:id]` | `lab.catalogue.manage` |
+| GET | `/radiology/services` | `hospital.read` + any of `investigation.order`, `radiology.order.read`, `radiology.catalogue.manage` |
+| POST, PATCH | `/radiology/services[/:id]` | `radiology.catalogue.manage` |
+| GET | `/visits/:visitId/investigations` | `consultation.read` (+ care) — only verified versions are shown |
+| GET | `/doctor/results` | `report.review` — critical alerts, unreviewed lab and scan results |
+| POST | `/visits/:visitId/lab-orders` | `investigation.order` (treating doctor, open visit) |
+| GET | `/lab/worklist?stage=collect\|receive\|enter\|verify\|release\|done\|all&q=&date=` | `lab.order.read` |
+| GET | `/lab/critical-alerts`, `/lab-orders/:id` | `lab.order.read` |
+| POST | `/lab-orders/:id/samples`, `/lab-samples/:id/receive`, `/lab-samples/:id/reject` | `lab.sample.manage` |
+| PUT | `/lab-order-items/:id/results` (`submit: true` sends for verification) | `lab.result.enter` |
+| POST | `/lab-order-items/:id/verify` (`release: true` also needs `lab.report.release`), `/send-back`, `/correct` | `lab.result.verify` |
+| POST | `/lab-order-items/:id/cancel` | `lab.order.read` + (`investigation.order` as ordering doctor, or `lab.sample.manage`) |
+| POST | `/lab-orders/:id/release` | `lab.report.release` |
+| POST | `/lab-orders/:id/review`, `/lab-critical-alerts/:id/acknowledge` | `report.review` |
+| POST | `/visits/:visitId/radiology-orders` | `investigation.order` |
+| GET | `/radiology/worklist?status=&modality=`, `/radiology-orders/:id` | `radiology.order.read` |
+| GET | `/radiology/staff` | `radiology.schedule.manage` |
+| POST | `/radiology-orders/:id/schedule`, `/start`, `/complete` | `radiology.schedule.manage` |
+| POST | `/radiology-orders/:id/priority`, `/cancel` | `radiology.order.read` + (ordering doctor or `radiology.schedule.manage`) |
+| PUT | `/radiology-orders/:id/report`; POST `/correct` | `radiology.report.write` |
+| POST | `/radiology-orders/:id/verify` | `radiology.report.verify` |
+| POST | `/radiology-orders/:id/review` | `report.review` |
+| POST | `/radiology-orders/:id/attachments` (multipart `file`; PDF, JPEG, PNG, DICOM; contents checked) | `radiology.order.read` + `radiology.schedule.manage` or `radiology.report.write` |
+| GET | `/radiology-attachments/:id/download` (no-store, audited) | `radiology.order.read` (+ care for clinicians) |
+
+Patient portal (`self.records.read`): `GET /patients/me/lab-reports[/:id]`, `/patients/me/radiology-reports[/:id]`,
+`/patients/me/radiology-attachments/:id/download`. Only released versions; a result being corrected shows the last
+released version with `underCorrection: true`.
+
+Error codes: `CODE_TAKEN`, `DUPLICATE_TEST`, `DUPLICATE_SERVICE`, `DUPLICATE_PARAMETER`, `TEST_NOT_AVAILABLE`,
+`PACKAGE_NOT_AVAILABLE`, `SERVICE_NOT_AVAILABLE`, `NOT_TREATING_DOCTOR`, `NOT_ORDERING_DOCTOR`, `VISIT_CLOSED`,
+`PATIENT_MERGED`, `ITEM_NOT_IN_ORDER`, `INVALID_STATUS_TRANSITION`, `STATUS_CHANGED`, `SAMPLE_IN_USE`,
+`UNKNOWN_PARAMETER`, `VALUE_NOT_NUMERIC`, `VALUE_NOT_ALLOWED`, `RESULTS_INCOMPLETE`, `SELF_VERIFICATION`,
+`NOTHING_TO_RELEASE`, `NOTHING_TO_REVIEW`, `ALREADY_ACKNOWLEDGED`, `TIME_IN_PAST`, `STAFF_NOT_ELIGIBLE`,
+`SLOT_CONFLICT`, `OVERRIDE_NOT_ALLOWED`, `NO_CHANGES`, `REPORT_FINAL`, `IMPRESSION_REQUIRED`, `FILE_REQUIRED`,
+`FILE_TYPE_NOT_ALLOWED`, `FILE_TYPE_MISMATCH`, `FILE_TOO_LARGE`, `CARE_RELATIONSHIP_REQUIRED`.
+
 ### Other
 | Method | Path | Access |
 |---|---|---|
@@ -191,6 +234,6 @@ finalized consultations the doctor released, and finalized/superseded/cancelled 
 | GET | `/patients/me` | patient (`self.profile.manage`) |
 
 ## Planned route groups
-`/lab`, `/radiology`, `/pharmacy`, `/inventory`, `/billing`, `/payments`, `/admissions`, `/nursing`,
+`/pharmacy`, `/inventory`, `/billing`, `/payments`, `/admissions`, `/nursing`,
 `/documents`, `/notifications`, `/reports`, `/voice-agent`, `/integrations`. These follow the same
 scope and permission model and are added phase by phase.

@@ -13,6 +13,7 @@ import { RequestIdMiddleware } from './common/http/request-id.middleware';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { DepartmentsModule } from './departments/departments.module';
 import { ClinicalModule } from './clinical/clinical.module';
+import { DiagnosticsModule } from './diagnostics/diagnostics.module';
 import { DirectoryModule } from './directory/directory.module';
 import { HealthModule } from './health/health.module';
 import { HospitalsModule } from './hospitals/hospitals.module';
@@ -55,6 +56,7 @@ const reflector = new Reflector();
     SchedulingModule,
     DirectoryModule,
     ClinicalModule,
+    DiagnosticsModule,
   ],
   providers: [
     // Order matters: rate limit → authenticate → authorize.

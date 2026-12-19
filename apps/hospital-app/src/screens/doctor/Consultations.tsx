@@ -3,6 +3,7 @@ import { api, ApiError } from '../../lib/api';
 import type { Diagnosis, Vital, Workspace as WS } from '../../lib/clinical';
 import { age, Empty, ErrorBox, Field, fmtDateTime, fmtTime, Modal, PageHeader, Select, StatusBadge, Tabs, titleCase, useAction } from '../../components/ui';
 import type { Hospital } from '../Workspace';
+import { Investigations } from './Investigations';
 import { PrescriptionCard, PrescriptionEditor } from './Prescription';
 import { Timeline } from './Timeline';
 import { RecordVitals, VitalsTable } from './Vitals';
@@ -215,6 +216,8 @@ export function ConsultationWorkspace({ hospital, visitId, onBack }: { hospital:
             ) : <div className="card"><Empty title="Consultation not started" body={canWrite ? 'Start the consultation to record notes, diagnoses and prescriptions.' : 'Only the treating doctor can start this consultation.'} /></div>}
 
             {c ? <Diagnoses hospital={hospital} consultationId={c.id} rows={ws.diagnoses} editable={editable} canResolve={canWrite} onChanged={load} /> : null}
+
+            <Investigations hospital={hospital} visitId={visitId} canOrder={canWrite && ws.visit.status === 'OPEN' && !breakGlass && hospital.permissions.includes('investigation.order')} breakGlassReason={breakGlass} />
 
             {c ? (
               <div className="card p-4">

@@ -6,10 +6,55 @@ Read this first when resuming work. Update it at the end of every session.
 **Phase 1 — Foundation: complete (2026-12-18).** **Prototype website + hospital app: built and
 released as v0.2.0 (2026-12-19).** **Phase 2 — Patients & Appointments: complete (2026-12-19).**
 **Phase 3 — Doctors & OPD consultations: complete (2026-12-19).**
+**Phase 4 — Laboratory & radiology: complete (2026-12-19).**
 Server deploy is still waiting on the owner's one-time setup (docs/DEPLOYMENT.md).
-Next: **Phase 4 — Laboratory & radiology.**
+Next: **Phase 5 — Pharmacy, inventory & billing.**
 
-Automated tests: **1,526** (351 unit + 1,175 API e2e against real PostgreSQL).
+Automated tests: **2,318** (464 unit + 1,854 API e2e against real PostgreSQL).
+
+## Phase 4 log (2026-12-19)
+### Delivered
+* Schema + migration `20261219071146_phase4_diagnostics`: lab catalogue (tests, parameters,
+  sex/age reference ranges with critical limits, packages), orders with price snapshots, samples,
+  versioned results, append-only verifications, reports, critical alerts; radiology catalogue,
+  orders, versioned reports, private attachments. DB triggers freeze verified results and final
+  reports and forbid deleting orders (see DATABASE_DESIGN.md).
+* API (`apps/api/src/diagnostics`): catalogue, lab workflow (collect → receive → enter → verify →
+  release → correct), four-eyes rule (`SELF_VERIFICATION`), critical alerts and acknowledgement,
+  radiology scheduling with per-modality slot conflicts and audited urgent overrides, reporting,
+  verification, corrections, file upload (type sniffed from contents, SHA-256, size limit) and
+  audited downloads; doctor results inbox; patient portal reports; timeline events.
+* Private local file storage (`STORAGE_LOCAL_DIR`); server setup creates `/var/lib/lumio-hms/storage`
+  and each deploy refreshes the systemd units so the API may write there.
+* Hospital app: Laboratory bench (stage tabs, samples, result entry, verify/send back/release,
+  corrections, critical alerts, printable report with an "interim" watermark), Radiology desk
+  (schedule with staff, priority, start/complete, attachments, report, verify, correct), doctor
+  "Results to review" and investigations panel inside the consultation, admin catalogue editors.
+* Website: `/patient/reports` with printable lab and scan reports and file downloads.
+* Demo seed: catalogue (CBC, FBS, lipid, creatinine, potassium, urine; X-ray, USG, CT, MRI) and
+  lab/radiology staff per hospital. **Demo reference ranges are illustrative only.**
+
+### Verification (2026-12-19)
+* `pnpm turbo run build typecheck lint test --force`: 32/32 tasks pass. Unit tests 464 (API 277,
+  validation 174, permissions 10, shared-utils 3).
+* API e2e: **1,854/1,854** in 13 suites, including `diagnostics` (146) and the Phase 4 role ×
+  route matrix `rbac-phase4` (533).
+* Tests found and fixed: one-letter catalogue codes (e.g. `K`) were rejected; reference ranges kept
+  trailing zeros (`0.60–1.10`).
+* In the app against local servers: walk-in → doctor orders CBC + FBS (urgent) and a chest X-ray →
+  lab collects/receives/enters → verifier sees the low Hb flagged against the female range,
+  verifies and releases (LUM-LR-000001) → interim report prints; radiographer starts and completes
+  the X-ray.
+
+### Known issues (Phase 4)
+* Reference ranges in the demo seed are not clinically validated; each hospital lab must enter its own.
+* No PACS/DICOM viewer or modality worklist integration; DICOM files are stored and downloaded only.
+* Storage driver is local disk only; the S3-compatible driver is not built. Back up the storage folder.
+* Scheduling assumes one machine per modality per hospital (no rooms/equipment model yet).
+* Critical-value escalation is an in-app alert plus an outbox event; nothing is sent by SMS or
+  phone until Phase 7 notifications exist.
+* Lab/radiology billing (and any payment policy) arrives with Phase 5.
+
 
 ## Phase 3 log (2026-12-19)
 ### Delivered
@@ -220,17 +265,15 @@ The machine had Node 22.23 and npm, but no pnpm (corepack is available), Docker,
 | Monitoring | Sentry DSN (Phase 9) |
 | ABDM | Sandbox registration (optional, later) |
 
-## Next: Phase 4 — Laboratory & radiology (planned order)
-1. Lab catalogue per hospital: tests, parameters (units, reference ranges by sex/age), panels,
-   prices. Radiology service catalogue with preparation instructions.
-2. Orders from the consultation (doctor) linked to the visit; priority (routine/urgent/STAT).
-3. Lab: sample collection with sample IDs, rejection with reason, result entry with automatic
-   abnormal/critical flags, verification by a different person, versioned corrections.
-4. Critical results: alert record and acknowledgement trail.
-5. Radiology: scheduling, technician/radiologist assignment, priority override with reason,
-   report drafting, verification, attachments (files stored privately).
-6. Release of verified reports to the patient portal; doctor's report review; timeline events.
-7. Hospital app screens (lab bench, radiology desk, doctor's results) and portal report pages.
+## Next: Phase 5 — Pharmacy, inventory & billing (planned order)
+1. Medicine catalogue; per-hospital warehouses; batches with expiry; an append-only stock ledger
+   with a non-negative balance constraint; goods receipt, adjustments, inter-hospital transfers.
+2. Prescription queue from finalized prescriptions; FEFO allocation that never picks expired
+   stock; pharmacy tokens; partial dispensing with item-level status.
+3. Billing: service catalogue, invoices with price snapshots (consultation, lab, radiology,
+   pharmacy), discounts with approval, partial payments, idempotent payment recording, receipts,
+   refunds, cashier sessions and reconciliation. No gateway until credentials exist.
+4. Hospital app screens and portal bills/payments; e2e + RBAC matrix.
 
 ## How to resume
 ```bash

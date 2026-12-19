@@ -17,3 +17,4 @@ process.env.ENFORCE_PRIVILEGED_MFA = 'true';
 process.env.THROTTLE_AUTH_PER_MINUTE = '100000';
 process.env.THROTTLE_DEFAULT_PER_MINUTE = '100000';
 process.env.CORS_ORIGINS = 'http://portal.test';
+process.env.STORAGE_LOCAL_DIR = join(tmpdir(), `lumio-test-storage-${process.pid}`);

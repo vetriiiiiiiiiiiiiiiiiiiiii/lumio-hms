@@ -92,7 +92,7 @@ export default function PatientDashboard() {
                     ))}</ul>
                   )}
                 </div>
-                <div className="mt-6 flex items-center justify-between"><h2 className="text-base font-semibold text-navy">My health records</h2><Link href="/patient/records" className="btn-secondary">Visits, prescriptions & journey</Link></div>
+                <div className="mt-6 flex items-center justify-between"><h2 className="text-base font-semibold text-navy">My health records</h2><span className="flex gap-2"><Link href="/patient/reports" className="btn-secondary">Lab & scan reports</Link><Link href="/patient/records" className="btn-secondary">Visits, prescriptions & journey</Link></span></div>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   {UPCOMING.map((f) => (
                     <div key={f.title} className="card p-4">

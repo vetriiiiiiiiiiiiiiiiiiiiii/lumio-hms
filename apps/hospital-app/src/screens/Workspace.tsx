@@ -16,6 +16,10 @@ import { Patients } from './reception/Patients';
 import { Queue } from './reception/Queue';
 import { FollowUps } from './reception/FollowUps';
 import { Consultations } from './doctor/Consultations';
+import { Results } from './doctor/Results';
+import { Laboratory } from './diagnostics/Laboratory';
+import { Radiology } from './diagnostics/Radiology';
+import { Catalogue } from './diagnostics/Catalogue';
 
 export type Hospital = MeResponse['hospitals'][number];
 
@@ -34,6 +38,8 @@ const NAV: Array<{ section: string; items: NavItem[] }> = [
       { id: 'overview', label: 'Overview', permission: 'hospital.read' },
       { id: 'departments', label: 'Departments', permission: 'department.read' },
       { id: 'staff', label: 'Staff & roles', permission: 'staff.read' },
+      { id: 'lab-catalogue', label: 'Lab catalogue', permission: 'lab.catalogue.manage' },
+      { id: 'rad-catalogue', label: 'Imaging catalogue', permission: 'radiology.catalogue.manage' },
       { id: 'audit', label: 'Audit log', permission: 'audit.read' },
     ],
   },
@@ -50,13 +56,16 @@ const NAV: Array<{ section: string; items: NavItem[] }> = [
   },
   {
     section: 'Clinical',
-    items: [{ id: 'consult', label: 'My patients', permission: 'prescription.create' }],
+    items: [
+      { id: 'consult', label: 'My patients', permission: 'prescription.create' },
+      { id: 'results', label: 'Results to review', permission: 'report.review' },
+    ],
   },
   {
     section: 'Operations',
     items: [
-      { id: 'lab', label: 'Laboratory', permission: 'lab.order.read', soon: 'Orders, sample collection, result entry and verification.' },
-      { id: 'radiology', label: 'Radiology', permission: 'radiology.order.read', soon: 'Imaging orders, scheduling and verified reports.' },
+      { id: 'lab', label: 'Laboratory', permission: 'lab.order.read' },
+      { id: 'radiology', label: 'Radiology', permission: 'radiology.order.read' },
       { id: 'pharmacy', label: 'Pharmacy', permission: 'pharmacy.prescription.read', soon: 'Prescription queue, tokens and FEFO dispensing.' },
       { id: 'inventory', label: 'Inventory', permission: 'inventory.read', soon: 'Batch stock, purchase orders and transfers.' },
       { id: 'billing', label: 'Billing', permission: 'billing.invoice.read', soon: 'Invoices, payments, refunds and reconciliation.' },
@@ -69,7 +78,7 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
   const isPlatform = me.platformPermissions.includes('platform.hospitals.manage');
   const [hospitalId, setHospitalId] = useState<string | null>(me.hospitals[0]?.hospitalId ?? null);
   const hospital = me.hospitals.find((h) => h.hospitalId === hospitalId) ?? null;
-  const firstView = (h: Hospital | null) => !h ? (isPlatform ? 'platform' : 'account') : h.permissions.includes('hospital.settings.manage') ? 'overview' : h.permissions.includes('prescription.create') ? 'consult' : h.permissions.includes('appointment.read') ? 'appointments' : h.permissions.includes('queue.read') ? 'queue' : 'overview';
+  const firstView = (h: Hospital | null) => !h ? (isPlatform ? 'platform' : 'account') : h.permissions.includes('hospital.settings.manage') ? 'overview' : h.permissions.includes('prescription.create') ? 'consult' : h.permissions.includes('appointment.read') ? 'appointments' : h.permissions.includes('lab.result.enter') || h.permissions.includes('lab.result.verify') ? 'lab' : h.permissions.includes('radiology.schedule.manage') || h.permissions.includes('radiology.report.write') ? 'radiology' : h.permissions.includes('queue.read') ? 'queue' : 'overview';
   const [view, setView] = useState<string>(firstView(hospital));
   const [online, setOnline] = useState(true);
 
@@ -149,6 +158,11 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
            view === 'doctors' ? <Doctors hospital={hospital} /> :
            view === 'followups' ? <FollowUps hospital={hospital} /> :
            view === 'consult' ? <Consultations hospital={hospital} /> :
+           view === 'results' ? <Results hospital={hospital} /> :
+           view === 'lab' ? <Laboratory hospital={hospital} /> :
+           view === 'radiology' ? <Radiology hospital={hospital} /> :
+           view === 'lab-catalogue' ? <Catalogue key="lab" hospital={hospital} initial="lab" /> :
+           view === 'rad-catalogue' ? <Catalogue key="rad" hospital={hospital} initial="radiology" /> :
            view === 'merges' ? <Merges hospital={hospital} myUserId={me.id} /> :
            active?.soon ? <ComingSoon title={active.label} body={active.soon} /> : null}
         </main>

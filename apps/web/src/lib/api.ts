@@ -82,3 +82,20 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   if (res.status === 401 && init.auth !== false && getSession() && (await refresh())) res = await send();
   return parse<T>(res);
 }
+
+/** Downloads a protected file with the patient's session and saves it locally. */
+export async function download(path: string, fileName: string): Promise<void> {
+  const send = () => {
+    const session = getSession();
+    return fetch(`${BASE}${path}`, { headers: session ? { Authorization: `Bearer ${session.accessToken}` } : {} });
+  };
+  let res = await send();
+  if (res.status === 401 && getSession() && (await refresh())) res = await send();
+  if (!res.ok) await parse(res);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

@@ -27,6 +27,9 @@ through `/etc/lumio-hms/lumio-hms.env` on the server (docs/DEPLOYMENT.md), never
 | `RESEND_API_KEY` | | | Without it, emails are **not sent** and the API logs that explicitly |
 | `SWAGGER_ENABLED` | | on except production | Expose `/api/docs` |
 | `CONSENT_TERMS_VERSION` | | `2026-12` | Version recorded with registration consent |
+| `STORAGE_DRIVER` | | `local` | File storage driver. Only `local` exists; an S3-compatible driver is planned and not built |
+| `STORAGE_LOCAL_DIR` | prod | `.local/storage` | Private folder for uploaded files (server: `/var/lib/lumio-hms/storage`; back it up) |
+| `ATTACHMENT_MAX_MB` | | `25` | Largest accepted upload (1–200 MB) |
 | `SEED_ADMIN_PASSWORD` | dev only | | Password for demo seed users (`pnpm --filter @lumio/db seed:demo`) |
 | `ALLOW_DEMO_SEED` | | `false` | Must be `true` for the demo seed to run when `NODE_ENV=production` (prototype only) |
 | `TEST_DATABASE_URL` | CI only | | Use an existing PostgreSQL for e2e tests instead of the embedded one |

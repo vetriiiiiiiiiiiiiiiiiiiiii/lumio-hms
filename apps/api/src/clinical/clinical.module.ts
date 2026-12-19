@@ -13,5 +13,6 @@ import { TimelineService } from './timeline.service';
   imports: [SchedulingModule],
   controllers: [ClinicalController, PortalClinicalController],
   providers: [CareAccessService, ConsultationsService, RecordsService, PrescriptionsService, CarePlanService, TimelineService],
+  exports: [CareAccessService],
 })
 export class ClinicalModule {}

@@ -54,11 +54,11 @@ export function Empty({ title, body }: { title: string; body?: string }) {
   );
 }
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-navy/40 p-4 pt-[10vh]" role="dialog" aria-modal="true" aria-label={title}
       onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <div className="card w-full max-w-lg shadow-lg">
+      <div className={`card w-full shadow-lg ${wide ? 'max-w-4xl' : 'max-w-lg'}`}>
         <div className="flex items-center justify-between border-b border-line px-5 py-3">
           <h2 className="font-semibold text-navy">{title}</h2>
           <button className="btn-ghost h-8 px-2" onClick={onClose} aria-label="Close">✕</button>

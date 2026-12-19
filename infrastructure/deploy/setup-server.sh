@@ -38,6 +38,8 @@ echo "==> Service user and directories"
 id lumio >/dev/null 2>&1 || useradd --system --home "$APP_DIR" --shell /usr/sbin/nologin lumio
 chown -R lumio:lumio "$APP_DIR"
 install -d -m 750 -o root -g lumio "$ENV_DIR"
+# Private file storage (radiology images, reports). Outside the code checkout; include it in backups.
+install -d -m 700 -o lumio -g lumio /var/lib/lumio-hms /var/lib/lumio-hms/storage
 
 if [[ ! -f "$ENV_FILE" ]]; then
   echo "==> Database and secrets (first run)"

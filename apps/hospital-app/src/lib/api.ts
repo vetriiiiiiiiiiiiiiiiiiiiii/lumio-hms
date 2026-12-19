@@ -99,3 +99,44 @@ export async function checkServer(): Promise<boolean> {
     return false;
   }
 }
+
+async function authorized(path: string, init: RequestInit): Promise<Response> {
+  const send = () => fetch(`${getServer()}/api/v1${path}`, { ...init, headers: { ...(init.headers ?? {}), ...(tokens ? { Authorization: `Bearer ${tokens.accessToken}` } : {}) } });
+  let res: Response;
+  try {
+    res = await send();
+  } catch {
+    throw new ApiError(0, 'NETWORK_ERROR', `Cannot reach the Lumio HMS server (${getServer()}). Check the connection.`);
+  }
+  if (res.status === 401 && tokens) {
+    if (await refresh()) res = await send();
+    else {
+      tokens = null;
+      onSessionEnded?.();
+    }
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as ApiErrorBody | null;
+    throw new ApiError(res.status, body?.error?.code ?? 'ERROR', body?.error?.message ?? `Request failed (${res.status})`, body?.error?.details as never);
+  }
+  return res;
+}
+
+/** Multipart upload (one file in the "file" field). */
+export async function upload<T>(path: string, file: File): Promise<T> {
+  const form = new FormData();
+  form.append('file', file);
+  const res = await authorized(path, { method: 'POST', body: form });
+  return (await res.json()) as T;
+}
+
+/** Downloads a protected file with the session token and saves it; nothing is exposed as a public link. */
+export async function download(path: string, fileName: string): Promise<void> {
+  const res = await authorized(path, { method: 'GET' });
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
