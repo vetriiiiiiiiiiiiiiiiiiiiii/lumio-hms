@@ -39,6 +39,14 @@ request schemas are generated from the same Zod schemas that validate requests.
 | 429 | `RATE_LIMITED` | |
 | 500 | `INTERNAL_ERROR` | No internals leaked; see `requestId` in server logs |
 
+Phase 3 adds: `CARE_RELATIONSHIP_REQUIRED`, `NOT_TREATING_DOCTOR`, `NOT_HOSPITAL_STAFF` (403);
+`CONSULTATION_FINALIZED`, `CONSULTATION_NOT_FINALIZED`, `CONSULTATION_INCOMPLETE`,
+`DRAFT_PRESCRIPTION_OPEN`, `ALLERGY_CONFLICT`, `ALLERGY_EXISTS`, `PRESCRIPTION_FINALIZED`,
+`PRESCRIPTION_NOT_FINALIZED`, `PRESCRIPTION_CLOSED`, `PRESCRIPTION_EMPTY`, `REVISION_EXISTS`,
+`RECORD_CLOSED`, `FOLLOW_UP_EXISTS`, `FOLLOW_UP_CLOSED`, `SELF_REFERRAL`, `VISIT_CLOSED`,
+`PATIENT_MERGED`, `NO_CHANGES`, `INVALID_STATUS_TRANSITION` (409/422);
+`DOCTOR_NOT_IN_HOSPITAL`, `DEPARTMENT_NOT_IN_HOSPITAL` (422).
+
 ## Endpoints implemented (Phase 1)
 
 ### Health
@@ -140,6 +148,42 @@ Error codes added in Phase 2:
 * Booking: `DOCTOR_NOT_ACCEPTING`, `SLOT_NOT_AVAILABLE`, `SLOT_IN_PAST`, `SLOT_FULL`, `OUTSIDE_BOOKING_WINDOW`, `DUPLICATE_BOOKING`, `HOLD_EXPIRED`, `TOO_MANY_HOLDS`, `SAME_SLOT`, `DIFFERENT_DOCTOR`.
 * Status changes: `INVALID_STATUS_TRANSITION`, `NOT_APPOINTMENT_DAY`, `TOO_EARLY_FOR_NO_SHOW`, `TOO_LATE_TO_CANCEL`, `TOO_LATE_TO_CHANGE`.
 
+### Hospital-scoped — Phase 3 (consultations and clinical records)
+Clinical access needs a care relationship: the staff member's own visit with the patient, an
+appointment with them (last 365 days or upcoming), or an open/accepted referral to them or their
+department. Without one, reads fail with `CARE_RELATIONSHIP_REQUIRED` unless the request carries
+`breakGlassReason` (≥ 10 characters), which is audited as `clinical.break_glass`. Every clinical
+read is audited as `clinical.read`. Records from other hospitals are returned only with the
+patient's `CROSS_HOSPITAL_SHARING` consent; allergies are always shared.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/doctor/worklist` | `consultation.read` | Today's checked-in visits for the signed-in doctor, open referrals, unfinished drafts |
+| GET | `/visits/:id/consultation-workspace` | `consultation.read` | Visit, patient banner (allergies, conditions), consultation, diagnoses, vitals, notes, prescriptions, follow-up, referrals |
+| POST | `/visits/:id/consultation` | `consultation.write` | Start (treating doctor only) |
+| PATCH | `/consultations/:id` | `consultation.write` | Save draft |
+| POST | `/consultations/:id/finalize` | `consultation.write` | Needs a chief complaint, an assessment or diagnosis, and no draft prescription. Completes the visit and appointment |
+| POST | `/consultations/:id/amend` | `consultation.write` | New version with a reason |
+| GET | `/consultations/:id/versions` | `consultation.read` | |
+| POST | `/consultations/:id/diagnoses` · PATCH `/diagnoses/:id` | `consultation.write` | |
+| POST | `/visits/:id/notes` | `consultation.read` + (`consultation.write` or `nursing.observation.write`) | Append-only |
+| GET/POST | `/patients/:id/vitals` · POST `/vitals/:id/entered-in-error` | read: `patient.clinical.read`; write: `consultation.write` or `nursing.observation.write` | |
+| GET/POST | `/patients/:id/allergies` · POST `/allergies/:id/status` | same as vitals | |
+| GET/POST | `/patients/:id/medical-history` · POST `/medical-history/:id/status` | same as vitals | |
+| GET | `/patients/:id/timeline` | `patient.clinical.read` | `kinds`, `from`, `to`, `allHospitals`, `limit` |
+| POST | `/consultations/:id/prescriptions` · PUT/DELETE `/prescriptions/:id` · POST `/prescriptions/:id/revise` | `prescription.create` | Drafts and revisions |
+| POST | `/prescriptions/:id/finalize` | `prescription.finalize` | `ALLERGY_CONFLICT` unless `overrideAllergyReason` is given (audited) |
+| POST | `/prescriptions/:id/cancel` | `prescription.finalize` | With reason |
+| GET | `/prescriptions/:id/print` | `consultation.read` | Data for the printable prescription |
+| POST | `/visits/:id/follow-up` · `/visits/:id/referrals` | `consultation.write` | |
+| GET | `/follow-ups` · POST `/follow-ups/:id/book` · `/follow-ups/:id/cancel` | `appointment.read` (+ `appointment.create` or `consultation.write` to book) | Booking goes through the appointment engine |
+| POST | `/referrals/:id/respond` | `consultation.read` | Receiving doctor accepts or declines |
+
+Portal (self): `GET /patients/me/visits`, `/patients/me/prescriptions`,
+`/patients/me/prescriptions/:id`, `/patients/me/health-summary`, `/patients/me/timeline`. Only
+finalized consultations the doctor released, and finalized/superseded/cancelled prescriptions
+(never drafts), are returned.
+
 ### Other
 | Method | Path | Access |
 |---|---|---|
@@ -147,7 +191,6 @@ Error codes added in Phase 2:
 | GET | `/patients/me` | patient (`self.profile.manage`) |
 
 ## Planned route groups
-`/visits`, `/consultations`, `/lab`, `/radiology`,
-`/prescriptions`, `/pharmacy`, `/inventory`, `/billing`, `/payments`, `/admissions`, `/nursing`,
+`/lab`, `/radiology`, `/pharmacy`, `/inventory`, `/billing`, `/payments`, `/admissions`, `/nursing`,
 `/documents`, `/notifications`, `/reports`, `/voice-agent`, `/integrations`. These follow the same
 scope and permission model and are added phase by phase.

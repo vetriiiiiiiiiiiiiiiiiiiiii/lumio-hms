@@ -3,6 +3,7 @@ import type { MeResponse } from '@lumio/types';
 import { api } from '../../lib/api';
 import type { Doctor } from '../../lib/types';
 import { age, Empty, ErrorBox, fmtTime, PageHeader, Select, StatusBadge, titleCase, useAction } from '../../components/ui';
+import { RecordVitals } from '../doctor/Vitals';
 import type { Hospital } from '../Workspace';
 
 interface QueueItem {
@@ -26,6 +27,8 @@ export function Queue({ hospital, me }: { hospital: Hospital; me: MeResponse }) 
   const [error, setError] = useState<unknown>(null);
   const base = `/hospitals/${hospital.hospitalId}`;
   const canManage = hospital.permissions.includes('queue.manage');
+  const canVitals = hospital.permissions.includes('nursing.observation.write') || hospital.permissions.includes('consultation.write');
+  const [vitalsFor, setVitalsFor] = useState<QueueItem | null>(null);
   const myDoctor = useMemo(() => doctors.find((d) => d.userId === me.id), [doctors, me.id]);
 
   useEffect(() => { api<Doctor[]>(`${base}/doctors`).then(setDoctors).catch(() => undefined); }, [base]);
@@ -50,10 +53,14 @@ export function Queue({ hospital, me }: { hospital: Hospital; me: MeResponse }) 
       {items === null ? <div className="card h-40 animate-pulse" /> : items.length === 0 ? <div className="card"><Empty title="Nobody in the queue yet" body="Patients appear here when reception checks them in." /></div> : (
         <div className="space-y-4">
           {withDoctor.length ? <QueueTable title="With the doctor" rows={withDoctor} action={(q) => canRun(q) ? <button className="btn-primary h-8 px-3 text-xs" disabled={act.busy} onClick={() => setStatus(q, 'COMPLETED')}>Complete</button> : null} /> : null}
-          <QueueTable title={`Waiting (${waiting.length})`} rows={waiting} action={(q) => canRun(q) ? <button className="btn-primary h-8 px-3 text-xs" disabled={act.busy} onClick={() => setStatus(q, 'IN_CONSULTATION')}>Call in</button> : null} empty="No one is waiting." />
+          <QueueTable title={`Waiting (${waiting.length})`} rows={waiting} action={(q) => (<span className="flex justify-end gap-1">
+            {canVitals ? <button className="btn-secondary h-8 px-3 text-xs" onClick={() => setVitalsFor(q)}>Vitals</button> : null}
+            {canRun(q) ? <button className="btn-primary h-8 px-3 text-xs" disabled={act.busy} onClick={() => setStatus(q, 'IN_CONSULTATION')}>Call in</button> : null}
+          </span>)} empty="No one is waiting." />
           {done.length ? <QueueTable title="Seen today" rows={done} /> : null}
         </div>
       )}
+      {vitalsFor ? <RecordVitals hospital={hospital} patientId={vitalsFor.patient.id} visitId={vitalsFor.visitId} patientName={vitalsFor.patient.fullName} onClose={() => setVitalsFor(null)} onSaved={() => setVitalsFor(null)} /> : null}
     </div>
   );
 }

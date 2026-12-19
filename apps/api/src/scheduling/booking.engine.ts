@@ -209,7 +209,7 @@ export class BookingEngine implements OnModuleInit, OnModuleDestroy {
     return this.prisma.$transaction((tx) => this.bookInTx(tx, input));
   }
 
-  private async bookInTx(
+  async bookInTx(
     tx: Tx,
     input: Parameters<BookingEngine['book']>[0] & { rescheduledFromId?: string },
   ): Promise<Appointment> {
@@ -308,6 +308,8 @@ export class BookingEngine implements OnModuleInit, OnModuleDestroy {
       if (opts.patientId && a.patientId !== opts.patientId) throw Errors.notFound('Appointment');
       if (opts.patientId && a.startAt.getTime() <= Date.now()) throw Errors.conflict('Past appointments cannot be cancelled online. Please contact the hospital.', 'TOO_LATE_TO_CANCEL');
       const updated = await this.transition(tx, a, 'CANCELLED', actor, reason, { cancelledAt: new Date(), cancelReason: reason });
+      // A follow-up booked into this appointment goes back to "planned" so it can be booked again.
+      await tx.followUp.updateMany({ where: { appointmentId: id, status: 'BOOKED' }, data: { status: 'PLANNED', appointmentId: null } });
       await this.recordEvent(tx, 'appointment.cancelled', updated, organizationId, actor);
       return updated;
     });
@@ -333,6 +335,8 @@ export class BookingEngine implements OnModuleInit, OnModuleDestroy {
         actor,
         rescheduledFromId: old.id,
       });
+      // Keep a booked follow-up pointing at the live appointment.
+      await tx.followUp.updateMany({ where: { appointmentId: old.id, status: 'BOOKED' }, data: { appointmentId: created.id } });
       await this.recordEvent(tx, 'appointment.rescheduled', created, organizationId, actor, { previousAppointmentId: old.id });
       return created;
     });
@@ -371,7 +375,12 @@ export class BookingEngine implements OnModuleInit, OnModuleDestroy {
   }
 
   async changeStatus(id: string, hospitalId: string, organizationId: string, to: 'IN_CONSULTATION' | 'COMPLETED' | 'NO_SHOW', actor: Actor, reason?: string) {
-    return this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction((tx) => this.changeStatusInTx(tx, id, hospitalId, organizationId, to, actor, reason));
+  }
+
+  /** Same as changeStatus, inside the caller's transaction (used by consultations). */
+  async changeStatusInTx(tx: Tx, id: string, hospitalId: string, organizationId: string, to: 'IN_CONSULTATION' | 'COMPLETED' | 'NO_SHOW', actor: Actor, reason?: string) {
+    {
       const a = await this.lockAppointment(tx, id, hospitalId);
       if (to === 'NO_SHOW' && a.startAt.getTime() > Date.now()) throw Errors.conflict('A patient can only be marked as no-show after the appointment time', 'TOO_EARLY_FOR_NO_SHOW');
       const updated = await this.transition(tx, a, to, actor, reason);
@@ -380,7 +389,7 @@ export class BookingEngine implements OnModuleInit, OnModuleDestroy {
       const event = to === 'IN_CONSULTATION' ? 'consultation.started' : to === 'COMPLETED' ? 'consultation.completed' : 'appointment.no_show';
       await this.recordEvent(tx, event, updated, organizationId, actor);
       return updated;
-    });
+    }
   }
 
   // ─────────── Guards and events ───────────

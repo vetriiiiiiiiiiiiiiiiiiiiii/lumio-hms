@@ -12,6 +12,7 @@ export const READABLE_ID_KINDS = {
   LAB_REPORT: 'LR',
   RADIOLOGY_REPORT: 'RR',
   PHARMACY_TOKEN: 'PT',
+  PRESCRIPTION: 'RX',
   STAFF: 'S',
 } as const;
 

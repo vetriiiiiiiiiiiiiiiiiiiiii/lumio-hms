@@ -294,6 +294,15 @@ model Hospital {
   appointmentSlots       AppointmentSlot[]
   appointments           Appointment[]
   visits                 Visit[]
+  consultations          Consultation[]
+  vitals                 Vital[]
+  diagnoses              Diagnosis[]
+  allergies              Allergy[]
+  medicalHistory         MedicalHistoryEntry[]
+  clinicalNotes          ClinicalNote[]
+  prescriptions          Prescription[]
+  followUps              FollowUp[]
+  referrals              Referral[]
   mergeRequests          PatientMergeRequest[]
 
   @@unique([code])
@@ -320,6 +329,7 @@ model Department {
   doctorSchedules DoctorSchedule[]
   appointments    Appointment[]
   visits          Visit[]
+  referrals       Referral[]
 
   @@unique([hospitalId, code])
   @@index([hospitalId])
@@ -654,6 +664,15 @@ model Patient {
   slotHolds               AppointmentSlotHold[]
   mergeRequestsAsSurvivor PatientMergeRequest[] @relation("MergeRequestSurvivor")
   mergeRequestsAsMerged   PatientMergeRequest[] @relation("MergeRequestMerged")
+  consultations           Consultation[]
+  vitals                  Vital[]
+  diagnoses               Diagnosis[]
+  allergies               Allergy[]
+  medicalHistory          MedicalHistoryEntry[]
+  clinicalNotes           ClinicalNote[]
+  prescriptions           Prescription[]
+  followUps               FollowUp[]
+  referrals               Referral[]
 
   @@index([fullName])
   @@index([dateOfBirth])
@@ -775,6 +794,19 @@ model Staff {
   slots                  AppointmentSlot[]
   appointments           Appointment[]
   visits                 Visit[]
+  consultations          Consultation[]                @relation("ConsultationDoctor")
+  consultationVersions   ConsultationVersion[]         @relation("ConsultationVersionAuthor")
+  vitalsRecorded         Vital[]                       @relation("VitalRecorder")
+  vitalsMarkedInError    Vital[]                       @relation("VitalErrorMarker")
+  diagnosesRecorded      Diagnosis[]                   @relation("DiagnosisRecorder")
+  allergiesRecorded      Allergy[]                     @relation("AllergyRecorder")
+  historyRecorded        MedicalHistoryEntry[]         @relation("HistoryRecorder")
+  clinicalNotes          ClinicalNote[]                @relation("NoteAuthor")
+  prescriptions          Prescription[]                @relation("Prescriber")
+  followUpsAsDoctor      FollowUp[]                    @relation("FollowUpDoctor")
+  followUpsCreated       FollowUp[]                    @relation("FollowUpCreator")
+  referralsMade          Referral[]                    @relation("ReferralFrom")
+  referralsReceived      Referral[]                    @relation("ReferralTo")
 
   @@unique([userId, hospitalId])
   @@unique([hospitalId, employeeCode])
@@ -959,6 +991,7 @@ model Appointment {
   rescheduledTo   Appointment?               @relation("Reschedule")
   statusHistory   AppointmentStatusHistory[]
   visit           Visit?
+  followUp        FollowUp?
 
   @@index([hospitalId, startAt])
   @@index([hospitalId, doctorStaffId, startAt])
@@ -1004,11 +1037,18 @@ model Visit {
   createdAt     DateTime    @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime    @updatedAt @db.Timestamptz(3)
 
-  hospital    Hospital     @relation(fields: [hospitalId], references: [id])
-  patient     Patient      @relation(fields: [patientId], references: [id])
-  department  Department   @relation(fields: [departmentId], references: [id])
-  doctor      Staff        @relation(fields: [doctorStaffId], references: [id])
-  appointment Appointment? @relation(fields: [appointmentId], references: [id])
+  hospital      Hospital       @relation(fields: [hospitalId], references: [id])
+  patient       Patient        @relation(fields: [patientId], references: [id])
+  department    Department     @relation(fields: [departmentId], references: [id])
+  doctor        Staff          @relation(fields: [doctorStaffId], references: [id])
+  appointment   Appointment?   @relation(fields: [appointmentId], references: [id])
+  consultation  Consultation?
+  vitals        Vital[]
+  diagnoses     Diagnosis[]
+  notes         ClinicalNote[]
+  prescriptions Prescription[]
+  followUps     FollowUp[]
+  referrals     Referral[]
 
   @@unique([hospitalId, doctorStaffId, queueDate, tokenNumber])
   @@index([hospitalId, queueDate])
@@ -1112,4 +1152,377 @@ model TransactionalOutbox {
 
   @@index([status, availableAt])
   @@map("transactional_outbox")
+}
+
+// ─────────────────────────── Phase 3: OPD clinical records ───────────────────────────
+
+enum ConsultationStatus {
+  DRAFT
+  FINALIZED
+}
+
+enum DiagnosisType {
+  PROVISIONAL
+  FINAL
+  DIFFERENTIAL
+}
+
+enum ClinicalRecordStatus {
+  ACTIVE
+  RESOLVED
+  INACTIVE
+  ENTERED_IN_ERROR
+}
+
+enum AllergyCategory {
+  DRUG
+  FOOD
+  ENVIRONMENT
+  OTHER
+}
+
+enum AllergySeverity {
+  MILD
+  MODERATE
+  SEVERE
+  UNKNOWN
+}
+
+enum MedicalHistoryType {
+  CONDITION
+  SURGERY
+  FAMILY
+  SOCIAL
+  MEDICATION
+}
+
+enum PrescriptionStatus {
+  DRAFT
+  FINALIZED
+  SUPERSEDED
+  CANCELLED
+}
+
+enum MedicineTiming {
+  BEFORE_FOOD
+  AFTER_FOOD
+  WITH_FOOD
+  EMPTY_STOMACH
+  BEDTIME
+  ANY
+}
+
+enum FollowUpStatus {
+  PLANNED
+  BOOKED
+  COMPLETED
+  CANCELLED
+}
+
+enum ReferralStatus {
+  OPEN
+  ACCEPTED
+  COMPLETED
+  DECLINED
+  CANCELLED
+}
+
+enum ReferralUrgency {
+  ROUTINE
+  URGENT
+}
+
+/// One consultation per OPD visit, written by the treating doctor. Finalized content changes only by amendment (new version).
+model Consultation {
+  id                      String             @id @default(uuid()) @db.Uuid
+  hospitalId              String             @db.Uuid
+  visitId                 String             @unique @db.Uuid
+  patientId               String             @db.Uuid
+  doctorStaffId           String             @db.Uuid
+  status                  ConsultationStatus @default(DRAFT)
+  version                 Int                @default(1)
+  chiefComplaint          String?
+  historyOfPresentIllness String?
+  pastHistory             String?
+  examinationFindings     String?
+  assessment              String?
+  plan                    String?
+  followUpInstructions    String?
+  /// Finalized consultations are shown in the patient portal unless the doctor withholds them.
+  releasedToPatient       Boolean            @default(true)
+  startedAt               DateTime           @default(now()) @db.Timestamptz(3)
+  finalizedAt             DateTime?          @db.Timestamptz(3)
+  createdAt               DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime           @updatedAt @db.Timestamptz(3)
+
+  hospital      Hospital              @relation(fields: [hospitalId], references: [id])
+  visit         Visit                 @relation(fields: [visitId], references: [id])
+  patient       Patient               @relation(fields: [patientId], references: [id])
+  doctor        Staff                 @relation("ConsultationDoctor", fields: [doctorStaffId], references: [id])
+  versions      ConsultationVersion[]
+  diagnoses     Diagnosis[]
+  prescriptions Prescription[]
+
+  @@index([patientId])
+  @@index([hospitalId, doctorStaffId, status])
+  @@map("consultations")
+}
+
+/// Snapshot written at every finalize and amendment. Append-only.
+model ConsultationVersion {
+  id             String   @id @default(uuid()) @db.Uuid
+  consultationId String   @db.Uuid
+  version        Int
+  snapshot       Json
+  reason         String?
+  createdById    String   @db.Uuid
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  consultation Consultation @relation(fields: [consultationId], references: [id])
+  createdBy    Staff        @relation("ConsultationVersionAuthor", fields: [createdById], references: [id])
+
+  @@unique([consultationId, version])
+  @@map("consultation_versions")
+}
+
+/// Vital signs. Never edited or deleted; a wrong entry is marked entered-in-error with a reason.
+model Vital {
+  id               String    @id @default(uuid()) @db.Uuid
+  hospitalId       String    @db.Uuid
+  patientId        String    @db.Uuid
+  visitId          String?   @db.Uuid
+  recordedById     String    @db.Uuid
+  recordedAt       DateTime  @default(now()) @db.Timestamptz(3)
+  temperatureC     Decimal?  @db.Decimal(4, 1)
+  pulseBpm         Int?
+  respiratoryRate  Int?
+  systolicMmHg     Int?
+  diastolicMmHg    Int?
+  spo2Percent      Int?
+  weightKg         Decimal?  @db.Decimal(5, 2)
+  heightCm         Decimal?  @db.Decimal(5, 1)
+  bloodGlucoseMgDl Int?
+  painScore        Int?
+  notes            String?
+  enteredInError   Boolean   @default(false)
+  errorReason      String?
+  errorMarkedById  String?   @db.Uuid
+  errorMarkedAt    DateTime? @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+
+  hospital      Hospital @relation(fields: [hospitalId], references: [id])
+  patient       Patient  @relation(fields: [patientId], references: [id])
+  visit         Visit?   @relation(fields: [visitId], references: [id])
+  recordedBy    Staff    @relation("VitalRecorder", fields: [recordedById], references: [id])
+  errorMarkedBy Staff?   @relation("VitalErrorMarker", fields: [errorMarkedById], references: [id])
+
+  @@index([patientId, recordedAt])
+  @@index([visitId])
+  @@map("vitals")
+}
+
+model Diagnosis {
+  id             String               @id @default(uuid()) @db.Uuid
+  hospitalId     String               @db.Uuid
+  patientId      String               @db.Uuid
+  visitId        String               @db.Uuid
+  consultationId String               @db.Uuid
+  /// ICD-10 code where known, e.g. I10.
+  icdCode        String?
+  description    String
+  type           DiagnosisType        @default(PROVISIONAL)
+  isPrimary      Boolean              @default(false)
+  status         ClinicalRecordStatus @default(ACTIVE)
+  statusReason   String?
+  recordedById   String               @db.Uuid
+  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime             @updatedAt @db.Timestamptz(3)
+
+  hospital     Hospital     @relation(fields: [hospitalId], references: [id])
+  patient      Patient      @relation(fields: [patientId], references: [id])
+  visit        Visit        @relation(fields: [visitId], references: [id])
+  consultation Consultation @relation(fields: [consultationId], references: [id])
+  recordedBy   Staff        @relation("DiagnosisRecorder", fields: [recordedById], references: [id])
+
+  @@index([patientId])
+  @@index([consultationId])
+  @@map("diagnoses")
+}
+
+/// Patient-level (shared across hospitals for safety); hospitalId is where it was recorded.
+model Allergy {
+  id           String               @id @default(uuid()) @db.Uuid
+  patientId    String               @db.Uuid
+  hospitalId   String               @db.Uuid
+  allergen     String
+  category     AllergyCategory
+  reaction     String?
+  severity     AllergySeverity      @default(UNKNOWN)
+  status       ClinicalRecordStatus @default(ACTIVE)
+  statusReason String?
+  recordedById String               @db.Uuid
+  createdAt    DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime             @updatedAt @db.Timestamptz(3)
+
+  patient    Patient  @relation(fields: [patientId], references: [id])
+  hospital   Hospital @relation(fields: [hospitalId], references: [id])
+  recordedBy Staff    @relation("AllergyRecorder", fields: [recordedById], references: [id])
+
+  @@index([patientId, status])
+  @@map("allergies")
+}
+
+model MedicalHistoryEntry {
+  id           String               @id @default(uuid()) @db.Uuid
+  patientId    String               @db.Uuid
+  hospitalId   String               @db.Uuid
+  type         MedicalHistoryType
+  description  String
+  /// Free text such as "2019" or "childhood".
+  since        String?
+  status       ClinicalRecordStatus @default(ACTIVE)
+  statusReason String?
+  recordedById String               @db.Uuid
+  createdAt    DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime             @updatedAt @db.Timestamptz(3)
+
+  patient    Patient  @relation(fields: [patientId], references: [id])
+  hospital   Hospital @relation(fields: [hospitalId], references: [id])
+  recordedBy Staff    @relation("HistoryRecorder", fields: [recordedById], references: [id])
+
+  @@index([patientId, type])
+  @@map("medical_history_entries")
+}
+
+/// Free-text clinical note on a visit. Append-only; corrections are addenda.
+model ClinicalNote {
+  id            String   @id @default(uuid()) @db.Uuid
+  hospitalId    String   @db.Uuid
+  patientId     String   @db.Uuid
+  visitId       String   @db.Uuid
+  authorStaffId String   @db.Uuid
+  text          String
+  addendumToId  String?  @db.Uuid
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+
+  hospital   Hospital       @relation(fields: [hospitalId], references: [id])
+  patient    Patient        @relation(fields: [patientId], references: [id])
+  visit      Visit          @relation(fields: [visitId], references: [id])
+  author     Staff          @relation("NoteAuthor", fields: [authorStaffId], references: [id])
+  addendumTo ClinicalNote?  @relation("NoteAddenda", fields: [addendumToId], references: [id])
+  addenda    ClinicalNote[] @relation("NoteAddenda")
+
+  @@index([visitId])
+  @@map("clinical_notes")
+}
+
+/// Prescription. Finalized ones are immutable; a revision is a new prescription that supersedes the old one.
+model Prescription {
+  id                 String             @id @default(uuid()) @db.Uuid
+  /// LUM-RX-000001
+  prescriptionNumber String             @unique
+  hospitalId         String             @db.Uuid
+  patientId          String             @db.Uuid
+  visitId            String             @db.Uuid
+  consultationId     String             @db.Uuid
+  prescriberStaffId  String             @db.Uuid
+  status             PrescriptionStatus @default(DRAFT)
+  version            Int                @default(1)
+  supersedesId       String?            @unique @db.Uuid
+  notes              String?
+  finalizedAt        DateTime?          @db.Timestamptz(3)
+  cancelledAt        DateTime?          @db.Timestamptz(3)
+  cancelReason       String?
+  createdAt          DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @db.Timestamptz(3)
+
+  hospital     Hospital           @relation(fields: [hospitalId], references: [id])
+  patient      Patient            @relation(fields: [patientId], references: [id])
+  visit        Visit              @relation(fields: [visitId], references: [id])
+  consultation Consultation       @relation(fields: [consultationId], references: [id])
+  prescriber   Staff              @relation("Prescriber", fields: [prescriberStaffId], references: [id])
+  supersedes   Prescription?      @relation("PrescriptionRevision", fields: [supersedesId], references: [id])
+  supersededBy Prescription?      @relation("PrescriptionRevision")
+  items        PrescriptionItem[]
+
+  @@index([patientId])
+  @@index([hospitalId, status])
+  @@map("prescriptions")
+}
+
+model PrescriptionItem {
+  id             String         @id @default(uuid()) @db.Uuid
+  prescriptionId String         @db.Uuid
+  sortOrder      Int
+  medicineName   String
+  strength       String?
+  form           String?
+  dose           String
+  route          String
+  frequency      String
+  durationDays   Int?
+  quantity       Decimal?       @db.Decimal(10, 2)
+  timing         MedicineTiming @default(ANY)
+  instructions   String?
+
+  prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([prescriptionId, sortOrder])
+  @@map("prescription_items")
+}
+
+model FollowUp {
+  id              String         @id @default(uuid()) @db.Uuid
+  hospitalId      String         @db.Uuid
+  patientId       String         @db.Uuid
+  visitId         String         @db.Uuid
+  doctorStaffId   String         @db.Uuid
+  recommendedDate DateTime       @db.Date
+  notes           String?
+  status          FollowUpStatus @default(PLANNED)
+  appointmentId   String?        @unique @db.Uuid
+  createdById     String         @db.Uuid
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
+
+  hospital    Hospital     @relation(fields: [hospitalId], references: [id])
+  patient     Patient      @relation(fields: [patientId], references: [id])
+  visit       Visit        @relation(fields: [visitId], references: [id])
+  doctor      Staff        @relation("FollowUpDoctor", fields: [doctorStaffId], references: [id])
+  createdBy   Staff        @relation("FollowUpCreator", fields: [createdById], references: [id])
+  appointment Appointment? @relation(fields: [appointmentId], references: [id])
+
+  @@index([hospitalId, status, recommendedDate])
+  @@index([patientId])
+  @@map("follow_ups")
+}
+
+model Referral {
+  id                String          @id @default(uuid()) @db.Uuid
+  hospitalId        String          @db.Uuid
+  patientId         String          @db.Uuid
+  visitId           String          @db.Uuid
+  fromDoctorStaffId String          @db.Uuid
+  toDepartmentId    String?         @db.Uuid
+  toDoctorStaffId   String?         @db.Uuid
+  /// For referrals outside Lumio hospitals.
+  externalFacility  String?
+  reason            String
+  urgency           ReferralUrgency @default(ROUTINE)
+  status            ReferralStatus  @default(OPEN)
+  responseNote      String?
+  respondedAt       DateTime?       @db.Timestamptz(3)
+  createdAt         DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime        @updatedAt @db.Timestamptz(3)
+
+  hospital     Hospital    @relation(fields: [hospitalId], references: [id])
+  patient      Patient     @relation(fields: [patientId], references: [id])
+  visit        Visit       @relation(fields: [visitId], references: [id])
+  fromDoctor   Staff       @relation("ReferralFrom", fields: [fromDoctorStaffId], references: [id])
+  toDoctor     Staff?      @relation("ReferralTo", fields: [toDoctorStaffId], references: [id])
+  toDepartment Department? @relation(fields: [toDepartmentId], references: [id])
+
+  @@index([hospitalId, status])
+  @@index([toDoctorStaffId, status])
+  @@map("referrals")
 }

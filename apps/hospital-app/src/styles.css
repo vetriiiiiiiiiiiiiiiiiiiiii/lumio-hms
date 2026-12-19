@@ -7,3 +7,11 @@ table.data { @apply w-full text-sm; }
 table.data th { @apply border-b border-line bg-canvas px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted; }
 table.data td { @apply border-b border-line px-3 py-2.5 align-top; }
 table.data tr:last-child td { @apply border-b-0; }
+
+/* Printing: only the element marked .print-area is printed (prescriptions). */
+@media print {
+  body * { visibility: hidden; }
+  .print-area, .print-area * { visibility: visible; }
+  .print-area { position: absolute; inset: 0 auto auto 0; width: 100%; padding: 12mm; box-shadow: none; border: 0; }
+  .no-print { display: none !important; }
+}

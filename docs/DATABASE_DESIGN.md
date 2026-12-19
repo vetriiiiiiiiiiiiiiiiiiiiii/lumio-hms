@@ -90,7 +90,37 @@ per doctor per local day (`DUPLICATE_BOOKING`); no booking in the past or outsid
 a doctor on leave has no slots; deleting extra hours that have bookings is refused
 (`HAS_BOOKINGS`); expired holds are released by a sweeper every 60 s and lazily on access.
 
+## Phase 3 entities (`20261219021802_phase3_clinical`)
+| Model | Purpose |
+|---|---|
+| `Consultation` | One per visit (`visitId` unique). Chief complaint, HPI, past history, examination, assessment, plan, follow-up instructions. `DRAFT` → `FINALIZED`; `version` counts amendments; `releasedToPatient` controls portal visibility. |
+| `ConsultationVersion` | Snapshot of every finalized/amended version with the reason and author. Append-only. |
+| `Diagnosis` | Text + optional ICD-10 code, type (provisional/final/differential), primary flag, status (active/resolved/entered in error with reason). |
+| `Vital` | Temperature, pulse, RR, BP, SpO₂, weight, height, glucose, pain score. BMI is derived, not stored. Corrections are "entered in error" with a reason, never edits. |
+| `Allergy` | Patient-level (not hospital-level): allergen, category, reaction, severity, status. Shown at every hospital for safety. |
+| `MedicalHistoryEntry` | Conditions, surgeries, family, social and regular medication. Patient-level, with the recording hospital. |
+| `ClinicalNote` | Free-text notes and addenda on a visit. Append-only. |
+| `Prescription` / `PrescriptionItem` | `LUM-RX-000001` numbers. `DRAFT` → `FINALIZED` → `SUPERSEDED` (by a revision, linked by `supersedesId`) or `CANCELLED` (with reason). Items: medicine, strength, form, dose, route, frequency, duration, quantity, timing, instructions. |
+| `FollowUp` | Recommended date from the doctor; reception books it through the appointment engine (`appointmentId` unique). `PLANNED` → `BOOKED` → `COMPLETED` / `CANCELLED`. |
+| `Referral` | To a doctor, department, or outside facility; routine/urgent; `OPEN` → `ACCEPTED`/`DECLINED`/`COMPLETED`/`CANCELLED`. |
+
+### Phase 3 constraints Prisma cannot express (hand-written in the migration)
+* `prescription_number_seq` for `LUM-RX-` numbers.
+* CHECKs: plausible vital ranges and at least one reading; consultation `version >= 1` and
+  finalized fields set together; prescription finalized/cancelled fields consistent; item
+  duration and quantity positive; a referral has exactly one kind of target; "entered in error"
+  requires a reason (diagnoses, allergies, vitals).
+* Partial unique indexes: one active primary diagnosis per consultation (`diagnoses_primary_uq`);
+  one active allergy per patient per allergen, case-insensitive (`allergies_active_uq`); one open
+  follow-up per visit (`follow_ups_open_uq`).
+* Triggers: `consultation_versions` and `clinical_notes` are append-only (UPDATE/DELETE raise).
+  `consultations_guard` blocks content changes to a finalized consultation unless the version is
+  incremented in the same statement (the amend path), and blocks un-finalizing.
+  `prescriptions_guard` / `prescription_items_guard` freeze finalized prescriptions and their
+  items (only the status may move to SUPERSEDED or CANCELLED). `vitals_guard` allows only the
+  "entered in error" fields to change.
+
 ## Planned (later migrations)
-Clinical records, lab and radiology (versioned reports), pharmacy (batch ledger with a non-negative balance
+Lab and radiology (versioned reports), pharmacy (batch ledger with a non-negative balance
 CHECK), billing (immutable invoice snapshots), IPD (bed allocation exclusion constraint),
 notifications, documents, and the AI voice tables listed in the master brief §20.

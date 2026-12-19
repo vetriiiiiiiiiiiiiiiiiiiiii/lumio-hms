@@ -13,7 +13,6 @@ const dateFmt = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short
 /** Features of the full portal that are not built yet. Shown honestly, never with fake data. */
 const UPCOMING = [
   { title: 'Lab & scan reports', body: 'Verified reports appear here once released by the hospital.' },
-  { title: 'Prescriptions', body: 'Medicines prescribed at your visits and their pharmacy status.' },
   { title: 'Bills & payments', body: 'Invoices, receipts and payment history.' },
 ];
 
@@ -93,7 +92,7 @@ export default function PatientDashboard() {
                     ))}</ul>
                   )}
                 </div>
-                <h2 className="mt-6 text-base font-semibold text-navy">My health records</h2>
+                <div className="mt-6 flex items-center justify-between"><h2 className="text-base font-semibold text-navy">My health records</h2><Link href="/patient/records" className="btn-secondary">Visits, prescriptions & journey</Link></div>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   {UPCOMING.map((f) => (
                     <div key={f.title} className="card p-4">

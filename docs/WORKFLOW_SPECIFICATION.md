@@ -74,8 +74,33 @@ patient in (`IN_CONSULTATION`) and completes. A past, un-checked-in appointment 
 Cancel needs a reason and frees the place. Reschedule creates a new appointment linked to the old
 one (status `RESCHEDULED`); the patient portal moves via a new hold with the same doctor.
 
-## W13–W20 ⏳
-OPD consultation, lab, radiology,
+## W13 OPD consultation ✅
+1. Reception checks the patient in (W11). The visit appears on the doctor's **My patients** list
+   in token order; nurses can record vitals from the OPD queue.
+2. The treating doctor opens the visit and starts the consultation. The banner shows allergies
+   (from every hospital) and active conditions.
+3. Notes autosave as a draft. Diagnoses (ICD-10 optional), vitals, allergies, history and
+   append-only notes are added as they come.
+4. Prescription: the doctor drafts the medicines and finalizes. If a medicine matches a recorded
+   allergy, finalizing stops with `ALLERGY_CONFLICT`; the doctor changes the medicine or records
+   an override reason (audited). A finalized prescription is frozen; changes are a revision that
+   supersedes it, or a cancellation with a reason.
+5. Finalize needs a chief complaint, an assessment or a diagnosis, and no unfinished
+   prescription draft. It completes the visit and appointment and, if chosen, releases the summary
+   to the patient portal. Later corrections are amendments with a reason; every version is kept.
+6. Follow-up: the doctor sets a recommended date; reception books it through the appointment
+   engine. Referrals go to a doctor, a department or an outside facility.
+7. Access: only staff with a care relationship see the record. Anyone else must give an emergency
+   reason, which is audited and reviewable.
+
+## W14 Patient journey timeline ✅
+Built only from saved records (appointments, visits, consultations, diagnoses, vitals,
+prescriptions, follow-ups, referrals, allergies, notes). Filterable by kind and date. Other
+hospitals appear only with the patient's cross-hospital consent. Patients see their own released
+records only.
+
+## W15–W20 ⏳
+Lab, radiology,
 pharmacy & FEFO dispensing, billing & payments, IPD & nursing, notifications, AI voice booking,
 patient timeline. Each is specified in the master product brief §9–§19 and gets a detailed
 section here when its phase starts.

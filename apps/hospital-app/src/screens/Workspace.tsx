@@ -14,6 +14,8 @@ import { Doctors } from './reception/Doctors';
 import { Merges } from './reception/Merges';
 import { Patients } from './reception/Patients';
 import { Queue } from './reception/Queue';
+import { FollowUps } from './reception/FollowUps';
+import { Consultations } from './doctor/Consultations';
 
 export type Hospital = MeResponse['hospitals'][number];
 
@@ -42,13 +44,17 @@ const NAV: Array<{ section: string; items: NavItem[] }> = [
       { id: 'queue', label: 'OPD queue', permission: 'queue.read' },
       { id: 'patients', label: 'Patients', permission: 'patient.search' },
       { id: 'doctors', label: 'Doctors & schedules', permission: 'appointment.read' },
+      { id: 'followups', label: 'Follow-ups', permission: 'appointment.create' },
       { id: 'merges', label: 'Duplicate records', permission: 'patient.merge' },
     ],
   },
   {
+    section: 'Clinical',
+    items: [{ id: 'consult', label: 'My patients', permission: 'prescription.create' }],
+  },
+  {
     section: 'Operations',
     items: [
-      { id: 'consult', label: 'Consultations', permission: 'consultation.read', soon: 'Today’s patients, clinical notes, diagnoses, prescriptions and follow-ups.' },
       { id: 'lab', label: 'Laboratory', permission: 'lab.order.read', soon: 'Orders, sample collection, result entry and verification.' },
       { id: 'radiology', label: 'Radiology', permission: 'radiology.order.read', soon: 'Imaging orders, scheduling and verified reports.' },
       { id: 'pharmacy', label: 'Pharmacy', permission: 'pharmacy.prescription.read', soon: 'Prescription queue, tokens and FEFO dispensing.' },
@@ -63,7 +69,7 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
   const isPlatform = me.platformPermissions.includes('platform.hospitals.manage');
   const [hospitalId, setHospitalId] = useState<string | null>(me.hospitals[0]?.hospitalId ?? null);
   const hospital = me.hospitals.find((h) => h.hospitalId === hospitalId) ?? null;
-  const firstView = (h: Hospital | null) => !h ? (isPlatform ? 'platform' : 'account') : h.permissions.includes('hospital.settings.manage') ? 'overview' : h.permissions.includes('appointment.read') ? 'appointments' : h.permissions.includes('queue.read') ? 'queue' : 'overview';
+  const firstView = (h: Hospital | null) => !h ? (isPlatform ? 'platform' : 'account') : h.permissions.includes('hospital.settings.manage') ? 'overview' : h.permissions.includes('prescription.create') ? 'consult' : h.permissions.includes('appointment.read') ? 'appointments' : h.permissions.includes('queue.read') ? 'queue' : 'overview';
   const [view, setView] = useState<string>(firstView(hospital));
   const [online, setOnline] = useState(true);
 
@@ -141,6 +147,8 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
            view === 'queue' ? <Queue hospital={hospital} me={me} /> :
            view === 'patients' ? <Patients hospital={hospital} /> :
            view === 'doctors' ? <Doctors hospital={hospital} /> :
+           view === 'followups' ? <FollowUps hospital={hospital} /> :
+           view === 'consult' ? <Consultations hospital={hospital} /> :
            view === 'merges' ? <Merges hospital={hospital} myUserId={me.id} /> :
            active?.soon ? <ComingSoon title={active.label} body={active.soon} /> : null}
         </main>

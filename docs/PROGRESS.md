@@ -5,11 +5,53 @@ Read this first when resuming work. Update it at the end of every session.
 ## Current state
 **Phase 1 — Foundation: complete (2026-12-18).** **Prototype website + hospital app: built and
 released as v0.2.0 (2026-12-19).** **Phase 2 — Patients & Appointments: complete (2026-12-19).**
+**Phase 3 — Doctors & OPD consultations: complete (2026-12-19).**
 Server deploy is still waiting on the owner's one-time setup (docs/DEPLOYMENT.md).
-Next: **Phase 3 — Doctors & OPD consultations.**
+Next: **Phase 4 — Laboratory & radiology.**
 
-Automated tests: **865** (283 unit + 582 API e2e against real PostgreSQL). Target across all
-phases: 1000+.
+Automated tests: **1,526** (351 unit + 1,175 API e2e against real PostgreSQL).
+
+## Phase 3 log (2026-12-19)
+### Delivered
+* Migration `20261219021802_phase3_clinical`: consultations with versions, diagnoses, vitals,
+  allergies, medical history, notes, prescriptions with items and revisions, follow-ups,
+  referrals. Database triggers freeze finalized consultations, prescriptions and vitals; notes and
+  versions are append-only (see DATABASE_DESIGN.md).
+* API module `apps/api/src/clinical`: care-relationship access with audited emergency access,
+  every clinical read audited, cross-hospital records only with consent (allergies always shared),
+  treating-doctor-only writes, allergy check on prescription finalize with audited override,
+  amendments with reasons, follow-ups booked through the appointment engine (cancel and reschedule
+  keep the link), referrals, timeline from saved records, patient portal endpoints for released
+  records only.
+* Hospital app: **My patients** (worklist, referrals to accept), consultation workspace (allergy
+  and condition banner, vitals, autosaved notes, diagnoses, prescription editor with allergy
+  override, finalize, amend, printable prescription, notes, follow-up, referral, patient timeline
+  with filters, emergency access screen), reception **Follow-ups**, and **Vitals** from the OPD
+  queue for nurses. Doctors land on My patients.
+* Website: **My health records** (allergies and conditions, visits with released summaries,
+  prescriptions, journey timeline) and a printable prescription page.
+* Docs: DATABASE_DESIGN, API_SPECIFICATION (routes and error codes), WORKFLOW (W13, W14).
+
+### Verification (2026-12-19)
+* `turbo run build typecheck lint test --force`: 32/32 tasks.
+* Unit: 351 (api 210, validation 128, permissions 10, shared-utils 3).
+* API e2e: 1,175/1,175 in 11 suites, including `clinical` (164) and `rbac-phase3` (429 role ×
+  endpoint checks).
+* Browser, local database: doctor signs in to My patients → starts the walk-in's consultation →
+  adds an ibuprofen allergy → records vitals → notes autosave → diagnosis → prescribing ibuprofen
+  is stopped by the allergy check → changed to paracetamol and finalized as LUM-RX-000001 →
+  printable prescription → consultation finalized and locked. Patient records page renders.
+* Found and fixed while testing: the patient banner listed surgeries as conditions; the diagnosis
+  row collapsed at narrow widths (now wraps; the side column appears only on wide screens).
+
+### Known issues (Phase 3)
+* The allergy check matches names (e.g. "Amoxicillin" vs "Amox"), not drug classes: a penicillin
+  allergy does not flag amoxicillin unless the words overlap. A drug-class database is needed.
+* Medicines are free text until the pharmacy catalogue (Phase 5); prescriptions will then link
+  to catalogue items.
+* Printing uses the system print dialog (save as PDF); server-side PDF documents come with the
+  documents module.
+* Screens refresh on a timer (worklist every 20 s); live updates come with Socket.IO (Phase 7).
 
 ## Phase 2 log (2026-12-19)
 ### Delivered
@@ -178,16 +220,17 @@ The machine had Node 22.23 and npm, but no pnpm (corepack is available), Docker,
 | Monitoring | Sentry DSN (Phase 9) |
 | ABDM | Sandbox registration (optional, later) |
 
-## Next: Phase 3 — Doctors & OPD consultations (planned order)
-1. Consultation record on a visit: chief complaint, history, examination, vitals, assessment,
-   plan, follow-up instructions. Draft → finalized; corrections are new versions.
-2. Allergies, medical history, diagnoses (ICD-10 code + text).
-3. Prescriptions with items (medicine, strength, dose, route, frequency, duration, quantity,
-   instructions). Only clinicians with `prescription.finalize` can finalize. Version history.
-4. Follow-ups that book through the appointment engine, and referrals.
-5. Patient timeline built from persisted events only, filterable and permission-aware.
-6. Doctor workspace screens in the hospital app; consultation summaries and prescriptions in the
-   patient portal (released records only).
+## Next: Phase 4 — Laboratory & radiology (planned order)
+1. Lab catalogue per hospital: tests, parameters (units, reference ranges by sex/age), panels,
+   prices. Radiology service catalogue with preparation instructions.
+2. Orders from the consultation (doctor) linked to the visit; priority (routine/urgent/STAT).
+3. Lab: sample collection with sample IDs, rejection with reason, result entry with automatic
+   abnormal/critical flags, verification by a different person, versioned corrections.
+4. Critical results: alert record and acknowledgement trail.
+5. Radiology: scheduling, technician/radiologist assignment, priority override with reason,
+   report drafting, verification, attachments (files stored privately).
+6. Release of verified reports to the patient portal; doctor's report review; timeline events.
+7. Hospital app screens (lab bench, radiology desk, doctor's results) and portal report pages.
 
 ## How to resume
 ```bash
