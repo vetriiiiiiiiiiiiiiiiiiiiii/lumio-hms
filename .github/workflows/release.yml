@@ -62,7 +62,7 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
-      - uses: android-actions/setup-android@v3
+      # ubuntu-latest ships the Android SDK (ANDROID_HOME); no setup action needed.
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo run build --filter=@lumio/hospital-app
