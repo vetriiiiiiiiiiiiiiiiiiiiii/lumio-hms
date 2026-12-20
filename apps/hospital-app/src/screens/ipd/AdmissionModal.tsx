@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { SavedCopy } from '../../components/SavedCopy';
-import { api, ApiError } from '../../lib/api';
+import { api, ApiError, saveNursingEntry } from '../../lib/api';
 import { ADM_STYLE, DOSE_STYLE, type Admission, type BedTile, type Chart, type Mar } from '../../lib/ipd';
 import { age, ErrorBox, Field, fmtDateTime, fmtTime, Modal, Select, Tabs, titleCase, useAction } from '../../components/ui';
 import type { Hospital } from '../Workspace';
@@ -130,11 +130,17 @@ function Overview({ hospital, a, onChange }: { hospital: Hospital; a: Admission;
 function Observations({ hospital, a, chart, live, onSaved }: { hospital: Hospital; a: Admission; chart: Chart; live: boolean; onSaved: () => void }) {
   const blank = { temperatureC: '', pulse: '', respiratoryRate: '', systolic: '', diastolic: '', spo2: '', painScore: '', consciousness: '', intakeMl: '', outputMl: '', note: '' };
   const [f, setF] = useState(blank);
+  const [queued, setQueued] = useState(false);
   const act = useAction();
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     const body = Object.fromEntries(Object.entries(f).filter(([, v]) => v !== '').map(([k, v]) => [k, k === 'note' || k === 'consciousness' ? v : Number(v)]));
-    void act.run(async () => { await api(`/hospitals/${hospital.hospitalId}/admissions/${a.id}/observations`, { body }); setF(blank); onSaved(); });
+    void act.run(async () => {
+      const r = await saveNursingEntry(`/hospitals/${hospital.hospitalId}/admissions/${a.id}/observations`, body, `Vitals · ${a.admissionNumber} · ${a.patient.fullName}`);
+      setF(blank);
+      setQueued(r.queued);
+      if (!r.queued) onSaved();
+    });
   };
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   const v = (x: number | null, unit = '') => (x === null ? '—' : `${x}${unit}`);
@@ -143,6 +149,7 @@ function Observations({ hospital, a, chart, live, onSaved }: { hospital: Hospita
       {live && hospital.permissions.includes('nursing.observation.write') ? (
         <form onSubmit={save} className="grid grid-cols-3 gap-2 rounded-md bg-canvas p-3 md:grid-cols-6">
           <ErrorBox error={act.error} />
+          {queued ? <QueuedNotice /> : null}
           <Field label="Temp °C" type="number" step="0.1" value={f.temperatureC} onChange={set('temperatureC')} />
           <Field label="Pulse" type="number" value={f.pulse} onChange={set('pulse')} />
           <Field label="Resp. rate" type="number" value={f.respiratoryRate} onChange={set('respiratoryRate')} />
@@ -168,6 +175,7 @@ function Observations({ hospital, a, chart, live, onSaved }: { hospital: Hospita
 
 function Notes({ hospital, a, chart, live, onSaved }: { hospital: Hospital; a: Admission; chart: Chart; live: boolean; onSaved: () => void }) {
   const [f, setF] = useState({ kind: 'NOTE', text: '' });
+  const [noteQueued, setNoteQueued] = useState(false);
   const act = useAction();
   const canWrite = live && (hospital.permissions.includes('nursing.observation.write') || hospital.permissions.includes('consultation.write'));
   return (
@@ -175,10 +183,16 @@ function Notes({ hospital, a, chart, live, onSaved }: { hospital: Hospital; a: A
       {canWrite ? (
         <div className="space-y-2 rounded-md bg-canvas p-3">
           <ErrorBox error={act.error} />
+          {noteQueued ? <QueuedNotice /> : null}
           <textarea className="field-input min-h-20" aria-label="Note" placeholder="Nursing note or shift handover" value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} />
           <div className="flex justify-end gap-2">
             <select className="field-input w-40" aria-label="Kind" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="NOTE">Note</option><option value="HANDOVER">Shift handover</option></select>
-            <button className="btn-primary" disabled={act.busy || f.text.trim().length < 3} onClick={() => void act.run(async () => { await api(`/hospitals/${hospital.hospitalId}/admissions/${a.id}/notes`, { body: f }); setF({ kind: 'NOTE', text: '' }); onSaved(); })}>Save</button>
+            <button className="btn-primary" disabled={act.busy || f.text.trim().length < 3} onClick={() => void act.run(async () => {
+              const r = await saveNursingEntry(`/hospitals/${hospital.hospitalId}/admissions/${a.id}/notes`, f, `${f.kind === 'HANDOVER' ? 'Handover' : 'Note'} · ${a.admissionNumber} · ${a.patient.fullName}`);
+              setF({ kind: 'NOTE', text: '' });
+              setNoteQueued(r.queued);
+              if (!r.queued) onSaved();
+            })}>Save</button>
           </div>
         </div>
       ) : null}
@@ -191,6 +205,7 @@ function Notes({ hospital, a, chart, live, onSaved }: { hospital: Hospital; a: A
 
 function Medication({ hospital, a, chart, live, onSaved }: { hospital: Hospital; a: Admission; chart: Chart; live: boolean; onSaved: () => void }) {
   const [mar, setMar] = useState<Mar | null>(null);
+  const [doseQueued, setDoseQueued] = useState(false);
   const [f, setF] = useState({ medicineName: '', strength: '', dose: '', route: 'Oral', frequency: '', times: '08:00', asNeeded: false, instructions: '' });
   const act = useAction();
   const base = `/hospitals/${hospital.hospitalId}/admissions/${a.id}`;
@@ -206,13 +221,18 @@ function Medication({ hospital, a, chart, live, onSaved }: { hospital: Hospital;
   const record = (orderId: string, scheduledFor: string | undefined, status: string) => {
     const reason = status === 'ADMINISTERED' ? undefined : window.prompt(status === 'WITHHELD' ? 'Why was the dose withheld?' : 'Why was the dose missed?');
     if (status !== 'ADMINISTERED' && (!reason || reason.trim().length < 3)) return;
-    void act.run(async () => { await api(`${base}/administrations`, { body: { orderId, scheduledFor, status, reason: reason?.trim() } }); refresh(); });
+    void act.run(async () => {
+      const r = await saveNursingEntry(`${base}/administrations`, { orderId, scheduledFor, status, reason: reason?.trim() }, `Dose ${status.toLowerCase()} · ${a.admissionNumber} · ${a.patient.fullName}`);
+      setDoseQueued(r.queued);
+      if (!r.queued) refresh();
+    });
   };
   const stop = (id: string) => { const r = window.prompt('Why is this medicine stopped?'); if (r && r.trim().length >= 3) void act.run(async () => { await api(`${base}/medication-orders/${id}/stop`, { body: { reason: r.trim() } }); refresh(); }); };
   const give = live && can('nursing.medication.administer');
   return (
     <div className="space-y-4">
       <ErrorBox error={act.error} />
+      {doseQueued ? <QueuedNotice /> : null}
       {live && can('prescription.create') ? (
         <div className="grid grid-cols-2 gap-2 rounded-md bg-canvas p-3 md:grid-cols-4">
           <Field label="Medicine" value={f.medicineName} onChange={(e) => setF({ ...f, medicineName: e.target.value })} />
@@ -281,4 +301,9 @@ function Discharge({ hospital, a, chart, onSaved }: { hospital: Hospital; a: Adm
       </div>
     </div>
   );
+}
+
+/** Shown after an entry was saved on this computer because the server could not be reached. */
+function QueuedNotice() {
+  return <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-sm text-ink" role="status">Saved on this computer only. It will be sent when the connection returns; until then it is not on the chart.</p>;
 }

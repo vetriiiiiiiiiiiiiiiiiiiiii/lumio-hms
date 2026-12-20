@@ -51,6 +51,19 @@ function createWindow() {
     },
   });
   win.once('ready-to-show', () => win.show());
+  // The page blocks closing while nursing entries saved offline have not been sent yet.
+  win.webContents.on('will-prevent-unload', (e) => {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      buttons: ['Keep the app open', 'Close and lose them'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'Entries not yet synced',
+      message: 'Some vitals, notes or doses were saved while offline and have not reached the server yet.',
+      detail: 'They are kept only in this window. If you close it now, they are lost and must be entered again.',
+    });
+    if (choice === 1) e.preventDefault();
+  });
 
   const devUrl = process.env.LUMIO_DEV_URL; // e.g. http://localhost:5173 during development
   void win.loadURL(devUrl && !app.isPackaged ? devUrl : `${SCHEME}://${HOST}/index.html`);

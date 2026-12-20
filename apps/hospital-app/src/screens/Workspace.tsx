@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { checkForUpdate, onUpdateReady, type Update } from '../lib/host';
 import { live, useLiveStatus } from '../lib/live';
 import type { MeResponse } from '@lumio/types';
-import { checkServer, getServer, offlineStatus } from '../lib/api';
+import { checkServer, getServer, offlineQueue, offlineStatus, setQueueUser } from '../lib/api';
+import type { QueuedEntry } from '../../electron/offline-queue';
 import type { OfflineState } from '../../electron/offline-cache';
-import { Logo } from '../components/ui';
+import { Logo, Modal } from '../components/ui';
 import { Overview } from './Overview';
 import { Departments } from './Departments';
 import { Staff } from './Staff';
@@ -111,6 +112,23 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
   const [online, setOnline] = useState(true);
   const [offline, setOffline] = useState<OfflineState>({ offline: false });
   useEffect(() => offlineStatus.subscribe(setOffline), []);
+  const [queue, setQueue] = useState<readonly QueuedEntry[]>([]);
+  const [reviewing, setReviewing] = useState(false);
+  useEffect(() => offlineQueue.subscribe(setQueue), []);
+  useEffect(() => { setQueueUser(me.id); }, [me.id]);
+  const waiting = queue.filter((e) => e.state === 'waiting' && e.userId === me.id).length;
+  const refused = queue.filter((e) => e.state !== 'waiting' && e.userId === me.id);
+  // Closing the window would lose entries not yet sent (they are kept in memory only).
+  useEffect(() => {
+    if (!waiting) return;
+    const guard = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [waiting]);
+  const signOut = () => {
+    if (waiting && !window.confirm(`${waiting} ${waiting === 1 ? 'entry was' : 'entries were'} saved while offline and not sent yet. Signing out discards ${waiting === 1 ? 'it' : 'them'}. Sign out anyway?`)) return;
+    onSignOut();
+  };
   const liveOn = useLiveStatus();
   const [update, setUpdate] = useState<Update | null>(null);
   useEffect(() => {
@@ -203,7 +221,7 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
         <div className="border-t border-line p-2">
           <NavButton active={view === 'account'} onClick={() => setView('account')} label="My account" />
           <button className="btn-ghost w-full justify-start text-xs text-muted" onClick={() => setShowKeys(true)}>Keyboard shortcuts <kbd className="ml-auto rounded border border-line px-1">?</kbd></button>
-          <button className="btn-ghost w-full justify-start" onClick={onSignOut}>Sign out</button>
+          <button className="btn-ghost w-full justify-start" onClick={signOut}>Sign out</button>
         </div>
       </aside>
 
@@ -214,7 +232,7 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
             {update ? <button className="badge bg-primary-subtle text-primary hover:underline" onClick={update.open} title={`You have version ${__APP_VERSION__}`}>{update.ready ? `Version ${update.version} ready — restart to update` : `Version ${update.version} available — download`}</button> : null}
             <span className="flex items-center gap-1.5 text-xs text-muted" title={getServer()}>
               <span className={`h-2 w-2 rounded-full ${online && !offline.offline ? 'bg-success' : 'bg-critical'}`} />
-              {online && !offline.offline ? (liveOn ? 'Online · live' : 'Online') : 'Offline — changes cannot be saved'}
+              {online && !offline.offline ? (liveOn ? 'Online · live' : 'Online') : 'Offline — only vitals, notes and doses can be saved'}
             </span>
             <span className="text-ink">{me.fullName}</span>
           </div>
@@ -226,10 +244,34 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
               {offline.showingSavedFrom
                 ? `Showing information as it was at ${new Date(offline.showingSavedFrom).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}; it may have changed since.`
                 : 'Screens opened earlier in this session can still be viewed.'}{' '}
-              Nothing can be saved until the connection returns.
+              Vitals, nursing notes and doses can still be saved on this computer and are sent when the connection returns; nothing else can be saved until then.
             </span>
             <button className="btn-ghost shrink-0" onClick={() => void checkServer().then((ok) => (ok ? offlineStatus.online() : undefined))}>Retry</button>
           </div>
+        ) : null}
+        {waiting || refused.length ? (
+          <div className={`flex shrink-0 items-center justify-between gap-4 border-b px-6 py-2 text-sm text-ink ${refused.length ? 'border-critical/30 bg-critical/5' : 'border-warning/40 bg-warning/10'}`} role="status">
+            <span>
+              {waiting ? <><b>{waiting} {waiting === 1 ? 'entry' : 'entries'} saved on this computer</b>, waiting to sync. Keep this window open until {waiting === 1 ? 'it is' : 'they are'} sent. </> : null}
+              {refused.length ? <><b>{refused.length} {refused.length === 1 ? 'entry was' : 'entries were'} not accepted</b> by the server and need your attention.</> : null}
+            </span>
+            {refused.length ? <button className="btn-secondary shrink-0" onClick={() => setReviewing(true)}>Review</button> : null}
+          </div>
+        ) : null}
+        {reviewing ? (
+          <Modal title="Entries not accepted" onClose={() => setReviewing(false)}>
+            <p className="mb-3 text-sm text-muted">These were saved while offline but the server refused them, for example because the dose was already recorded or the patient was discharged. Check the chart and enter them again if they are still needed.</p>
+            <ul className="space-y-2">
+              {refused.map((e) => (
+                <li key={e.id} className="rounded-md border border-line p-3 text-sm">
+                  <p className="font-medium">{e.label}</p>
+                  <p className="text-xs text-muted">Saved {new Date(e.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+                  <p className="mt-1 text-critical">{e.error}</p>
+                  <div className="mt-2 flex justify-end"><button className="btn-ghost" onClick={() => { offlineQueue.dismiss(e.id); if (refused.length === 1) setReviewing(false); }}>Done</button></div>
+                </li>
+              ))}
+            </ul>
+          </Modal>
         ) : null}
         {showKeys ? <Shortcuts onClose={() => setShowKeys(false)} items={flatNav.slice(0, 9).map((id) => [...NAV.flatMap((x) => x.items), ...PLATFORM_NAV].find((i) => i.id === id)?.label ?? id)} /> : null}
         <main className="flex-1 overflow-y-auto p-6">
@@ -237,7 +279,7 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
            view === 'platform-overview' && isPlatform ? <PlatformOverview canReadSystem={pp.has('platform.system.read')} /> :
            view === 'platform-users' && pp.has('platform.users.manage') ? <PlatformUsers myId={me.id} /> :
            view === 'platform-support' && pp.has('platform.support_access.request') ? <PlatformSupport onAccessChanged={() => void onReload()} /> :
-           view === 'account' ? <Account me={me} onReload={onReload} onSignOut={onSignOut} /> :
+           view === 'account' ? <Account me={me} onReload={onReload} onSignOut={signOut} /> :
            !hospital ? <NoHospital /> :
            hospital.status !== 'ACTIVE' ? <ComingSoon title="Hospital unavailable" body="This hospital is not active. Contact Lumio support." /> :
            view === 'dashboard' ? <Dashboard hospital={hospital} /> :

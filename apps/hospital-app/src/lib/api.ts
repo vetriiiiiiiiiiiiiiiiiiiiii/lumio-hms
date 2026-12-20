@@ -1,5 +1,6 @@
 import type { ApiErrorBody, AuthTokens } from '@lumio/types';
 import { OfflineCache, OfflineStatus } from '../../electron/offline-cache';
+import { OfflineQueue } from '../../electron/offline-queue';
 
 /**
  * Hospital app API client.
@@ -29,6 +30,9 @@ let tokens: AuthTokens | null = null;
 /** Offline mode: read-only copies of screens loaded this session, in memory only (see offline-cache.ts). */
 const cache = new OfflineCache();
 export const offlineStatus = new OfflineStatus();
+/** Limited offline saving: vitals, nursing notes and doses only (see offline-queue.ts). */
+export const offlineQueue = new OfflineQueue();
+let queueUser: string | null = null;
 let onSessionEnded: (() => void) | null = null;
 
 export const auth = {
@@ -166,3 +170,48 @@ export async function download(path: string, fileName: string): Promise<void> {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
+
+/** Whose entries this window may send (the signed-in person). */
+export function setQueueUser(userId: string | null) {
+  queueUser = userId;
+  if (userId) void flushQueue();
+}
+
+/**
+ * Saves a vitals entry, nursing note or dose. If the server cannot be reached, the entry is kept in
+ * this window and sent when the connection returns; the caller is told it was queued.
+ */
+export async function saveNursingEntry(path: string, body: Record<string, unknown>, label: string): Promise<{ queued: boolean }> {
+  const kind = OfflineQueue.kindOf('POST', path);
+  if (!kind) throw new Error(`Not an offline-capable entry: ${path}`);
+  const clientId = crypto.randomUUID();
+  const attemptAt = Date.now();
+  try {
+    await api(path, { body: { ...body, clientId } });
+    return { queued: false };
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 0 || !queueUser) throw e;
+    // The time it was taken or written is fixed now, not when it syncs.
+    offlineQueue.add({ id: clientId, kind, label, path, body: { ...OfflineQueue.stamp(kind, body, attemptAt), clientId }, userId: queueUser });
+    return { queued: true };
+  }
+}
+
+export function flushQueue(): Promise<void> {
+  if (!queueUser || !tokens) return Promise.resolve();
+  return offlineQueue.flush(queueUser, async (e) => {
+    try {
+      await api(e.path, { body: e.body });
+      return { ok: true };
+    } catch (err) {
+      // Not reachable, server trouble or signed out: try later. A refusal is for the nurse to see.
+      if (!(err instanceof ApiError) || err.status === 0 || err.status >= 500 || err.status === 401 || err.status === 429) return { offline: true };
+      return { rejected: err.message };
+    }
+  });
+}
+
+// Send waiting entries as soon as the server answers again.
+offlineStatus.subscribe((s) => {
+  if (!s.offline) void flushQueue();
+});

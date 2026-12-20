@@ -58,8 +58,12 @@ export const admissionQuerySchema = z.object({
 // ───────────── Nursing ─────────────
 
 export const assignNurseSchema = z.object({ nurseStaffId: uuid.optional() });
+/** Made by the app for each entry, so a save sent again after a lost connection is stored once. */
+const clientId = uuid.optional();
+
 export const observationSchema = z
   .object({
+    clientId,
     recordedAt: z.iso.datetime({ offset: true }).optional(),
     temperatureC: z.coerce.number().min(25).max(45).multipleOf(0.1).optional(),
     pulse: int(0, 300),
@@ -73,9 +77,15 @@ export const observationSchema = z
     outputMl: int(0, 20000),
     note: optText(1000),
   })
-  .refine((v) => Object.entries(v).some(([k, x]) => k !== 'recordedAt' && x !== undefined), 'Record at least one observation')
+  .refine((v) => Object.entries(v).some(([k, x]) => k !== 'recordedAt' && k !== 'clientId' && x !== undefined), 'Record at least one observation')
   .refine((v) => (v.systolic === undefined) === (v.diastolic === undefined), { message: 'Give both systolic and diastolic', path: ['diastolic'] });
-export const nursingNoteSchema = z.object({ kind: z.enum(['NOTE', 'HANDOVER']).default('NOTE'), text: text(4000).min(3) });
+export const nursingNoteSchema = z.object({
+  clientId,
+  kind: z.enum(['NOTE', 'HANDOVER']).default('NOTE'),
+  text: text(4000).min(3),
+  /** When it was written, if that was earlier than now (saved offline and synced later). */
+  writtenAt: z.iso.datetime({ offset: true }).optional(),
+});
 
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour HH:MM');
 export const medicationOrderSchema = z
@@ -93,6 +103,7 @@ export const medicationOrderSchema = z
 export const stopMedicationSchema = z.object({ reason: text(300).min(3) });
 export const administrationSchema = z
   .object({
+    clientId,
     orderId: uuid,
     /** The due dose (ISO time from the chart); leave out for an as-needed dose. */
     scheduledFor: z.iso.datetime({ offset: true }).optional(),

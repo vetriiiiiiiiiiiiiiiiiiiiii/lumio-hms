@@ -100,7 +100,7 @@ export class NursingService {
     return {
       access: mode,
       observations: observations.map((o) => ({ id: o.id, recordedAt: o.recordedAt.toISOString(), by: o.recordedBy.user.fullName, temperatureC: num(o.temperatureC), pulse: o.pulse, respiratoryRate: o.respiratoryRate, systolic: o.systolic, diastolic: o.diastolic, spo2: o.spo2, painScore: o.painScore, consciousness: o.consciousness, intakeMl: o.intakeMl, outputMl: o.outputMl, note: o.note })),
-      notes: notes.map((n) => ({ id: n.id, kind: n.kind, text: n.text, by: n.author.user.fullName, at: n.createdAt.toISOString() })),
+      notes: notes.map((n) => ({ id: n.id, kind: n.kind, text: n.text, by: n.author.user.fullName, at: (n.writtenAt ?? n.createdAt).toISOString(), syncedLater: Boolean(n.writtenAt) })),
       medicationOrders: orders.map((m) => this.orderView(m)),
       dischargeSummary: summary ? { ...summary, author: summary.author.user.fullName, finalizedBy: summary.finalizedBy?.user.fullName ?? null, finalizedAt: summary.finalizedAt?.toISOString() ?? null, createdAt: summary.createdAt.toISOString(), updatedAt: summary.updatedAt.toISOString() } : null,
     };
@@ -116,29 +116,70 @@ export class NursingService {
   async observe(ctx: ClinicalCtx, admissionId: string, input: ObservationInput) {
     requireAny(ctx, 'nursing.observation.write');
     const a = await this.admission(this.prisma, ctx, admissionId);
+    const again = await this.replay(ctx, 'nursingObservation', input.clientId, admissionId, (o: { id: string; recordedAt: Date }) => ({ id: o.id, recordedAt: o.recordedAt.toISOString() }));
+    if (again) return again;
     NursingService.active(a);
     const staffId = await this.assertCaring(ctx, a.patientId);
     const at = input.recordedAt ? new Date(input.recordedAt) : new Date();
     if (at.getTime() > Date.now() + 5 * 60_000) throw Errors.badRequest('Observations cannot be recorded in the future', 'TIME_IN_FUTURE');
     if (a.admittedAt && at < a.admittedAt) throw Errors.badRequest('That time is before the admission', 'BEFORE_ADMISSION');
     const { recordedAt: _r, ...values } = input;
-    return this.prisma.$transaction(async (tx) => {
-      const o = await tx.nursingObservation.create({ data: { ...values, hospitalId: ctx.scope.hospitalId, admissionId, recordedById: staffId, recordedAt: at } });
-      await clinicalEvent(this.audit, tx, ctx, 'nursing.observation.recorded', 'Admission', admissionId, { observationId: o.id });
-      return { id: o.id, recordedAt: o.recordedAt.toISOString() };
-    });
+    return this.once(ctx, 'nursingObservation', input.clientId, admissionId, (o: { id: string; recordedAt: Date }) => ({ id: o.id, recordedAt: o.recordedAt.toISOString() }), () =>
+      this.prisma.$transaction(async (tx) => {
+        const o = await tx.nursingObservation.create({ data: { ...values, hospitalId: ctx.scope.hospitalId, admissionId, recordedById: staffId, recordedAt: at } });
+        await clinicalEvent(this.audit, tx, ctx, 'nursing.observation.recorded', 'Admission', admissionId, { observationId: o.id, offline: Boolean(input.clientId && input.recordedAt) });
+        return { id: o.id, recordedAt: o.recordedAt.toISOString(), replayed: false };
+      }),
+    );
+  }
+
+  /**
+   * Offline sync safety: an entry the app sends again (it never heard the answer) returns what was
+   * stored the first time instead of a second copy. An id reused on another admission is refused.
+   */
+  private async replay<T>(ctx: ClinicalCtx, model: 'nursingObservation' | 'nursingNote' | 'medicationAdministration', clientId: string | undefined, admissionId: string, view: (row: never) => T): Promise<(T & { replayed: true }) | null> {
+    if (!clientId) return null;
+    const row = await (this.prisma[model] as unknown as { findUnique: (a: unknown) => Promise<Record<string, unknown> | null> }).findUnique({ where: { clientId }, ...(model === 'medicationAdministration' ? { include: { order: { select: { admissionId: true } } } } : {}) });
+    if (!row) return null;
+    const owner = model === 'medicationAdministration' ? (row.order as { admissionId: string }).admissionId : row.admissionId;
+    if (owner !== admissionId) throw Errors.conflict('This entry id was already used for another patient', 'CLIENT_ID_REUSED');
+    // Only the person who made the entry gets it back; anyone else goes through the normal checks.
+    const by = model === 'nursingNote' ? row.authorId : row.recordedById;
+    if (by !== requireStaff(ctx)) return null;
+    return { ...view(row as never), replayed: true as const };
+  }
+
+  /** Runs the create; if a concurrent copy of the same entry won the race, returns that one. */
+  private async once<T, V>(ctx: ClinicalCtx, model: 'nursingObservation' | 'nursingNote' | 'medicationAdministration', clientId: string | undefined, admissionId: string, view: (row: never) => V, create: () => Promise<T>): Promise<T | (V & { replayed: true })> {
+    try {
+      return await create();
+    } catch (e) {
+      if (clientId && isUnique(e)) {
+        const again = await this.replay(ctx, model, clientId, admissionId, view);
+        if (again) return again;
+      }
+      throw e;
+    }
   }
 
   async note(ctx: ClinicalCtx, admissionId: string, input: NursingNoteInput) {
     requireAny(ctx, 'nursing.observation.write', 'consultation.write');
     const a = await this.admission(this.prisma, ctx, admissionId);
+    const view = (n: { id: string; createdAt: Date; writtenAt: Date | null }) => ({ id: n.id, at: (n.writtenAt ?? n.createdAt).toISOString() });
+    const again = await this.replay(ctx, 'nursingNote', input.clientId, admissionId, view);
+    if (again) return again;
     NursingService.active(a);
     const staffId = await this.assertCaring(ctx, a.patientId);
-    return this.prisma.$transaction(async (tx) => {
-      const n = await tx.nursingNote.create({ data: { hospitalId: ctx.scope.hospitalId, admissionId, authorId: staffId, kind: input.kind, text: input.text } });
-      await clinicalEvent(this.audit, tx, ctx, input.kind === 'HANDOVER' ? 'nursing.handover.recorded' : 'nursing.note.recorded', 'Admission', admissionId, { noteId: n.id });
-      return { id: n.id, at: n.createdAt.toISOString() };
-    });
+    const writtenAt = input.writtenAt ? new Date(input.writtenAt) : null;
+    if (writtenAt && writtenAt.getTime() > Date.now() + 5 * 60_000) throw Errors.badRequest('A note cannot be written in the future', 'TIME_IN_FUTURE');
+    if (writtenAt && a.admittedAt && writtenAt < a.admittedAt) throw Errors.badRequest('That time is before the admission', 'BEFORE_ADMISSION');
+    return this.once(ctx, 'nursingNote', input.clientId, admissionId, view, () =>
+      this.prisma.$transaction(async (tx) => {
+        const n = await tx.nursingNote.create({ data: { hospitalId: ctx.scope.hospitalId, admissionId, authorId: staffId, kind: input.kind, text: input.text, writtenAt, clientId: input.clientId ?? null } });
+        await clinicalEvent(this.audit, tx, ctx, input.kind === 'HANDOVER' ? 'nursing.handover.recorded' : 'nursing.note.recorded', 'Admission', admissionId, { noteId: n.id, offline: Boolean(writtenAt) });
+        return { ...view(n), replayed: false };
+      }),
+    );
   }
 
   // ───────────── Medication chart ─────────────
@@ -212,6 +253,9 @@ export class NursingService {
   async administer(ctx: ClinicalCtx, admissionId: string, input: AdministrationInput) {
     requireAny(ctx, 'nursing.medication.administer');
     const a = await this.admission(this.prisma, ctx, admissionId);
+    const doseView = (r: { id: string; status: string; scheduledFor: Date | null; administeredAt: Date | null }) => ({ id: r.id, status: r.status, scheduledFor: r.scheduledFor?.toISOString() ?? null, administeredAt: r.administeredAt?.toISOString() ?? null });
+    const again = await this.replay(ctx, 'medicationAdministration', input.clientId, admissionId, doseView);
+    if (again) return again;
     NursingService.active(a);
     const staffId = await this.assertCaring(ctx, a.patientId);
     const o = await this.prisma.medicationOrder.findFirst({ where: { id: input.orderId, admissionId } });
@@ -237,12 +281,15 @@ export class NursingService {
     const administeredAt = input.status === 'ADMINISTERED' ? (input.administeredAt ? new Date(input.administeredAt) : new Date()) : null;
     if (administeredAt && administeredAt.getTime() > Date.now() + 5 * 60_000) throw Errors.badRequest('A dose cannot be recorded as given in the future', 'TIME_IN_FUTURE');
     try {
-      return await this.prisma.$transaction(async (tx) => {
-        const r = await tx.medicationAdministration.create({ data: { hospitalId: ctx.scope.hospitalId, orderId: o.id, scheduledFor, status: input.status, administeredAt, reason: input.reason ?? null, recordedById: staffId } });
-        await clinicalEvent(this.audit, tx, ctx, `medication.${input.status.toLowerCase()}`, 'MedicationOrder', o.id, { admissionId, administrationId: r.id });
-        return { id: r.id, status: r.status, scheduledFor: r.scheduledFor?.toISOString() ?? null, administeredAt: r.administeredAt?.toISOString() ?? null };
-      });
+      return await this.once(ctx, 'medicationAdministration', input.clientId, admissionId, doseView, () =>
+        this.prisma.$transaction(async (tx) => {
+          const r = await tx.medicationAdministration.create({ data: { hospitalId: ctx.scope.hospitalId, orderId: o.id, scheduledFor, status: input.status, administeredAt, reason: input.reason ?? null, recordedById: staffId, clientId: input.clientId ?? null } });
+          await clinicalEvent(this.audit, tx, ctx, `medication.${input.status.toLowerCase()}`, 'MedicationOrder', o.id, { admissionId, administrationId: r.id });
+          return { ...doseView(r), replayed: false };
+        }),
+      );
     } catch (e) {
+      // Someone else recorded this dose (e.g. while this app was offline): a clash for a person to see.
       if (isUnique(e)) throw Errors.conflict('This dose has already been recorded', 'DOSE_ALREADY_RECORDED');
       throw e;
     }

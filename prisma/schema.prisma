@@ -2861,6 +2861,8 @@ model NursingObservation {
   intakeMl        Int?
   outputMl        Int?
   note            String?
+  /// Made by the hospital app per entry; a save sent twice (offline sync) is stored once.
+  clientId        String?  @unique @db.Uuid
   createdAt       DateTime @default(now()) @db.Timestamptz(3)
 
   admission  Admission @relation(fields: [admissionId], references: [id])
@@ -2877,6 +2879,9 @@ model NursingNote {
   authorId    String          @db.Uuid
   kind        NursingNoteKind @default(NOTE)
   text        String
+  /// When the note was written, if earlier than createdAt (saved offline, synced later).
+  writtenAt   DateTime?       @db.Timestamptz(3)
+  clientId    String?         @unique @db.Uuid
   createdAt   DateTime        @default(now()) @db.Timestamptz(3)
 
   admission Admission @relation(fields: [admissionId], references: [id])
@@ -2925,6 +2930,7 @@ model MedicationAdministration {
   administeredAt DateTime?                      @db.Timestamptz(3)
   reason         String?
   recordedById   String                         @db.Uuid
+  clientId       String?                        @unique @db.Uuid
   createdAt      DateTime                       @default(now()) @db.Timestamptz(3)
 
   order      MedicationOrder @relation(fields: [orderId], references: [id])

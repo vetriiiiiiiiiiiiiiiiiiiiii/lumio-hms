@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { MeResponse } from '@lumio/types';
-import { api, auth } from './lib/api';
+import { api, auth, offlineQueue, setQueueUser } from './lib/api';
 import { SignIn } from './screens/SignIn';
 import { MfaSetup } from './screens/MfaSetup';
 import { Workspace } from './screens/Workspace';
@@ -20,6 +20,8 @@ export function App() {
 
   const signOut = useCallback(async () => {
     await api('/auth/logout', { method: 'POST' }).catch(() => undefined);
+    offlineQueue.clear();
+    setQueueUser(null);
     auth.set(null);
     setMe(null);
   }, []);
