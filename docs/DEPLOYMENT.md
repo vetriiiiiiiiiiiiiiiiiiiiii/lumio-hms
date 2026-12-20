@@ -44,6 +44,14 @@ deploys an exact commit that is on main. Each deploy installs dependencies, buil
 website, runs `prisma migrate deploy` (forward-only) and the reference seed, restarts both
 services and checks health. Deploys are serialized with a lock.
 
+**More than one API process.** Set `API_INSTANCES=2` (or more) in `/etc/lumio-hms/lumio-hms.env` and
+deploy. The deploy restarts processes one at a time (ports 4100, 4101, …), waits for each to be healthy,
+and rewrites the nginx upstream, so there is no downtime. Live updates and sign-in rate limits are shared
+through PostgreSQL. Re-running `setup-server.sh` keeps an existing HTTPS (certbot) nginx site.
+
+**Saved PDF copies.** Each deploy runs `node dist/documents/backfill.js` to save copies of records
+finalized before saved documents existed; it is safe to repeat and a failure only prints a warning.
+
 ### Automatic deployment on every push to `main`
 `.github/workflows/deploy.yml` runs after **CI passes** on a push to main. It SSHes to the server
 as a restricted `deploy` user, and that user's key can only run `deploy <commit sha>`. The server

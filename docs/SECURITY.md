@@ -118,9 +118,24 @@ transcripts require consent and have retention limits.
   effect and deepmerge-ts are pinned through `pnpm.overrides` until Next.js and Prisma ship them.
 * **Backups**: encrypted nightly and before each deploy; restore drill in CI on every push.
 
+## 6a. Passkeys, offline mode, exports (2026-12-20)
+* **Passkeys** are a second sign-in step next to the authenticator app (not a replacement for the
+  password). Adding one needs a current authenticator code. WebAuthn ceremonies run only on the website's
+  address (the relying party); link and sign-in routes check the `Origin` header. The hospital app signs
+  in by opening a one-time link in the system browser, shows a short matching code, and collects the
+  session with a 256-bit secret only it holds; the browser gets no session. User verification is
+  required, counters use compare-and-set (cloned keys are refused), failures count towards the account
+  lock, and a two-factor reset or turning two-factor off removes the passkeys.
+* **Offline mode** keeps read-only copies of screens opened in the session **in memory only** (never on
+  disk), drops copies older than 12 hours, clears on sign-out, and never queues changes.
+* **FHIR export** is audited (`patient.fhir_exported`). Staff exports need clinical access plus a care
+  relationship or an audited emergency reason and contain only that hospital's records; patient exports
+  contain only what was released to them.
+* **One email for staff and patient**: adding a patient profile to a staff account needs the current
+  password; inviting an existing patient's email as staff keeps their patient profile and emails them.
+
 ## 7. Still to do before handling real patient data
 * **Independent penetration test** and a review by someone qualified in Indian data-protection and
   clinical-records requirements. Nothing here is a claim of legal compliance.
 * Buy the code-signing certificates and add the secrets (the pipeline is ready).
-* WebAuthn / passkeys for privileged users.
 * Off-site backup copies and a key-custody procedure for the backup private key.

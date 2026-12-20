@@ -45,6 +45,7 @@ and automated tests exist in this repository; the other columns are actions for 
 - [ ] Start with one hospital, one or two departments, then widen
 
 ## 6. Known limits to accept or fix first
-See docs/PROGRESS.md "Known issues" for each phase. The main ones: printed PDFs are browser prints (no
-archived server copy), single API instance (realtime needs an adapter to scale out), no offline mode,
-no passkeys/WebAuthn yet.
+See docs/PROGRESS.md "Known issues" for each phase. The main ones now: offline mode is read-only and
+in memory (no working offline through an outage, and nothing survives closing the app); passkeys need a
+browser on the device; the imaging archive and ABDM need their own accounts; file storage is still the
+server's local disk (no S3 driver).

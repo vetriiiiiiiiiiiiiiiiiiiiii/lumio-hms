@@ -368,6 +368,20 @@ Codes: `PERMISSION_NOT_GRANTABLE`, `SUPPORT_REQUEST_OPEN`, `SUPPORT_REQUEST_DECI
 `LAST_SUPER_ADMIN`, `ACCOUNT_PENDING`, `NO_CHANGE`.
 `/auth/me` lists a hospital with an active support grant with role `SUPPORT_ACCESS` and only the granted permissions.
 
-## Planned route groups
-`/documents`, `/integrations`. These follow the same
-scope and permission model and are added phase by phase.
+### Saved documents, one email, passkeys, interoperability (2026-12-20)
+| Route | Access | Purpose |
+| --- | --- | --- |
+| `GET /hospitals/:id/documents?patientId=|sourceId=` | `hospital.read` + per-kind permission; clinical kinds need care relationship or `breakGlassReason` | Saved PDF copies |
+| `GET /hospitals/:id/documents/:docId/download` | same | Download (logged) |
+| `GET /patients/me/documents`, `…/:docId/download` | self | The patient's released copies |
+| `POST /auth/me/patient-profile` | signed in (staff/platform) | Add a patient profile to this account (current password) |
+| `GET /auth/passkeys`, `DELETE /auth/passkeys/:id` | signed in | List / remove my passkeys |
+| `POST /auth/passkeys/register/start` | signed in, authenticator code | One-time website link to add a passkey |
+| `POST /auth/passkeys/link/options`, `link/register`, `link/approve` | public, website Origin + link token | Website side of a passkey link |
+| `POST /auth/passkeys/sign-in/options`, `sign-in/verify` | public, website Origin + sign-in challenge | Website second step with a passkey |
+| `POST /auth/passkeys/app-sign-in/start`, `app-sign-in/complete` | public, sign-in challenge / poll secret | Hospital app passkey sign-in approved in the browser |
+| `GET /hospitals/:id/patients/:patientId/fhir` | `patient.clinical.read` + care relationship or `breakGlassReason` | FHIR R4 Bundle (`application/fhir+json`) of this hospital's records |
+| `GET /patients/me/fhir` | self | FHIR R4 Bundle of everything released to the patient |
+| `GET /hospitals/:id/radiology/orders/:orderId/pacs-studies` | `radiology.order.read` | Studies in the imaging archive; `{ connected: false }` when none; 502 `PACS_UNAVAILABLE` |
+| `GET /platform/interop` | `platform.system.read` | FHIR / imaging / ABDM connection status |
+| `GET /platform/jobs` | `platform.system.read` | Now also `periodicJobs` (lease holder, last run, result per job) |

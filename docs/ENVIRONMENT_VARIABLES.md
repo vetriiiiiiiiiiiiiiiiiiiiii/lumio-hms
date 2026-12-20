@@ -35,6 +35,12 @@ through `/etc/lumio-hms/lumio-hms.env` on the server (docs/DEPLOYMENT.md), never
 | `STORAGE_DRIVER` | | `local` | File storage driver. Only `local` exists; an S3-compatible driver is planned and not built |
 | `STORAGE_LOCAL_DIR` | prod | `.local/storage` | Private folder for uploaded files (server: `/var/lib/lumio-hms/storage`; back it up) |
 | `ATTACHMENT_MAX_MB` | | `25` | Largest accepted upload (1–200 MB) |
+| `API_INSTANCES` | | `1` | Server only (read by `deploy.sh`): how many API processes to run on ports 4100, 4101, … behind nginx |
+| `REALTIME_ADAPTER` | | `local` | `postgres` shares live updates between API processes (PostgreSQL LISTEN/NOTIFY). Deploys set it to `postgres` |
+| `RATE_LIMIT_STORE` | | `memory` | `postgres` shares the sign-in rate limit between API processes. Deploys set it to `postgres` |
+| `DICOMWEB_URL` | | | Imaging archive (PACS) DICOMweb base URL, e.g. `https://pacs.example/dicom-web`. Unset = not connected |
+| `DICOMWEB_TOKEN` | | | Bearer token for the archive, if it needs one |
+| `DICOMWEB_VIEWER_URL` | | | Link to view a study; `{studyUid}` is replaced, e.g. `https://viewer.example/viewer?StudyInstanceUIDs={studyUid}` |
 | `SEED_ADMIN_PASSWORD` | dev only | | Password for demo seed users (`pnpm --filter @lumio/db seed:demo`) |
 | `ALLOW_DEMO_SEED` | | `false` | Must be `true` for the demo seed to run when `NODE_ENV=production` (prototype only) |
 | `TEST_DATABASE_URL` | CI only | | Use an existing PostgreSQL for e2e tests instead of the embedded one |

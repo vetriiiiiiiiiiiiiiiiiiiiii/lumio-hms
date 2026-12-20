@@ -16,9 +16,40 @@ SMS, WhatsApp, telephony and the voice bridge are **not connected** (no provider
 owner and hospital steps in docs/PILOT_READINESS.md (server setup, backups key, credentials, pen test,
 legal review, training).
 Server deploy is still waiting on the owner's one-time setup (docs/DEPLOYMENT.md).
+**Later items (2026-12-20):** saved PDF copies, more than one API server, one email for staff and patient,
+passkeys, offline mode (read-only), FHIR R4 export and the imaging archive connection: built and tested.
+ABDM and a real PACS are **not connected** (need accounts).
+Automated tests after these items: **4,561** (843 unit + 3,718 API e2e against real PostgreSQL), all passing;
+build, typecheck and lint pass for every package.
 Next: **owner steps in PILOT_READINESS.md**, then the pilot-blocking items in its section 6.
 
 Automated tests: **4,413** (799 unit + 3,614 API e2e against real PostgreSQL), plus the CI restore drill.
+
+## Later items log (2026-12-20)
+### Delivered
+* **More than one API server**: job leases (each background job runs on one server at a time), shared
+  live updates (Socket.IO PostgreSQL adapter) and shared sign-in rate limit; deploy runs `API_INSTANCES`
+  processes with rolling restarts behind an nginx upstream. Checked with two real processes: a booking on
+  one reached a live screen connected to the other.
+* **Saved PDF copies** (pdfkit, Noto Sans with Tamil and ₹): prescriptions, lab and scan reports,
+  invoices, receipts, discharge summaries, saved after commit by the outbox relay; corrections make new
+  versions, old ones kept; downloads logged; patient Documents page; "Saved copy" buttons in the app;
+  backfill run by every deploy.
+* **One email for staff and patient**: staff add a patient profile (password confirm); patients can be
+  invited as staff and keep their profile.
+* **Passkeys** as a second step (website directly; hospital app via browser approval with a matching
+  code). Tested with a software authenticator using real P-256 signatures.
+* **Offline mode** in the hospital app: read-only, in memory, with an "as of" banner; changes refused.
+* **FHIR R4 export** (staff and patient) and **DICOMweb** archive lookup on scan orders; ABDM reported
+  as not connected.
+### Fixes found while building
+* The WebAuthn library re-encodes a string challenge; challenges are now passed as bytes.
+* Document routes declared no permission (the route-inventory test caught it); they need `hospital.read`.
+* `setup-server.sh` re-runs used to overwrite the certbot HTTPS site; it now edits it in place.
+### Known limits
+* Offline mode cannot save anything and is lost when the app closes (by design, for shared computers).
+* Passkeys need a browser on the device; the app cannot do WebAuthn itself (its address is not the website's).
+* PACS lookup is tested only against a stand-in archive; ABDM is not built.
 
 ## Remaining items log (2026-12-20)
 ### Delivered

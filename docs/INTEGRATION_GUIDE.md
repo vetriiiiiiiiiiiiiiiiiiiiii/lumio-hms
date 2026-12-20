@@ -15,8 +15,9 @@ success.
 | Payment gateway | `PaymentGateway` | ⏳ Phase 5 | Gateway keys + webhook secret |
 | Object storage | `ObjectStorage` (S3 API) | ⏳ Phase 4 | Endpoint, bucket, keys |
 | Error monitoring | Sentry | ⏳ Phase 9 | `SENTRY_DSN` |
-| ABDM / FHIR | `InteroperabilityGateway` | ⏳ design only | ABDM sandbox credentials, HIP/HIU registration |
-| PACS / DICOM | `ImagingArchive` | ⏳ boundary only | PACS vendor details |
+| FHIR R4 export | `interop/fhir.ts` | ✅ Built and tested: staff and patient exports as FHIR R4 Bundles (core resources only) | None |
+| PACS / DICOM | `DicomWebClient` (`interop/dicomweb.ts`) | ✅ Study search (QIDO-RS) built and tested against a stand-in archive; 🔌 not connected to a real PACS | `DICOMWEB_URL`, optional `DICOMWEB_TOKEN`, `DICOMWEB_VIEWER_URL` |
+| ABDM (India's national health stack) | — | 🔌 Not connected; reported as such on `GET /platform/interop` | ABDM sandbox credentials, HIP/HIU registration, the ABDM FHIR profiles and certification |
 
 ## Email (Resend)
 `POST https://api.resend.com/emails` with a bearer key. Emails carry links only, never medical
@@ -36,3 +37,25 @@ To connect an SMS provider: implement `SmsProvider.send()` (map provider errors 
 `retryable`), register it in `notifications.module.ts` when `SMS_PROVIDER` names it, add the value to
 the `SMS_PROVIDER` enum in `common/config/env.ts`, and register DLT templates matching the hospital's
 SMS wording (`PUT /hospitals/:id/notifications/templates`, channel SMS, ≤ 320 characters).
+
+## Interoperability (2026-12-20)
+
+**FHIR R4 export.** `GET /hospitals/:id/patients/:patientId/fhir` (staff) and `GET /patients/me/fhir`
+(patient) return a `collection` Bundle: Patient (Lumio patient ID as the official identifier),
+Encounter per visit, vital signs as Observations with LOINC codes (blood pressure as a panel with
+systolic/diastolic components), Condition (ICD-10 when the doctor coded one), AllergyIntolerance,
+MedicationRequest per finalized prescription line, and DiagnosticReports for **released** lab and scan
+reports (lab results as Observations with flags and reference ranges). Every reference resolves inside
+the Bundle. It uses FHIR core only and does **not** claim ABDM/NDHM profiles; those need the ABDM
+specifications and certification.
+
+**Imaging archive (PACS).** Lumio HMS does not store or display DICOM images. With `DICOMWEB_URL` set, a
+scan order can look up the archive's studies by accession number (the Lumio order number, e.g.
+`LUM-RO-000001`) and patient ID (the Lumio patient ID). To make this work, configure the modality worklist
+or the radiographer's workflow so studies carry those two values. A viewer link appears when
+`DICOMWEB_VIEWER_URL` is set (e.g. an OHIF viewer). Untested against a real archive: test with the
+hospital's PACS vendor before relying on it.
+
+**ABDM.** Not built. Needs: ABDM sandbox client ID and secret, HIP (and if needed HIU) registration,
+the current ABDM FHIR profiles, consent-manager flows, and certification. The FHIR export above is the
+starting point for that work.

@@ -244,5 +244,29 @@ ENABLE + FORCE on every table with a `hospitalId` except the shared-by-design li
 sets the value per query/transaction (`common/prisma/prisma.service.ts`); the e2e suite runs as an
 ordinary role (`lumio_test_app`) so every test exercises the policies.
 
+## More than one API server (migration `20261220054713_multi_server`)
+* `job_leases`: one row per background job; a server runs a job only while it holds the lease
+  (`INSERT … ON CONFLICT … WHERE leasedUntil < now() OR holder = me`), so two servers never run the
+  same reminder or cleanup at once. Records the last run, result and server.
+* `rate_limit_hits`: shared sign-in rate limit. **UNLOGGED** (lost on a database crash, by design:
+  it is short-lived counting) with `CHECK (hits >= 0)`.
+* `socket_io_attachments`: large live-update messages for the Socket.IO PostgreSQL adapter.
+
+## Saved documents (migration `20261220055951_saved_documents`)
+* `documents`: one row per saved PDF (prescription, lab report, scan report, invoice, receipt,
+  discharge summary). `sourceKey` is unique per record state, so replayed events save nothing twice;
+  `(kind, sourceId, version)` unique. CHECKs: SHA-256 format, `version >= 1`, `sizeBytes > 0`.
+* Trigger `documents_guard`: no delete; only `status`/`statusChangedAt` may change, and only from
+  CURRENT to SUPERSEDED or CANCELLED (never back).
+* `document_access_logs`: every download (staff or patient), append-only by trigger.
+* Row-level security on `documents` (same hospital policy as the other tables).
+
+## Passkeys (migration `20261220084911_passkeys`)
+* `passkey_credentials`: WebAuthn public key, counter (`>= 0`), device type (CHECK), name. No private
+  key material is ever held by the server.
+* `passkey_challenges`: one-time challenges (`REGISTER`, `AUTHENTICATE`, `APP_SIGN_IN`). Link tokens and
+  poll secrets stored only as SHA-256 hashes. Trigger: `usedAt` is set once and never cleared; the
+  challenge, user and ceremony cannot be rewritten. CHECK `expiresAt > createdAt`.
+
 ## Planned (later migrations)
-Documents (stored generated PDFs) if hospitals need archived copies.
+None outstanding from the original plan; interoperability (FHIR, DICOMweb) reads existing tables.
