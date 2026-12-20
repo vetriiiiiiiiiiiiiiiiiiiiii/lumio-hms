@@ -5,7 +5,7 @@ import type { Hospital } from '../Workspace';
 
 interface Delivery { id: string; channel: string; status: string; destination: string | null; attempts: number; lastError: string | null; sentAt: string | null; nextAttemptAt: string | null; eventType: string; patient: string; createdAt: string }
 interface Log { providers: Record<string, boolean>; counts: Array<{ channel: string; status: string; count: number }>; items: Delivery[] }
-interface Tpl { eventType: string; default: { title: string; body: string }; overrides: Array<{ id: string; scope: 'hospital' | 'platform'; channel: string; subject: string | null; body: string; isActive: boolean; updatedAt: string }> }
+interface Tpl { eventType: string; default: { title: string; body: string }; overrides: Array<{ id: string; scope: 'hospital' | 'platform'; channel: string; subject: string | null; body: string; providerTemplateId?: string | null; providerLanguage?: string | null; providerParams?: string[]; isActive: boolean; updatedAt: string }> }
 
 const STATUS_STYLE: Record<string, string> = { SENT: 'bg-success/10 text-success', PENDING: 'bg-canvas text-ink', SENDING: 'bg-canvas text-ink', FAILED: 'bg-critical/10 text-critical', SKIPPED: 'bg-warning/10 text-warning' };
 const PLACEHOLDERS = ['patientFirstName', 'hospitalName', 'hospitalPhone', 'reference', 'date', 'time', 'doctorName', 'tokenNumber', 'amount', 'portalUrl'];
@@ -69,14 +69,14 @@ function DeliveryLog({ hospital }: { hospital: Hospital }) {
 
 function Templates({ hospital }: { hospital: Hospital }) {
   const [rows, setRows] = useState<Tpl[] | null>(null);
-  const [editing, setEditing] = useState<{ eventType: string; channel: string; subject: string; body: string } | null>(null);
+  const [editing, setEditing] = useState<{ eventType: string; channel: string; subject: string; body: string; providerTemplateId: string; providerLanguage: string; providerParams: string } | null>(null);
   const act = useAction();
   const base = `/hospitals/${hospital.hospitalId}/notifications/templates`;
   const load = useCallback(() => api<Tpl[]>(base).then(setRows).catch(act.setError), [base]);
   useEffect(() => { void load(); }, [load]);
   const open = (t: Tpl, channel = 'PORTAL') => {
     const o = t.overrides.find((x) => x.scope === 'hospital' && x.channel === channel);
-    setEditing({ eventType: t.eventType, channel, subject: o?.subject ?? t.default.title, body: o?.body ?? t.default.body });
+    setEditing({ eventType: t.eventType, channel, subject: o?.subject ?? t.default.title, body: o?.body ?? t.default.body, providerTemplateId: o?.providerTemplateId ?? '', providerLanguage: o?.providerLanguage ?? '', providerParams: (o?.providerParams ?? []).join(', ') });
   };
   return (
     <div className="space-y-3">
@@ -106,7 +106,15 @@ function Templates({ hospital }: { hospital: Hospital }) {
             {editing.channel !== 'SMS' && editing.channel !== 'WHATSAPP' ? <label className="block text-sm"><span className="mb-1 block font-medium">Title / subject</span><input className="field-input" value={editing.subject} onChange={(e) => setEditing({ ...editing, subject: e.target.value })} /></label> : null}
             <label className="block text-sm"><span className="mb-1 block font-medium">Message</span><textarea className="field-input" rows={4} value={editing.body} onChange={(e) => setEditing({ ...editing, body: e.target.value })} /></label>
             <p className="text-xs text-muted">You can use: {PLACEHOLDERS.map((p) => `{{${p}}}`).join(' ')}. Clinical details are not available to templates.</p>
-            <div className="flex justify-end"><button className="btn-primary" disabled={act.busy} onClick={() => void act.run(async () => { await api(base, { method: 'PUT', body: { eventType: editing.eventType, channel: editing.channel, subject: editing.channel === 'SMS' || editing.channel === 'WHATSAPP' ? undefined : editing.subject, body: editing.body } }); setEditing(null); await load(); })}>Save</button></div>
+            {editing.channel === 'SMS' || editing.channel === 'WHATSAPP' ? (
+              <div className="space-y-3 rounded-md border border-line p-3">
+                <p className="text-xs text-muted">{editing.channel === 'SMS' ? 'In India an SMS is delivered only from a DLT-registered template. Enter the MSG91 template id; nothing is sent without it.' : 'WhatsApp only delivers templates approved by Meta. Enter the approved template name and language; nothing is sent without it.'}</p>
+                <label className="block text-sm"><span className="mb-1 block font-medium">{editing.channel === 'SMS' ? 'MSG91 template id' : 'WhatsApp template name'}</span><input className="field-input font-mono" value={editing.providerTemplateId} onChange={(e) => setEditing({ ...editing, providerTemplateId: e.target.value })} /></label>
+                {editing.channel === 'WHATSAPP' ? <label className="block text-sm"><span className="mb-1 block font-medium">Language code</span><input className="field-input font-mono" placeholder="en, ta" value={editing.providerLanguage} onChange={(e) => setEditing({ ...editing, providerLanguage: e.target.value })} /></label> : null}
+                <label className="block text-sm"><span className="mb-1 block font-medium">Values for the template’s variables, in order</span><input className="field-input font-mono" placeholder="patientFirstName, hospitalName, reference" value={editing.providerParams} onChange={(e) => setEditing({ ...editing, providerParams: e.target.value })} /></label>
+              </div>
+            ) : null}
+            <div className="flex justify-end"><button className="btn-primary" disabled={act.busy} onClick={() => void act.run(async () => { await api(base, { method: 'PUT', body: { eventType: editing.eventType, channel: editing.channel, subject: editing.channel === 'SMS' || editing.channel === 'WHATSAPP' ? undefined : editing.subject, body: editing.body, ...(editing.channel === 'SMS' || editing.channel === 'WHATSAPP' ? { providerTemplateId: editing.providerTemplateId.trim() || undefined, providerLanguage: editing.providerLanguage.trim() || undefined, providerParams: editing.providerParams.split(',').map((x) => x.trim()).filter(Boolean) } : {}) } }); setEditing(null); await load(); })}>Save</button></div>
           </div>
         </Modal>
       ) : null}

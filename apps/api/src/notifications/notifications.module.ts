@@ -1,3 +1,5 @@
+import { APP_CONFIG, type AppConfig } from '../common/config/env';
+import { MetaWhatsAppProvider, Msg91SmsProvider } from './providers';
 import { Global, Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -18,8 +20,8 @@ import { OutboxWorker } from './outbox.worker';
   controllers: [PortalNotificationsController, HospitalNotificationsController, PlatformJobsController],
   providers: [
     { provide: EmailProvider, useClass: ResendEmailProvider },
-    { provide: SmsProvider, useClass: NotConnectedSmsProvider },
-    { provide: WhatsAppProvider, useClass: NotConnectedWhatsAppProvider },
+    { provide: SmsProvider, inject: [APP_CONFIG], useFactory: (c: AppConfig) => (c.SMS_PROVIDER === 'msg91' ? new Msg91SmsProvider(c) : new NotConnectedSmsProvider()) },
+    { provide: WhatsAppProvider, inject: [APP_CONFIG], useFactory: (c: AppConfig) => (c.WHATSAPP_PROVIDER === 'meta' ? new MetaWhatsAppProvider(c) : new NotConnectedWhatsAppProvider()) },
     { provide: OutboundVoiceProvider, useClass: NotConnectedVoiceProvider },
     RealtimeGateway,
     NotificationService,

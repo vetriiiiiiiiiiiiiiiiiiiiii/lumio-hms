@@ -3048,6 +3048,12 @@ model NotificationTemplate {
   subject     String?
   /// {{placeholders}} filled from safe fields only.
   body        String
+  /// SMS: the DLT-approved MSG91 template id. WhatsApp: the approved template name. India delivers only approved templates.
+  providerTemplateId String?
+  /// WhatsApp template language code, e.g. en or ta.
+  providerLanguage   String?
+  /// Placeholder names, in order, that fill the provider template's variables (safe fields only).
+  providerParams     String[]            @default([])
   isActive    Boolean             @default(true)
   updatedById String?             @db.Uuid
   createdAt   DateTime            @default(now()) @db.Timestamptz(3)

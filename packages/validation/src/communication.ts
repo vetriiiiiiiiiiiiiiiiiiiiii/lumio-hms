@@ -58,6 +58,11 @@ export const notificationTemplateSchema = z
     channel: notificationChannelSchema,
     subject: optText(150),
     body: text(1000).min(5),
+    /** SMS: DLT-approved MSG91 template id. WhatsApp: approved template name. */
+    providerTemplateId: z.string().trim().regex(/^[A-Za-z0-9_-]{1,100}$/, 'Letters, digits, _ and - only').optional(),
+    providerLanguage: z.string().regex(/^[a-z]{2}(_[A-Z]{2})?$/, 'A language code such as en, ta or en_US').optional(),
+    /** Which safe values fill the provider template's variables, in order. */
+    providerParams: z.array(z.enum(templatePlaceholders)).max(10).default([]),
     isActive: z.boolean().default(true),
   })
   .refine((v) => placeholderCheck(v.body) && (!v.subject || placeholderCheck(v.subject)), {

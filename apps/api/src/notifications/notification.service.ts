@@ -208,14 +208,15 @@ export class NotificationService {
   }
 
   /** Hospital override, then the platform default row, then the built-in wording. */
-  private async template(hospitalId: string | null, eventType: string, channel: NotificationChannel): Promise<{ title: string; subject?: string; body: string; overridden: boolean }> {
+  private async template(hospitalId: string | null, eventType: string, channel: NotificationChannel): Promise<{ title: string; subject?: string; body: string; overridden: boolean; provider?: { id: string; language?: string; params: string[] } }> {
     const rows = await this.prisma.notificationTemplate.findMany({
       where: { eventType, channel, isActive: true, OR: [{ hospitalId: null }, ...(hospitalId ? [{ hospitalId }] : [])] },
-      select: { hospitalId: true, subject: true, body: true },
+      select: { hospitalId: true, subject: true, body: true, providerTemplateId: true, providerLanguage: true, providerParams: true },
     });
     const row = rows.find((x) => x.hospitalId) ?? rows.find((x) => !x.hospitalId);
     const def = DEFAULT_TEMPLATES[eventType] ?? { title: 'Update from your hospital', body: 'There is an update in your patient portal.' };
-    return row ? { title: def.title, subject: row.subject ?? undefined, body: row.body, overridden: true } : { ...def, overridden: false };
+    const provider = row?.providerTemplateId ? { id: row.providerTemplateId, language: row.providerLanguage ?? undefined, params: row.providerParams } : undefined;
+    return row ? { title: def.title, subject: row.subject ?? undefined, body: row.body, overridden: true, provider } : { ...def, overridden: false };
   }
 
   // ───────────────────────── Delivery ─────────────────────────
@@ -273,7 +274,9 @@ export class NotificationService {
       const to = this.phoneOf(pat);
       const tpl = await this.template(n.hospitalId, n.eventType, d.channel);
       const text = `${tpl.overridden ? render(tpl.body, vars) : n.body} ${vars.portalUrl ?? ''}`.trim();
-      result = !to ? { status: 'NOT_CONFIGURED', reason: 'No phone number on file' } : await (d.channel === 'SMS' ? this.sms : this.whatsapp).send({ to, text, idempotencyKey: d.id });
+      // Only safe template fields fill the provider's variables (the same ones the text may use).
+      const template = tpl.provider ? { id: tpl.provider.id, language: tpl.provider.language, params: tpl.provider.params.map((k) => (vars as Record<string, string | undefined>)[k] ?? '') } : undefined;
+      result = !to ? { status: 'NOT_CONFIGURED', reason: 'No phone number on file' } : await (d.channel === 'SMS' ? this.sms : this.whatsapp).send({ to, text, template, idempotencyKey: d.id });
     } else if (d.channel === 'VOICE') {
       const to = this.phoneOf(pat);
       result = !to || !n.hospitalId
@@ -429,19 +432,19 @@ export class NotificationService {
     return Object.entries(DEFAULT_TEMPLATES).map(([eventType, def]) => ({
       eventType,
       default: def,
-      overrides: rows.filter((r) => r.eventType === eventType).map((r) => ({ id: r.id, scope: r.hospitalId ? 'hospital' : 'platform', channel: r.channel, subject: r.subject, body: r.body, isActive: r.isActive, updatedAt: r.updatedAt.toISOString() })),
+      overrides: rows.filter((r) => r.eventType === eventType).map((r) => ({ id: r.id, scope: r.hospitalId ? 'hospital' : 'platform', channel: r.channel, subject: r.subject, body: r.body, providerTemplateId: r.providerTemplateId, providerLanguage: r.providerLanguage, providerParams: r.providerParams, isActive: r.isActive, updatedAt: r.updatedAt.toISOString() })),
     }));
   }
 
   async saveTemplate(hospitalId: string, userId: string, input: NotificationTemplateInput) {
     return this.prisma.$transaction(async (tx) => {
       const cur = await tx.notificationTemplate.findFirst({ where: { hospitalId, eventType: input.eventType, channel: input.channel } });
-      const data = { subject: input.subject ?? null, body: input.body, isActive: input.isActive, updatedById: userId };
+      const data = { subject: input.subject ?? null, body: input.body, isActive: input.isActive, updatedById: userId, providerTemplateId: input.providerTemplateId ?? null, providerLanguage: input.providerLanguage ?? null, providerParams: input.providerParams };
       const t = cur
         ? await tx.notificationTemplate.update({ where: { id: cur.id }, data })
         : await tx.notificationTemplate.create({ data: { ...data, hospitalId, eventType: input.eventType, channel: input.channel } });
       await this.audit.record({ actorType: 'USER', actorUserId: userId, action: 'notification.template_saved', entityType: 'NotificationTemplate', entityId: t.id, hospitalId, metadata: { eventType: input.eventType, channel: input.channel } }, tx);
-      return { id: t.id, eventType: t.eventType, channel: t.channel, subject: t.subject, body: t.body, isActive: t.isActive };
+      return { id: t.id, eventType: t.eventType, channel: t.channel, subject: t.subject, body: t.body, isActive: t.isActive, providerTemplateId: t.providerTemplateId, providerLanguage: t.providerLanguage, providerParams: t.providerParams };
     });
   }
 

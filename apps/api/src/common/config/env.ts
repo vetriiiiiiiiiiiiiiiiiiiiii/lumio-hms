@@ -40,8 +40,14 @@ export const envSchema = z
     RATE_LIMIT_STORE: z.enum(['memory', 'postgres']).default('memory'),
     OUTBOX_POLL_MS: z.coerce.number().int().min(200).max(60_000).default(2000),
     /** SMS / WhatsApp / voice providers: no adapter is connected until credentials and DLT templates exist. */
-    SMS_PROVIDER: z.enum(['none']).default('none'),
-    WHATSAPP_PROVIDER: z.enum(['none']).default('none'),
+    SMS_PROVIDER: z.enum(['none', 'msg91']).default('none'),
+    MSG91_AUTH_KEY: z.string().optional().transform((v) => (v ? v : undefined)),
+    MSG91_API_URL: z.url().default('https://control.msg91.com'),
+    WHATSAPP_PROVIDER: z.enum(['none', 'meta']).default('none'),
+    /** Meta WhatsApp Cloud API: a permanent System User token and the business phone number's id. */
+    WHATSAPP_ACCESS_TOKEN: z.string().optional().transform((v) => (v ? v : undefined)),
+    WHATSAPP_PHONE_NUMBER_ID: z.string().regex(/^\d+$/).optional(),
+    WHATSAPP_API_URL: z.url().default('https://graph.facebook.com/v21.0'),
     TELEPHONY_PROVIDER: z.enum(['none']).default('none'),
     /** Shared secret for the voice media bridge (telephony + speech + language model) calling /voice/bridge. */
     VOICE_BRIDGE_TOKEN: z.string().min(32).optional().transform((v) => (v ? v : undefined)),
@@ -82,6 +88,12 @@ export const envSchema = z
     ATTACHMENT_MAX_MB: z.coerce.number().int().min(1).max(200).default(25),
   })
   .superRefine((env, ctx) => {
+    if (env.SMS_PROVIDER === 'msg91' && !env.MSG91_AUTH_KEY) ctx.addIssue({ code: 'custom', path: ['MSG91_AUTH_KEY'], message: 'required when SMS_PROVIDER=msg91' });
+    if (env.WHATSAPP_PROVIDER === 'meta') {
+      for (const k of ['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'] as const) {
+        if (!env[k]) ctx.addIssue({ code: 'custom', path: [k], message: 'required when WHATSAPP_PROVIDER=meta' });
+      }
+    }
     if (env.STORAGE_DRIVER === 's3') {
       for (const k of ['S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'] as const) {
         if (!env[k]) ctx.addIssue({ code: 'custom', path: [k], message: 'required when STORAGE_DRIVER=s3' });

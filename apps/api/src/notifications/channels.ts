@@ -9,8 +9,8 @@ export interface TextMessage {
   /** E.164 number. */
   to: string;
   text: string;
-  /** Provider template id (DLT template id for India SMS, approved template name for WhatsApp). */
-  templateId?: string;
+  /** The approved provider template and its filled values (India sends only approved templates). */
+  template?: { id: string; language?: string; params: string[] };
   /** Sent to the provider so a retry is not delivered twice. */
   idempotencyKey: string;
 }
