@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { APP_CONFIG, type AppConfig } from '../common/config/env';
 
@@ -118,6 +118,17 @@ class S3Driver implements Driver {
       throw e;
     }
   }
+  /** Every stored key (all pages). Throws if any page fails, so a partial list is never used. */
+  async keys(): Promise<string[]> {
+    const out: string[] = [];
+    let token: string | undefined;
+    do {
+      const r = await this.client.send(new ListObjectsV2Command({ Bucket: this.bucket, ContinuationToken: token }));
+      for (const o of r.Contents ?? []) if (o.Key && KEY.test(o.Key)) out.push(o.Key);
+      token = r.IsTruncated ? r.NextContinuationToken : undefined;
+    } while (token);
+    return out.sort();
+  }
 }
 
 function isNotFound(e: unknown) {
@@ -189,6 +200,49 @@ export class StorageService {
       }
     }
     return { copied, skipped, failed };
+  }
+
+  /**
+   * For the nightly backup when files live in S3: makes the local folder a copy of the bucket, so
+   * the existing encrypted archive of that folder covers them. Objects never change, so present
+   * files are kept; files no longer in the bucket (deleted by retention) are removed from the copy,
+   * unless that would remove more than half of it, which points at a wrong bucket instead.
+   */
+  async mirrorS3ToLocal(log: (m: string) => void = () => undefined): Promise<{ downloaded: number; kept: number; removed: number; failed: number }> {
+    if (this.driver.name !== 's3') throw new Error('Files are on this server already (STORAGE_DRIVER is not s3)');
+    const s3 = this.driver as S3Driver;
+    const remote = await s3.keys();
+    const local = new Set(await this.local.keys());
+    let downloaded = 0, kept = 0, removed = 0, failed = 0;
+    for (const key of remote) {
+      if (local.has(key)) {
+        kept++;
+        continue;
+      }
+      try {
+        const body = await s3.read(key);
+        if (!body) throw new Error('disappeared during the copy');
+        const chunks: Buffer[] = [];
+        for await (const c of body) chunks.push(Buffer.from(c as Uint8Array));
+        await this.local.write(key, Buffer.concat(chunks));
+        downloaded++;
+      } catch (e) {
+        failed++;
+        log(`${key}: ${(e as Error).message}`);
+      }
+    }
+    const inBucket = new Set(remote);
+    const gone = [...local].filter((k) => !inBucket.has(k));
+    if (gone.length && gone.length > Math.max(10, local.size / 2)) {
+      log(`Not removing ${gone.length} of ${local.size} local copies: the bucket lists far fewer files than expected. Check the S3 settings.`);
+      failed++;
+    } else {
+      for (const k of gone) {
+        await this.local.delete(k);
+        removed++;
+      }
+    }
+    return { downloaded, kept, removed, failed };
   }
 }
 

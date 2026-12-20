@@ -10,6 +10,7 @@ export class FakeS3 {
   readonly objects = new Map<string, { body: Buffer; headers: IncomingHttpHeaders }>();
   readonly requests: Array<{ method: string; url: string; headers: IncomingHttpHeaders }> = [];
   failNext = 0;
+  pageSize = 2;
   private server!: Server;
 
   async start(): Promise<string> {
@@ -27,7 +28,18 @@ export class FakeS3 {
           return xml(500, 'InternalError');
         }
         if (!String(req.headers.authorization ?? '').startsWith('AWS4-HMAC-SHA256 ')) return xml(403, 'AccessDenied');
-        const key = decodeURIComponent(new URL(req.url!, 'http://x').pathname.slice(1));
+        const url = new URL(req.url!, 'http://x');
+        const key = decodeURIComponent(url.pathname.slice(1));
+        if (req.method === 'GET' && url.searchParams.get('list-type') === '2') {
+          // ListObjectsV2, two keys per page so tests cover paging.
+          const bucket = key.replace(/\/$/, '');
+          const all = [...this.objects.keys()].filter((k) => k.startsWith(`${bucket}/`)).map((k) => k.slice(bucket.length + 1)).sort();
+          const start = Number(url.searchParams.get('continuation-token') ?? 0);
+          const page = all.slice(start, start + this.pageSize);
+          const more = start + this.pageSize < all.length;
+          res.writeHead(200, { 'Content-Type': 'application/xml' });
+          return res.end(`<?xml version="1.0"?><ListBucketResult><Name>${key}</Name><KeyCount>${page.length}</KeyCount><IsTruncated>${more}</IsTruncated>${more ? `<NextContinuationToken>${start + this.pageSize}</NextContinuationToken>` : ''}${page.map((k) => `<Contents><Key>${k}</Key><Size>1</Size></Contents>`).join('')}</ListBucketResult>`);
+        }
         const body = Buffer.concat(chunks);
         if (req.method === 'PUT') {
           if (req.headers['if-none-match'] === '*' && this.objects.has(key)) return xml(412, 'PreconditionFailed');

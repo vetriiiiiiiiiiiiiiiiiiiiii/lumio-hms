@@ -44,6 +44,7 @@ export class ReceptionistAgent {
     private readonly call: StartedCall,
     hmsTools: ToolSpec[],
     private readonly maxRounds = 6,
+    private readonly onUsage: (u: Anthropic.Beta.BetaUsage) => void = () => undefined,
   ) {
     const allowed = new Set(call.tools);
     this.tools = [
@@ -75,6 +76,7 @@ export class ReceptionistAgent {
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
       });
+      this.onUsage(res.usage);
       // Thinking and fallback blocks are passed back unchanged.
       this.messages.push({ role: 'assistant', content: res.content });
       const text = res.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map((b) => b.text).join(' ').trim();

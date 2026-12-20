@@ -14,13 +14,24 @@ const CALL_ID = '0b8f5a2e-7c3d-4e9a-8f1b-2c6d4e8a9b10';
 
 type Seen = { path: string; body: unknown; headers: IncomingMessage['headers'] };
 const listen = async (s: Server) => { await new Promise<void>((r) => s.listen(0, '127.0.0.1', r)); return `http://127.0.0.1:${(s.address() as AddressInfo).port}`; };
-const readBody = (req: IncomingMessage) => new Promise<unknown>((r) => { const c: Buffer[] = []; req.on('data', (d: Buffer) => c.push(d)); req.on('end', () => r(c.length ? JSON.parse(Buffer.concat(c).toString()) : undefined)); });
+const readBody = (req: IncomingMessage) => new Promise<unknown>((r) => {
+  const c: Buffer[] = [];
+  req.on('data', (d: Buffer) => c.push(d));
+  req.on('end', () => {
+    const raw = Buffer.concat(c);
+    if (!raw.length) return r(undefined);
+    // The recording upload is multipart; keep its bytes.
+    if (String(req.headers['content-type']).startsWith('multipart/')) return r(raw);
+    r(JSON.parse(raw.toString()));
+  });
+});
 
 describe('voice bridge (Exotel stream → speech → Claude → HMS tools)', () => {
   const hmsSeen: Seen[] = [];
   const claudeSeen: Seen[] = [];
   let claudeReplies: unknown[] = [];
   let hmsStartFails = false;
+  let flags = { recordCalls: false, keepTranscripts: false };
   const emergencyWords = 'chest pain';
   let hms: Server, claude: Server, bridge: Server;
   let bridgeUrl: string;
@@ -39,7 +50,7 @@ describe('voice bridge (Exotel stream → speech → Claude → HMS tools)', () 
       if (req.headers.authorization !== `Bearer ${'t'.repeat(40)}`) return send(401, { error: { code: 'UNAUTHORIZED' } });
       const u = req.url!;
       if (u === '/api/v1/voice/bridge/tools') return send(200, [{ name: 'get_available_slots', parameters: { $schema: 'x', type: 'object', properties: { doctorId: { type: 'string' } }, additionalProperties: false } }, { name: 'not_allowed_here', parameters: { type: 'object' } }]);
-      if (u === '/api/v1/voice/bridge/calls') return hmsStartFails ? send(409, { error: { code: 'VOICE_AGENT_DISABLED', message: 'off' } }) : send(201, { callId: CALL_ID, callNumber: 'LUM-CALL-000001', language: 'en', greeting: 'Hello, I am the AI virtual receptionist.', policy: ['You are an AI virtual receptionist.'], tools: ['get_available_slots'], recordCalls: false, keepTranscripts: true, timezone: 'Asia/Kolkata' });
+      if (u === '/api/v1/voice/bridge/calls') return hmsStartFails ? send(409, { error: { code: 'VOICE_AGENT_DISABLED', message: 'off' } }) : send(201, { callId: CALL_ID, callNumber: 'LUM-CALL-000001', language: 'en', greeting: 'Hello, I am the AI virtual receptionist.', policy: ['You are an AI virtual receptionist.'], tools: ['get_available_slots'], ...flags, timezone: 'Asia/Kolkata' });
       if (u.endsWith('/screen')) return send(201, String((body as { text: string }).text).includes(emergencyWords) ? { emergency: true, say: 'Please call 112 now.', transferTo: '+914400000000' } : { emergency: false });
       if (u.includes('/tools/get_available_slots')) return send(201, { ok: true, slots: ['2026-12-21T05:00:00.000Z'] });
       if (u.endsWith('/transfer')) return send(201, { transferTo: '+914400000000', say: 'Connecting you to our staff.' });
@@ -59,7 +70,8 @@ describe('voice bridge (Exotel stream → speech → Claude → HMS tools)', () 
       streamKey: KEY,
       deps: {
         hms: hmsClient, stt, tts, tools: () => hmsClient.tools(), log: () => undefined,
-        makeAgent: (call, t) => new ReceptionistAgent(client, 'claude-opus-5-5', hmsClient, call, t, 4),
+        makeAgent: (call, t, meter) => new ReceptionistAgent(client, 'claude-opus-5-5', hmsClient, call, t, 4, (u) => meter.model(u)),
+        rates: { usdInr: 100, claude: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }, sttPaisePerMinute: 50, ttsPaisePer10kChars: 1500, telephonyPaisePerMinute: 60 },
         silencePromptMs: 60_000, silencePromptsBeforeHangup: 2,
       },
     });
@@ -67,7 +79,7 @@ describe('voice bridge (Exotel stream → speech → Claude → HMS tools)', () 
     bridgeUrl = await listen(bridge);
   });
   afterAll(async () => { for (const s of [bridge, hms, claude]) await new Promise((r) => s.close(r)); });
-  beforeEach(() => { hmsSeen.length = 0; claudeSeen.length = 0; spoken.length = 0; heard.length = 0; hmsStartFails = false; });
+  beforeEach(() => { hmsSeen.length = 0; claudeSeen.length = 0; spoken.length = 0; heard.length = 0; hmsStartFails = false; flags = { recordCalls: false, keepTranscripts: false }; });
 
   const msg = (id: string, content: unknown[], stop: string) => ({ id, type: 'message', role: 'assistant', model: 'claude-opus-5-5', content, stop_reason: stop, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } });
 
@@ -116,8 +128,14 @@ describe('voice bridge (Exotel stream → speech → Claude → HMS tools)', () 
     const order = hmsSeen.map((s) => s.path.replace(`/api/v1/voice/bridge/calls/${CALL_ID}`, '')).filter((p) => !p.includes('transcript'));
     expect(order.indexOf('POST /screen')).toBeLessThan(order.indexOf('POST /tools/get_available_slots'));
     expect(hmsSeen.find((s) => s.path.includes('/tools/get_available_slots'))!.body).toEqual({ doctorId: 'd1' });
-    expect(hmsSeen.filter((s) => s.path.endsWith('/transcript')).map((s) => (s.body as { speaker: string }).speaker)).toEqual(['caller', 'agent', 'caller', 'agent']);
-    expect(hmsSeen.find((s) => s.path.endsWith('/end'))!.body).toMatchObject({ status: 'COMPLETED' });
+    // The hospital keeps no transcripts here, so nothing is asked and nothing is sent.
+    expect(hmsSeen.filter((s) => s.path.endsWith('/transcript') || s.path.endsWith('/consent') || s.path.endsWith('/recording'))).toEqual([]);
+    const end = hmsSeen.find((s) => s.path.endsWith('/end'))!.body as { status: string; costPaise: number; durationSeconds: number };
+    expect(end).toMatchObject({ status: 'COMPLETED' });
+    // Cost: one phone minute (60) + 117 characters spoken (17.6) + 3 model calls × (10 in + 5 out) tokens (4.2)
+    // + about a second and a half of caller speech recognised (~1.3).
+    expect(end.costPaise).toBeGreaterThanOrEqual(82);
+    expect(end.costPaise).toBeLessThanOrEqual(85);
 
     // What reached Claude: the right model, fast settings, fallbacks, only approved tools, the tool result.
     const first = claudeSeen[0]!;
@@ -188,5 +206,50 @@ describe('voice bridge (Exotel stream → speech → Claude → HMS tools)', () 
     expect((await fetch(`${bridgeUrl}/health`)).status).toBe(200);
     // A call the bridge never saw goes to a person.
     expect((await fetch(`${bridgeUrl}/exotel/after-bot?key=${KEY}&CallSid=unknown`)).status).toBe(200);
+  });
+
+  it('asks before keeping anything; a yes keeps the transcript and a mixed recording of both sides', async () => {
+    flags = { recordCalls: true, keepTranscripts: true };
+    utterances = ['Yes, that is fine', 'Is Dr Rao free tomorrow?'];
+    claudeReplies = [msg('m1', [{ type: 'text', text: 'Dr Rao is free at ten.' }], 'end_turn')];
+    await call({ sid: 'CA8', speech: 2 });
+    expect(spoken[1]).toBe('Before we continue: to help us improve our service, may we record this call and keep a written transcript? Please say yes or no.');
+    expect(spoken[2]).toBe('Thank you. How can I help you today?');
+    expect(hmsSeen.filter((s) => s.path.endsWith('/consent')).map((s) => s.body)).toEqual([{ type: 'RECORDING', granted: true }, { type: 'TRANSCRIPT', granted: true }]);
+    // The consent answer itself is not sent to the model or the transcript; the real question is.
+    expect(claudeSeen).toHaveLength(1);
+    expect(hmsSeen.filter((s) => s.path.endsWith('/transcript')).map((s) => s.body)).toEqual([
+      { seq: 0, speaker: 'caller', text: 'Is Dr Rao free tomorrow?' },
+      { seq: 1, speaker: 'agent', text: 'Dr Rao is free at ten.' },
+    ]);
+    const rec = hmsSeen.find((s) => s.path.endsWith('/recording'))!;
+    const body = rec.body as Buffer;
+    expect(rec.headers['content-type']).toMatch(/^multipart\/form-data/);
+    expect(body.includes(Buffer.from('RIFF'))).toBe(true);
+    expect(body.includes(Buffer.from('name="durationSeconds"'))).toBe(true);
+    // Uploaded before the call is closed off.
+    const paths = hmsSeen.map((s) => s.path);
+    expect(paths.findIndex((p) => p.endsWith('/recording'))).toBeLessThan(paths.findIndex((p) => p.endsWith('/end')));
+  });
+
+  it('a no, or no clear answer twice, keeps nothing', async () => {
+    flags = { recordCalls: true, keepTranscripts: false };
+    utterances = ['No thanks', 'Is Dr Rao free?'];
+    claudeReplies = [msg('m1', [{ type: 'text', text: 'Yes, at ten.' }], 'end_turn')];
+    await call({ sid: 'CA9', speech: 2 });
+    expect(spoken[1]).toContain('may we record this call?');
+    expect(spoken[2]).toBe('Understood, nothing from this call will be kept. How can I help you today?');
+    expect(hmsSeen.filter((s) => s.path.endsWith('/consent')).map((s) => s.body)).toEqual([{ type: 'RECORDING', granted: false }]);
+    expect(hmsSeen.some((s) => s.path.endsWith('/recording') || s.path.endsWith('/transcript'))).toBe(false);
+
+    hmsSeen.length = 0;
+    spoken.length = 0;
+    flags = { recordCalls: false, keepTranscripts: true };
+    utterances = ['What?', 'Hmm I am not sure', 'Is Dr Rao free?'];
+    claudeReplies = [msg('m2', [{ type: 'text', text: 'Yes, at ten.' }], 'end_turn')];
+    await call({ sid: 'CA10', speech: 3 });
+    expect(spoken).toContain('Sorry, please just say yes or no.');
+    expect(hmsSeen.filter((s) => s.path.endsWith('/consent')).map((s) => s.body)).toEqual([{ type: 'TRANSCRIPT', granted: false }]);
+    expect(hmsSeen.some((s) => s.path.endsWith('/transcript'))).toBe(false);
   });
 });

@@ -86,4 +86,41 @@ describe('S3-compatible file storage (e2e)', () => {
     expect(s3.objects.get(`lumio-private/${key}`)!.body.toString()).toBe('old file');
     expect(await storage.copyLocalToS3()).toEqual({ copied: 0, skipped: 1, failed: 0 });
   });
+
+  it('mirrors the bucket to the server disk for the nightly backup, across pages', async () => {
+    const { rm, readFile, readdir } = await import('node:fs/promises');
+    await rm(localDir, { recursive: true, force: true });
+    const inBucket = [...s3.objects.keys()].filter((k) => k.startsWith('lumio-private/')).map((k) => k.slice('lumio-private/'.length));
+    expect(inBucket.length).toBeGreaterThan(2); // more than one page
+    const first = await storage.mirrorS3ToLocal();
+    expect(first).toEqual({ downloaded: inBucket.length, kept: 0, removed: 0, failed: 0 });
+    for (const k of inBucket) expect((await readFile(join(localDir, k))).equals(s3.objects.get(`lumio-private/${k}`)!.body)).toBe(true);
+    expect(await storage.mirrorS3ToLocal()).toEqual({ downloaded: 0, kept: inBucket.length, removed: 0, failed: 0 });
+
+    // Retention deleted a file from the bucket: the backup copy goes too.
+    await storage.remove(inBucket[0]!);
+    expect(await storage.mirrorS3ToLocal()).toMatchObject({ removed: 1, failed: 0 });
+    await expect(readFile(join(localDir, inBucket[0]!))).rejects.toThrow();
+    void readdir;
+  });
+
+  it('never trusts a partial or suspicious bucket listing', async () => {
+    const { readdir } = await import('node:fs/promises');
+    const count = async () => (await readdir(localDir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).length;
+    // Extra local copies so the "remove more than half" guard has something to protect.
+    for (let i = 0; i < 12; i++) await storage.put('documents', Buffer.from(`f${i}`));
+    await storage.mirrorS3ToLocal();
+    const files = await count();
+    // A listing that keeps failing (the SDK retries): nothing local changes.
+    s3.failNext = 10;
+    await expect(storage.mirrorS3ToLocal()).rejects.toThrow();
+    s3.failNext = 0;
+    expect(await count()).toBe(files);
+    // The bucket suddenly lists nothing (wrong bucket or keys): local copies are kept, and it says so.
+    const all = new Map(s3.objects);
+    for (const k of all.keys()) if (k.startsWith('lumio-private/')) s3.objects.delete(k);
+    expect(await storage.mirrorS3ToLocal()).toMatchObject({ removed: 0, failed: 1 });
+    expect(await count()).toBe(files);
+    for (const [k, v] of all) s3.objects.set(k, v);
+  });
 });

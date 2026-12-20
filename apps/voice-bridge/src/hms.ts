@@ -38,5 +38,22 @@ export class HmsBridge {
   tool(callId: string, name: string, input: unknown) { return this.call<Record<string, unknown>>('POST', `/calls/${callId}/tools/${encodeURIComponent(name)}`, input ?? {}); }
   transfer(callId: string, reason: TransferReason, note?: string) { return this.call<{ transferTo: string; say: string }>('POST', `/calls/${callId}/transfer`, { reason, note }); }
   transcript(callId: string, seq: number, speaker: 'caller' | 'agent', text: string) { return this.call<unknown>('POST', `/calls/${callId}/transcript`, { seq, speaker, text: text.slice(0, 2000) }); }
+  consent(callId: string, type: 'RECORDING' | 'TRANSCRIPT', granted: boolean) { return this.call<unknown>('POST', `/calls/${callId}/consent`, { type, granted }); }
+  /** Uploads the call recording (only allowed after the caller agreed; the HMS checks again). */
+  async recording(callId: string, wav: Buffer, durationSeconds: number): Promise<void> {
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'call.wav');
+    form.append('durationSeconds', String(durationSeconds));
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl.replace(/\/$/, '')}/voice/bridge/calls/${callId}/recording`, { method: 'POST', headers: { Authorization: `Bearer ${this.token}` }, body: form, signal: AbortSignal.timeout(60_000) });
+    } catch (e) {
+      throw new HmsError(`HMS unreachable: ${(e as Error).message}`, 0);
+    }
+    if (!res.ok) {
+      const json = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+      throw new HmsError(json?.error?.message ?? `HMS ${res.status}`, res.status, json?.error?.code);
+    }
+  }
   end(callId: string, body: { status: 'COMPLETED' | 'FAILED' | 'ABANDONED'; durationSeconds?: number; errorCode?: string }) { return this.call<unknown>('POST', `/calls/${callId}/end`, body); }
 }

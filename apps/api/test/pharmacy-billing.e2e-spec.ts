@@ -789,7 +789,8 @@ describe('Pharmacy, inventory and billing (e2e)', () => {
           const again = await post(`/billing/invoices/${invoiceId}/refunds`, billing, { paymentId: cashPaymentId, amount: 100, method: 'CASH', reason: 'Dressing not done', idempotencyKey: k }).expect(201);
           expect(again.body.replayed).toBe(true);
           expect(await ctx.prisma.refund.count({ where: { invoiceId } })).toBe(1);
-          expect(await ctx.prisma.auditLog.count({ where: { action: 'billing.refund.completed' } })).toBe(1);
+          const refund = await ctx.prisma.refund.findFirstOrThrow({ where: { invoiceId } });
+          expect(await ctx.prisma.auditLog.count({ where: { action: 'billing.refund.completed', entityId: refund.id } })).toBe(1);
         });
 
         it('refuses refunds from people without refund rights', async () => {

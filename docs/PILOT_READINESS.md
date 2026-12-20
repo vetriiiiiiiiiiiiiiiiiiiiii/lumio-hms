@@ -34,7 +34,7 @@ and automated tests exist in this repository; the other columns are actions for 
 | MSG91 (DLT templates) + Meta WhatsApp (approved templates) | Text reminders | Adapters built and tested with stand-ins; need accounts and templates |
 | Exotel + Sarvam AI + Claude API | AI telephone receptionist, reminder calls | Voice bridge built and tested with stand-ins; needs accounts, flows and **real test calls in English and Tamil** |
 | Razorpay | Online payments | Built and tested with a stand-in; needs keys, webhook, and a test payment in test mode |
-| S3-compatible bucket | File storage off the server | Built and tested with a stand-in; optional |
+| S3-compatible bucket | File storage off the server | Built and tested with a stand-in; nightly backup includes it; optional |
 | Code-signing (Windows OV/EV, Apple Developer ID, Android keystore) | Warning-free installs, silent updates | Pipeline ready; add the GitHub secrets (docs/DEPLOYMENT.md §Installers) |
 
 ## 5. Safety, legal and people

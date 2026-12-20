@@ -2,6 +2,9 @@ import { BYTES_PER_MS, UtteranceDetector } from './audio';
 import type { ReceptionistAgent, AgentTurn } from './agent';
 import type { HmsBridge, Lang, StartedCall, ToolSpec, TransferReason } from './hms';
 import type { SpeechToText, TextToSpeech } from './speech';
+import { CONSENT_PHRASES, consentQuestion, yesOrNo, type ConsentType } from './consent';
+import { CostMeter, type CostRates } from './cost';
+import { CallRecorder } from './recorder';
 
 /** What the call session needs from the phone line (Exotel, or a test double). */
 export interface CallLine {
@@ -35,7 +38,8 @@ export interface SessionDeps {
   stt: SpeechToText;
   tts: TextToSpeech;
   tools: () => Promise<ToolSpec[]>;
-  makeAgent: (call: StartedCall, tools: ToolSpec[]) => ReceptionistAgent;
+  makeAgent: (call: StartedCall, tools: ToolSpec[], meter: CostMeter) => ReceptionistAgent;
+  rates?: CostRates;
   silencePromptMs: number;
   silencePromptsBeforeHangup: number;
   log: (msg: string, extra?: Record<string, unknown>) => void;
@@ -61,9 +65,16 @@ export class CallSession {
   private readonly startedAt = Date.now();
   private exchanged = false;
   private ended = false;
+  /** Waiting for the caller's yes or no to keeping a recording or transcript. */
+  private consentFor: ConsentType[] = [];
+  private consentAsks = 0;
+  private transcriptOk = false;
+  private recorder?: CallRecorder;
+  private readonly meter: CostMeter;
 
   constructor(private readonly line: CallLine, private readonly meta: CallMeta, private readonly d: SessionDeps) {
     this.lang = meta.language;
+    this.meter = new CostMeter(d.rates ?? { claude: {} });
     this.detector = new UtteranceDetector((pcm) => void this.onUtterance(pcm), () => this.onSpeechStart());
   }
 
@@ -73,8 +84,11 @@ export class CallSession {
     try {
       this.call = await this.d.hms.start({ hospitalId: this.meta.hospitalId, provider: 'exotel', providerCallId: this.meta.providerCallId, direction: this.meta.direction, callerNumber: this.meta.callerNumber, language: this.meta.language });
       this.lang = this.call.language;
-      this.agent = this.d.makeAgent(this.call, await this.d.tools());
+      this.agent = this.d.makeAgent(this.call, await this.d.tools(), this.meter);
       await this.say(this.meta.outboundScript ? `${this.call.greeting} ${this.meta.outboundScript}` : this.call.greeting);
+      // Nothing is recorded or kept until the caller agrees on this call.
+      this.consentFor = [...(this.call.recordCalls ? (['RECORDING'] as const) : []), ...(this.call.keepTranscripts ? (['TRANSCRIPT'] as const) : [])];
+      if (this.consentFor.length) await this.say(consentQuestion(this.lang, this.consentFor));
       this.armSilence();
     } catch (e) {
       // Receptionist off, HMS down, or speech failing: the caller goes to a person.
@@ -85,7 +99,9 @@ export class CallSession {
 
   /** Raw caller audio from the line. */
   audio(pcm: Buffer) {
-    if (!this.done) this.detector.push(pcm);
+    if (this.done) return;
+    this.recorder?.callerAudio(pcm);
+    this.detector.push(pcm);
   }
 
   /** The caller hung up or the line closed. */
@@ -95,7 +111,10 @@ export class CallSession {
     this.stop();
     if (!this.call) return;
     const durationSeconds = Math.round((Date.now() - this.startedAt) / 1000);
-    await this.d.hms.end(this.call.callId, { status: this.exchanged ? 'COMPLETED' : 'ABANDONED', durationSeconds }).catch((e) => this.d.log('end failed', { error: (e as Error).message }));
+    const wav = this.recorder?.wav();
+    if (wav && this.recorder) await this.d.hms.recording(this.call.callId, wav, this.recorder.seconds).catch((e) => this.d.log('recording upload failed', { error: (e as Error).message, callId: this.call?.callId }));
+    const costPaise = this.meter.paise(durationSeconds);
+    await this.d.hms.end(this.call.callId, { status: this.exchanged ? 'COMPLETED' : 'ABANDONED', durationSeconds, ...(costPaise !== undefined ? { costPaise } : {}) }).catch((e) => this.d.log('end failed', { error: (e as Error).message }));
   }
 
   private onSpeechStart() {
@@ -103,6 +122,7 @@ export class CallSession {
     if (this.playing) {
       // Barge-in: the caller talks over the receptionist, so stop speaking and listen.
       this.line.clear();
+      this.recorder?.cut();
       this.playing = false;
     }
   }
@@ -111,6 +131,7 @@ export class CallSession {
     if (this.done || this.busy || !this.call || !this.agent) return;
     this.busy = true;
     try {
+      this.meter.recognized(pcm);
       const text = await this.d.stt.transcribe(pcm, this.lang);
       if (!text) {
         if (++this.misses >= 3) return void (await this.handOver('NOT_UNDERSTOOD'));
@@ -120,7 +141,8 @@ export class CallSession {
       this.misses = 0;
       this.prompts = 0;
       this.exchanged = true;
-      void this.d.hms.transcript(this.call.callId, this.seq++, 'caller', text).catch(() => undefined);
+      if (this.consentFor.length) return void (await this.consentAnswer(text));
+      if (this.transcriptOk) void this.d.hms.transcript(this.call.callId, this.seq++, 'caller', text).catch(() => undefined);
 
       // Emergencies are screened by the HMS before the model sees the words.
       const screen = await this.d.hms.screen(this.call.callId, text);
@@ -131,7 +153,7 @@ export class CallSession {
 
       const turn: AgentTurn = await this.agent.reply(text);
       if (turn.say) {
-        void this.d.hms.transcript(this.call.callId, this.seq++, 'agent', turn.say).catch(() => undefined);
+        if (this.transcriptOk) void this.d.hms.transcript(this.call.callId, this.seq++, 'agent', turn.say).catch(() => undefined);
         await this.say(turn.say);
       }
       if (turn.transfer) return void (await this.handOver(turn.transfer.reason, turn.transfer.note, !turn.say));
@@ -146,6 +168,19 @@ export class CallSession {
       this.busy = false;
       this.armSilence();
     }
+  }
+
+  /** The caller's answer to the consent question. Unclear twice counts as no. */
+  private async consentAnswer(text: string) {
+    const answer = yesOrNo(text);
+    if (answer === undefined && ++this.consentAsks < 2) return this.say(CONSENT_PHRASES[this.lang].again);
+    const granted = answer === true;
+    const types = this.consentFor;
+    this.consentFor = [];
+    for (const type of types) await this.d.hms.consent(this.call!.callId, type, granted).catch((e) => this.d.log('consent record failed', { error: (e as Error).message }));
+    if (granted && types.includes('RECORDING')) this.recorder = new CallRecorder();
+    this.transcriptOk = granted && types.includes('TRANSCRIPT');
+    await this.say(CONSENT_PHRASES[this.lang][granted ? 'yes' : 'no']);
   }
 
   private async handOver(reason: TransferReason, note?: string, speak = true) {
@@ -164,7 +199,9 @@ export class CallSession {
 
   private async say(text: string) {
     if (this.done || !text) return;
+    this.meter.spoken(text);
     const pcm = await this.d.tts.synthesize(text, this.lang);
+    this.recorder?.agentAudio(pcm);
     this.playing = true;
     try {
       await this.line.play(pcm);

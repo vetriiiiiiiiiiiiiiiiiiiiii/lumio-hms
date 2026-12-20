@@ -85,6 +85,14 @@ through `/etc/lumio-hms/lumio-hms.env` on the server (docs/DEPLOYMENT.md), never
 | `SARVAM_API_KEY` | ✓ | | Sarvam AI key; `SARVAM_STT_MODEL`, `SARVAM_TTS_MODEL`, `SARVAM_TTS_SPEAKER`, `SARVAM_API_URL` optional |
 | `SILENCE_PROMPT_SECONDS` / `SILENCE_PROMPTS_BEFORE_HANGUP` | | `8` / `2` | "Are you still there?" timing |
 | `MAX_TOOL_ROUNDS` | | `6` | Model steps per caller sentence before handing over |
+| `COST_USD_INR` | for costs | | Rupees per US dollar, to convert Claude's prices |
+| `COST_CLAUDE_INPUT_USD_PER_MTOK` / `_OUTPUT_` / `_CACHE_READ_` / `_CACHE_WRITE_` | | `4` / `20` / `0.2` / `5` | Claude prices in US$ per million tokens (list prices of `claude-opus-5-5`; change if yours differ) |
+| `COST_STT_PAISE_PER_MINUTE` | for costs | | Speech recognition price, paise per minute of caller audio |
+| `COST_TTS_PAISE_PER_10K_CHARS` | for costs | | Speech synthesis price, paise per 10,000 characters |
+| `COST_TELEPHONY_PAISE_PER_MINUTE` | for costs | | Phone line price, paise per started minute |
 | `PORT` / `HOST` | | `4100` / `127.0.0.1` | The server unit sets port 4200 |
+
+A call's cost is sent to the dashboard only when every `COST_*` price is set; otherwise it shows no cost
+rather than a partial one.
 
 Reserved (not read yet): `REDIS_URL`.

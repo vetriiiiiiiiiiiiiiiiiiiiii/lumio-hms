@@ -28,6 +28,19 @@ export const configSchema = z
     SILENCE_PROMPTS_BEFORE_HANGUP: z.coerce.number().int().min(1).max(5).default(2),
     /** Model turns the receptionist may take for one caller utterance (tool calls included). */
     MAX_TOOL_ROUNDS: z.coerce.number().int().min(1).max(12).default(6),
+    /**
+     * Prices for the per-call cost shown on the AI receptionist dashboard. A cost is reported only
+     * when every price is set. Claude prices default to the published list price of the default
+     * model (US$ per million tokens); the others depend on your own contracts and have no default.
+     */
+    COST_USD_INR: z.coerce.number().positive().optional(),
+    COST_CLAUDE_INPUT_USD_PER_MTOK: z.coerce.number().min(0).default(4),
+    COST_CLAUDE_OUTPUT_USD_PER_MTOK: z.coerce.number().min(0).default(20),
+    COST_CLAUDE_CACHE_READ_USD_PER_MTOK: z.coerce.number().min(0).default(0.2),
+    COST_CLAUDE_CACHE_WRITE_USD_PER_MTOK: z.coerce.number().min(0).default(5),
+    COST_STT_PAISE_PER_MINUTE: z.coerce.number().min(0).optional(),
+    COST_TTS_PAISE_PER_10K_CHARS: z.coerce.number().min(0).optional(),
+    COST_TELEPHONY_PAISE_PER_MINUTE: z.coerce.number().min(0).optional(),
   })
   .superRefine((env, ctx) => {
     if (env.SPEECH_PROVIDER === 'sarvam' && !env.SARVAM_API_KEY) ctx.addIssue({ code: 'custom', path: ['SARVAM_API_KEY'], message: 'required when SPEECH_PROVIDER=sarvam' });

@@ -12,7 +12,8 @@
     "test": "jest --config jest.unit.config.js",
     "test:e2e": "jest --config jest.e2e.config.js --runInBand",
     "documents:backfill": "node dist/documents/backfill.js",
-    "storage:copy-to-s3": "node dist/storage/copy-to-s3.js"
+    "storage:copy-to-s3": "node dist/storage/copy-to-s3.js",
+    "storage:mirror-from-s3": "node dist/storage/mirror-from-s3.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1194.0",

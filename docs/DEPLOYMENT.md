@@ -206,5 +206,8 @@ Add the variables in docs/ENVIRONMENT_VARIABLES.md to `/etc/lumio-hms/lumio-hms.
 `https://hms.lumiodigital.store/api/v1/payments/razorpay/webhook` with events `payment.captured`,
 `payment.failed`, `order.paid`, and the same secret as `RAZORPAY_WEBHOOK_SECRET`. S3: run
 `sudo -u lumio bash -c "set -a; . /etc/lumio-hms/lumio-hms.env; set +a; cd /opt/lumio-hms && corepack pnpm --filter @lumio/api storage:copy-to-s3"`
-with the `S3_*` values set, then set `STORAGE_DRIVER=s3` and restart. Backups still copy the local
-folder; with S3, use the bucket's own versioning or replication.
+with the `S3_*` values set, then set `STORAGE_DRIVER=s3` and restart. With `STORAGE_DRIVER=s3`, the nightly
+backup first copies the bucket into `STORAGE_LOCAL_DIR` (`storage:mirror-from-s3`, as the `lumio` user)
+and archives that folder as before; a failed copy fails the backup. The copy drops files the bucket no
+longer has (retention), but refuses to drop more than half of them at once (a wrong bucket or keys).
+Keep enough disk for a full copy of the bucket, and bucket versioning is still worth turning on.

@@ -23,11 +23,34 @@ ABDM and a real PACS are **not connected** (need accounts).
 **Provider connections and offline saving (2026-12-20):** S3 storage, Razorpay online payments, MSG91
 SMS, Meta WhatsApp, the AI receptionist voice bridge (Exotel + Sarvam + Claude), Exotel reminder calls,
 and limited offline saving (vitals, nursing notes, doses): built and tested against stand-ins.
-Automated tests now: **4,619** (867 unit + 3,752 API e2e against real PostgreSQL), all passing;
+**Voice consent, call costs, S3 in backups (2026-12-20):** the receptionist asks before keeping a
+recording or transcript; each call's cost is reported; the nightly backup copies the S3 bucket.
+Automated tests now: **4,652** (898 unit + 3,754 API e2e against real PostgreSQL), all passing;
 build, typecheck and lint pass for every package (37 turbo tasks).
 Next: **owner steps in PILOT_READINESS.md**, then the pilot-blocking items in its section 6.
 
 Automated tests: **4,413** (799 unit + 3,614 API e2e against real PostgreSQL), plus the CI restore drill.
+
+## Voice consent, call costs and S3 backups log (2026-12-20)
+### Delivered
+* **Consent on the call**: when the hospital keeps recordings or transcripts, the receptionist asks after
+  the greeting; only a clear yes (English or Tamil) counts; no, doubt or two unclear answers = no;
+  recorded as `VoiceCallConsent`. Nothing is transcribed or recorded before a yes; the answer itself is
+  not kept and never reaches the model.
+* **Recordings**: both sides mixed into one 8 kHz WAV (receptionist speech cut where the caller
+  interrupted, 30 min max), uploaded at the end of the call; the HMS re-checks consent and retention.
+* **Call costs**: Claude tokens, speech seconds/characters and phone minutes priced from `COST_*`
+  settings and sent with the call's end; no cost is reported unless every price is set.
+* **S3 in the nightly backup**: `storage:mirror-from-s3` copies the bucket into the local folder that is
+  archived; a failed copy fails the backup; it refuses to drop more than half the copy at once.
+### Tests
+* Bridge unit tests 17 → 48 (consent wording and yes/no in English and Tamil, recording mix and cut,
+  cost arithmetic, consent yes/no/unclear calls end to end). S3 e2e 5 → 7 (paging, failures, wrong bucket).
+* Fixed a test that counted refund audit entries across the whole database and failed only when the
+  online-payments suite ran first.
+### Not verified
+* Real calls: whether callers understand the consent question, and Tamil yes/no recognition.
+* The backup's S3 copy on the real server (`setpriv`, disk space for a full copy).
 
 ## Provider connections log (2026-12-20)
 ### Delivered
@@ -59,7 +82,7 @@ Automated tests: **4,413** (799 unit + 3,614 API e2e against real PostgreSQL), p
 * The voice bridge needs real calls in English and Tamil (latency, recognition, interruptions).
 * `setup-server.sh` inserts the nginx `/voice/` include with GNU sed; not run on the real server.
 * Offline entries are lost if the window is closed anyway (by design: nothing on disk).
-* With S3, the nightly backup does not copy the bucket; use bucket versioning/replication.
+* (Fixed later the same day: the nightly backup now copies the S3 bucket first.)
 
 ## Later items log (2026-12-20)
 ### Delivered

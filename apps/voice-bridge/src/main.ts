@@ -23,7 +23,14 @@ const { server } = createBridgeServer({
   streamKey: config.BRIDGE_STREAM_KEY,
   deps: {
     hms, stt: speech, tts: speech, tools, log,
-    makeAgent: (call, t) => new ReceptionistAgent(claude, config.ANTHROPIC_MODEL, hms, call, t, config.MAX_TOOL_ROUNDS),
+    makeAgent: (call, t, meter) => new ReceptionistAgent(claude, config.ANTHROPIC_MODEL, hms, call, t, config.MAX_TOOL_ROUNDS, (u) => meter.model(u)),
+    rates: {
+      usdInr: config.COST_USD_INR,
+      claude: { input: config.COST_CLAUDE_INPUT_USD_PER_MTOK, output: config.COST_CLAUDE_OUTPUT_USD_PER_MTOK, cacheRead: config.COST_CLAUDE_CACHE_READ_USD_PER_MTOK, cacheWrite: config.COST_CLAUDE_CACHE_WRITE_USD_PER_MTOK },
+      sttPaisePerMinute: config.COST_STT_PAISE_PER_MINUTE,
+      ttsPaisePer10kChars: config.COST_TTS_PAISE_PER_10K_CHARS,
+      telephonyPaisePerMinute: config.COST_TELEPHONY_PAISE_PER_MINUTE,
+    },
     silencePromptMs: config.SILENCE_PROMPT_SECONDS * 1000,
     silencePromptsBeforeHangup: config.SILENCE_PROMPTS_BEFORE_HANGUP,
   },

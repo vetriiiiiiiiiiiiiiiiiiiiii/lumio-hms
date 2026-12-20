@@ -15,6 +15,16 @@ server-side refusal fallbacks) in a manual tool loop limited to the HMS tools pl
 set, no call reaches the AI and the admin screen says "Not connected". Real test calls in English and
 Tamil are required before go-live (latency, Tamil recognition quality, interruptions, transfers).
 
+**Consent, recordings and costs (2026-12-20).** When the hospital keeps recordings or transcripts, the
+receptionist asks right after the greeting ("may we record this call and keep a written transcript?
+Please say yes or no"). Only a clear yes (English or Tamil) counts; a no, doubt ("not sure") or two
+unclear answers count as no, and the answer is recorded as `VoiceCallConsent`. Until a yes, nothing is
+transcribed into the HMS and nothing is recorded; the consent answer itself is not kept. With a yes to
+recording, both sides are mixed into one 8 kHz WAV (the receptionist's speech cut where the caller
+interrupted, 30 minutes at most) and uploaded when the call ends; the HMS checks the consent again and
+deletes it after the hospital's retention period. Each call's cost (Claude tokens, speech seconds and
+characters, phone minutes) is sent with the call's end when all prices are configured.
+
 ## Components
 ```
 Caller ─► Cloud telephony (Exotel / Knowlarity) ─► audio stream
