@@ -84,7 +84,7 @@ describe('voice bridge (Exotel stream → speech → Claude → HMS tools)', () 
   const msg = (id: string, content: unknown[], stop: string) => ({ id, type: 'message', role: 'assistant', model: 'claude-opus-5-5', content, stop_reason: stop, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } });
 
   /** A simulated Exotel call: say each utterance as speech, echo marks, collect what the bridge does. */
-  async function call(opts: { sid: string; speech: number; from?: string; key?: string; waitFor?: () => boolean }) {
+  async function call(opts: { sid: string; speech: number; from?: string; key?: string; waitFor?: () => boolean; echoMarks?: number }) {
     const ws = new WebSocket(`${bridgeUrl.replace('http', 'ws')}/exotel/stream?key=${opts.key ?? KEY}&hospital=${HOSPITAL}&lang=en`);
     const events: Array<{ event: string; mark?: { name: string } }> = [];
     const closed = new Promise<number>((r) => ws.on('close', (code) => r(code)));
@@ -92,7 +92,8 @@ describe('voice bridge (Exotel stream → speech → Claude → HMS tools)', () 
     ws.on('message', (raw) => {
       const m = JSON.parse(raw.toString());
       events.push(m);
-      if (m.event === 'mark') ws.send(JSON.stringify({ event: 'mark', mark: { name: m.mark.name } }));
+      // echoMarks: the caller "hears" only that many clips, then hangs up while the next one plays.
+      if (m.event === 'mark' && (opts.echoMarks === undefined || events.filter((e) => e.event === 'mark').length <= opts.echoMarks)) ws.send(JSON.stringify({ event: 'mark', mark: { name: m.mark.name } }));
     });
     ws.send(JSON.stringify({ event: 'connected' }));
     ws.send(JSON.stringify({ event: 'start', start: { stream_sid: `MZ${opts.sid}`, call_sid: opts.sid, from: opts.from ?? '09876543210', to: '04440000000' } }));
@@ -251,5 +252,12 @@ describe('voice bridge (Exotel stream → speech → Claude → HMS tools)', () 
     expect(spoken).toContain('Sorry, please just say yes or no.');
     expect(hmsSeen.filter((s) => s.path.endsWith('/consent')).map((s) => s.body)).toEqual([{ type: 'TRANSCRIPT', granted: false }]);
     expect(hmsSeen.some((s) => s.path.endsWith('/transcript'))).toBe(false);
+  });
+
+  it('still connects to staff when the line closes during the hold message', async () => {
+    utterances = ['', '', ''];
+    // Greeting and two "sorry" prompts are heard; the stream stops while the hold message is playing.
+    const r = await call({ sid: 'CA11', speech: 3, echoMarks: 3 });
+    expect(r.afterBot).toBe(200);
   });
 });

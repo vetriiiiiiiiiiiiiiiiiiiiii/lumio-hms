@@ -25,7 +25,7 @@ SMS, Meta WhatsApp, the AI receptionist voice bridge (Exotel + Sarvam + Claude),
 and limited offline saving (vitals, nursing notes, doses): built and tested against stand-ins.
 **Voice consent, call costs, S3 in backups (2026-12-20):** the receptionist asks before keeping a
 recording or transcript; each call's cost is reported; the nightly backup copies the S3 bucket.
-Automated tests now: **4,652** (898 unit + 3,754 API e2e against real PostgreSQL), all passing;
+Automated tests now: **4,653** (899 unit + 3,754 API e2e against real PostgreSQL), all passing;
 build, typecheck and lint pass for every package (37 turbo tasks).
 Next: **owner steps in PILOT_READINESS.md**, then the pilot-blocking items in its section 6.
 
@@ -48,6 +48,10 @@ Automated tests: **4,413** (799 unit + 3,614 API e2e against real PostgreSQL), p
   cost arithmetic, consent yes/no/unclear calls end to end). S3 e2e 5 → 7 (paging, failures, wrong bucket).
 * Fixed a test that counted refund audit entries across the whole database and failed only when the
   online-payments suite ran first.
+* Found by CI: if the line closed while the receptionist was saying "connecting you to our staff",
+  the call was remembered as "hang up". The handover decision is now stored before that message
+  (also for emergencies and model-requested transfers); new test "still connects to staff when the
+  line closes during the hold message" (fails without the fix). Bridge tests: 49.
 ### Not verified
 * Real calls: whether callers understand the consent question, and Tamil yes/no recognition.
 * The backup's S3 copy on the real server (`setpriv`, disk space for a full copy).

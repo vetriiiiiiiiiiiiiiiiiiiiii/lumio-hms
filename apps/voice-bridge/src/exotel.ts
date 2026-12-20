@@ -60,6 +60,10 @@ export class ExotelLine implements CallLine {
     this.marks.get(name)?.();
   }
 
+  decide(transfer: boolean) {
+    this.onFinish(transfer);
+  }
+
   finish(transfer: boolean) {
     this.onFinish(transfer);
     for (const done of [...this.marks.values()]) done();

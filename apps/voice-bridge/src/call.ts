@@ -14,6 +14,8 @@ export interface CallLine {
   clear(): void;
   /** Ends the AI part of the call; transfer means the phone flow connects the caller to staff. */
   finish(transfer: boolean): void;
+  /** Records the outcome early (before a goodbye or hold message), so a line that drops meanwhile still gets it. */
+  decide(transfer: boolean): void;
 }
 
 export interface CallMeta { hospitalId: string; providerCallId: string; direction: 'INBOUND' | 'OUTBOUND'; callerNumber?: string; language: Lang; outboundScript?: string }
@@ -147,11 +149,13 @@ export class CallSession {
       // Emergencies are screened by the HMS before the model sees the words.
       const screen = await this.d.hms.screen(this.call.callId, text);
       if (screen.emergency) {
+        this.line.decide(true);
         await this.say(screen.say);
         return this.end(true);
       }
 
       const turn: AgentTurn = await this.agent.reply(text);
+      if (turn.transfer) this.line.decide(true);
       if (turn.say) {
         if (this.transcriptOk) void this.d.hms.transcript(this.call.callId, this.seq++, 'agent', turn.say).catch(() => undefined);
         await this.say(turn.say);
@@ -185,6 +189,7 @@ export class CallSession {
 
   private async handOver(reason: TransferReason, note?: string, speak = true) {
     if (this.done) return;
+    this.line.decide(true);
     let say: string | undefined;
     if (this.call) {
       try {
