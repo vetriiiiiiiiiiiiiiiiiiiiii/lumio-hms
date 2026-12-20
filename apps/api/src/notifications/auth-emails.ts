@@ -39,6 +39,16 @@ export function staffInvitationEmail(to: string, name: string, hospitalName: str
   };
 }
 
+export function staffAccessAddedEmail(to: string, name: string, hospitalName: string, url: string): EmailMessage {
+  return {
+    to,
+    template: 'staff_access_added',
+    subject: `You now have staff access at ${hospitalName} on Lumio HMS`,
+    html: layout('Staff access added', `Hello ${escape(name)}, an administrator at ${escape(hospitalName)} gave your existing Lumio account staff access. Sign in to the Lumio HMS hospital app with your usual email and password. If you did not expect this, contact the hospital.`, url, 'Open Lumio HMS'),
+    text: `Hello ${name}, an administrator at ${hospitalName} gave your existing Lumio account staff access. Sign in to the Lumio HMS hospital app with your usual email and password: ${url}. If you did not expect this, contact the hospital.`,
+  };
+}
+
 export function emailVerificationEmail(to: string, name: string, url: string): EmailMessage {
   return {
     to,

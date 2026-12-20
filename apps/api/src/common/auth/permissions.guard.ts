@@ -49,8 +49,10 @@ export class PermissionsGuard implements CanActivate {
       }
 
       case 'self': {
-        if (auth.userType !== 'PATIENT') throw Errors.forbidden();
+        // Patient self-service needs the PATIENT role, which comes with a patient profile. Staff and
+        // platform accounts that added a patient profile have it too (one email for both).
         const perms = await this.access.selfPermissions(auth.userId);
+        if (perms.size === 0) throw Errors.forbidden('This account has no patient profile', 'NO_PATIENT_PROFILE');
         this.requireAll(perms, rule.permissions);
         req.selfPermissions = perms;
         return true;

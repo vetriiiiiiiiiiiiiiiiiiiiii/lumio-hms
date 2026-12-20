@@ -58,3 +58,13 @@ export const patientRegistrationSchema = z.object({
   acceptTerms: z.literal(true, { message: 'You must accept the terms and privacy notice' }),
 });
 export type PatientRegistrationInput = z.infer<typeof patientRegistrationSchema>;
+
+/** A staff or platform account adds a patient profile to itself (one email for both). */
+export const addPatientProfileSchema = z.object({
+  /** The account's current password, to confirm it is really the owner. */
+  password: z.string().min(1).max(200),
+  phone: phoneSchema,
+  dateOfBirth: birthDateSchema,
+  acceptTerms: z.literal(true, { message: 'You must accept the terms and privacy notice' }),
+});
+export type AddPatientProfileInput = z.infer<typeof addPatientProfileSchema>;

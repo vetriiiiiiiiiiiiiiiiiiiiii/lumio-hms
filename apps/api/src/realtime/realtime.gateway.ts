@@ -44,9 +44,10 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       const session = await this.liveSession(claims.sid, claims.sub);
       if (!session) throw new Error('session ended');
       const data: SocketData = { userId: claims.sub, sessionId: claims.sid, userType: session.userType, patientId: null, expiresAt: claims.exp * 1000 };
-      if (session.userType === 'PATIENT') {
-        const acct = await this.prisma.patientPortalAccount.findUnique({ where: { userId: claims.sub }, select: { patientId: true } });
-        if (!acct) throw new Error('no patient record');
+      // A patient profile (patients, and staff who added one) gets its own notification room.
+      const acct = await this.prisma.patientPortalAccount.findUnique({ where: { userId: claims.sub }, select: { patientId: true } });
+      if (session.userType === 'PATIENT' && !acct) throw new Error('no patient record');
+      if (acct) {
         data.patientId = acct.patientId;
         await socket.join(`p:${acct.patientId}`);
       }

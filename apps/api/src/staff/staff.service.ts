@@ -8,7 +8,7 @@ import { Errors } from '../common/http/app-exception';
 import type { AuthContext, ClientInfo, HospitalScope } from '../common/http/request-context';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { EmailProvider } from '../notifications/email.provider';
-import { staffInvitationEmail } from '../notifications/auth-emails';
+import { staffAccessAddedEmail, staffInvitationEmail } from '../notifications/auth-emails';
 import { Inject } from '@nestjs/common';
 import { APP_CONFIG, type AppConfig } from '../common/config/env';
 
@@ -86,9 +86,12 @@ export class StaffService {
 
   async create(scope: HospitalScope, actor: AuthContext, input: CreateStaffInput, client: ClientInfo) {
     const existingUser = await this.prisma.user.findUnique({ where: { email: input.email } });
-    if (existingUser && existingUser.userType !== 'STAFF') {
-      throw Errors.conflict('This email belongs to a non-staff account. Use a work email.', 'EMAIL_IN_USE_BY_OTHER_ACCOUNT_TYPE');
+    // One email for staff and patient: an existing patient account becomes a staff account and keeps its
+    // patient profile. Platform (Lumio) accounts stay separate.
+    if (existingUser && existingUser.userType === 'PLATFORM') {
+      throw Errors.conflict('This email belongs to a Lumio platform account. Use another email.', 'EMAIL_IN_USE_BY_OTHER_ACCOUNT_TYPE');
     }
+    if (existingUser && existingUser.status === 'DISABLED') throw Errors.conflict('This account is disabled', 'ACCOUNT_DISABLED');
     if (existingUser) {
       const already = await this.prisma.staff.findUnique({ where: { userId_hospitalId: { userId: existingUser.id, hospitalId: scope.hospitalId } } });
       if (already) throw Errors.conflict('This person is already staff at this hospital', 'STAFF_EXISTS');
@@ -101,6 +104,7 @@ export class StaffService {
     }
 
     const result = await this.prisma.$transaction(async (tx) => {
+      if (existingUser?.userType === 'PATIENT') await tx.user.update({ where: { id: existingUser.id }, data: { userType: 'STAFF' } });
       const user =
         existingUser ??
         (await tx.user.create({
@@ -128,7 +132,7 @@ export class StaffService {
         {
           actorType: 'USER', actorUserId: actor.userId, action: 'staff.created', entityType: 'Staff', entityId: staff.id,
           hospitalId: scope.hospitalId, organizationId: scope.organizationId, accessVia: scope.via,
-          metadata: { userId: user.id, roles: roles.map((r) => r.code), newUser: !existingUser }, ...client,
+          metadata: { userId: user.id, roles: roles.map((r) => r.code), newUser: !existingUser, ...(existingUser?.userType === 'PATIENT' ? { fromPatientAccount: true } : {}) }, ...client,
         },
         tx,
       );
@@ -142,6 +146,11 @@ export class StaffService {
       const sent = await this.email.send(
         staffInvitationEmail(result.user.email, result.user.fullName, hospital.name, `${this.config.STAFF_APP_URL}/reset-password?token=${token}`, INVITE_TTL_HOURS),
       );
+      invitationEmailSent = sent.status === 'SENT';
+    } else {
+      // An existing account (staff elsewhere, or a patient): tell them, so the change is never silent.
+      const hospital = await this.prisma.hospital.findUniqueOrThrow({ where: { id: scope.hospitalId }, select: { name: true } });
+      const sent = await this.email.send(staffAccessAddedEmail(result.user.email, result.user.fullName, hospital.name, this.config.STAFF_APP_URL));
       invitationEmailSent = sent.status === 'SENT';
     }
     return { staffId: result.staff.id, userId: result.user.id, invitationEmailSent };

@@ -10,6 +10,7 @@ import {
   mfaLoginSchema,
   mfaRecoveryRegenerateSchema,
   patientRegistrationSchema,
+  addPatientProfileSchema,
   refreshSchema,
   resetPasswordSchema,
   verifyEmailSchema,
@@ -87,6 +88,15 @@ export class AuthController {
   @ApiZodBody(patientRegistrationSchema)
   register(@ZodBody(patientRegistrationSchema) body: z.output<typeof patientRegistrationSchema>, @ReqCtx() req: AppRequest) {
     return this.auth.registerPatient(body, clientInfo(req));
+  }
+
+  @Post('me/patient-profile')
+  @Authenticated()
+  @AuthRateLimit()
+  @ApiOperation({ summary: 'Add a patient profile to this (staff or platform) account: one email for both. Needs the current password.' })
+  @ApiZodBody(addPatientProfileSchema)
+  addPatientProfile(@ZodBody(addPatientProfileSchema) body: z.output<typeof addPatientProfileSchema>, @CurrentAuth() auth: AuthContext, @ReqCtx() req: AppRequest) {
+    return this.auth.addPatientProfile(auth, body, clientInfo(req));
   }
 
   @Post('password/forgot')

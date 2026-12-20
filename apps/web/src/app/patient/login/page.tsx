@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { LoginResponse, MeResponse } from '@lumio/types';
 import { AuthShell } from '@/components/auth-shell';
 import { Field, FormError } from '@/components/form';
-import { api, ApiError, setAccessToken } from '@/lib/api';
+import { api, setAccessToken } from '@/lib/api';
 
 export default function PatientLoginPage() {
   const [step, setStep] = useState<'credentials' | 'mfa' | 'forgot' | 'forgot-sent'>('credentials');
@@ -24,12 +24,8 @@ export default function PatientLoginPage() {
     }
     setAccessToken(res.accessToken);
     const me = await api<MeResponse>('/auth/me');
-    if (me.userType !== 'PATIENT') {
-      await api('/auth/logout', { method: 'POST' }).catch(() => undefined);
-      setAccessToken(null);
-      throw new ApiError(403, 'STAFF_ACCOUNT', 'This is a hospital staff account. Please use the Lumio HMS hospital app.');
-    }
-    window.location.replace('/patient');
+    // Staff accounts without a patient profile can add one (one email for both).
+    window.location.replace(me.patient ? '/patient' : '/patient/add-profile');
   }
 
   async function submit(e: React.FormEvent) {

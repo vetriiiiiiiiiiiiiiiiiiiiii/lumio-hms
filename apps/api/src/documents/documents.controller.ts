@@ -14,7 +14,7 @@ import { DocumentsService } from './documents.service';
 const uuidPipe = new ParseUUIDPipe({ version: '4' });
 
 /**
- * Saved PDF copies at a hospital. The route only needs hospital membership; the service limits each
+ * Saved PDF copies at a hospital. The route needs hospital.read (every staff role); the service limits each
  * kind to the staff who may read it (and clinical kinds to a care relationship or break-glass).
  */
 @ApiTags('documents')
@@ -27,7 +27,7 @@ export class DocumentsController {
   ) {}
 
   @Get()
-  @HospitalAccess()
+  @HospitalAccess('hospital.read')
   @ApiZodQuery(documentListQuerySchema)
   @ApiOperation({ summary: "Saved PDF copies of a patient's records, or of one record" })
   async list(@ZodQuery(documentListQuerySchema) q: DocumentListQuery, @CurrentAuth() a: AuthContext, @CurrentHospital() s: HospitalScope, @ReqCtx() r: AppRequest) {
@@ -35,7 +35,7 @@ export class DocumentsController {
   }
 
   @Get(':id/download')
-  @HospitalAccess()
+  @HospitalAccess('hospital.read')
   @ApiZodQuery(clinicalAccessQuerySchema)
   @ApiOperation({ summary: 'Download a saved PDF (every download is logged)' })
   async download(@Param('id', uuidPipe) id: string, @ZodQuery(clinicalAccessQuerySchema) q: ClinicalAccessQuery, @CurrentAuth() a: AuthContext, @CurrentHospital() s: HospitalScope, @ReqCtx() r: AppRequest, @Res({ passthrough: true }) res: Response) {

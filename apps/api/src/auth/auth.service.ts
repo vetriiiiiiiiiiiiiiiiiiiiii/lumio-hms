@@ -1,8 +1,8 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { nextReadableId, type User } from '@lumio/db';
+import { nextReadableId, Prisma, type User } from '@lumio/db';
 import { normalizePhone } from '@lumio/shared-utils';
 import type { LoginResponse, MeResponse } from '@lumio/types';
-import type { LoginInput, PatientRegistrationInput } from '@lumio/validation';
+import type { AddPatientProfileInput, LoginInput, PatientRegistrationInput } from '@lumio/validation';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService } from '../common/auth/access-control.service';
 import { APP_CONFIG, type AppConfig } from '../common/config/env';
@@ -248,7 +248,7 @@ export class AuthService {
     if (!phone) throw Errors.badRequest('Enter a valid phone number', 'VALIDATION_FAILED');
     if (new Date(input.dateOfBirth) > new Date()) throw Errors.badRequest('Date of birth cannot be in the future', 'VALIDATION_FAILED');
     const existing = await this.prisma.user.findUnique({ where: { email: input.email }, select: { id: true } });
-    if (existing) throw Errors.conflict('An account with this email already exists. Sign in or reset your password.', 'AUTH_EMAIL_IN_USE');
+    if (existing) throw Errors.conflict('An account with this email already exists. Sign in (hospital staff can add a patient profile to their account after signing in), or reset your password.', 'AUTH_EMAIL_IN_USE');
 
     const passwordHash = await this.crypto.hashPassword(input.password);
     const patientRole = await this.prisma.role.findUniqueOrThrow({ where: { code: 'PATIENT' } });
@@ -265,25 +265,7 @@ export class AuthService {
           passwordChangedAt: new Date(),
         },
       });
-      const patient = await tx.patient.create({
-        data: {
-          globalPatientId: await nextReadableId(tx, 'PATIENT'),
-          fullName: input.fullName,
-          dateOfBirth: new Date(`${input.dateOfBirth}T00:00:00Z`),
-          registrationSource: 'PORTAL',
-          contacts: {
-            create: [
-              { type: 'PHONE', value: input.phone, normalizedValue: phone, isPrimary: true },
-              { type: 'EMAIL', value: input.email, normalizedValue: input.email, isPrimary: true },
-            ],
-          },
-          consents: {
-            create: { type: 'REGISTRATION_TERMS', status: 'GRANTED', version: this.config.CONSENT_TERMS_VERSION, source: 'PORTAL' },
-          },
-        },
-      });
-      await tx.patientPortalAccount.create({ data: { patientId: patient.id, userId: user.id } });
-      await tx.userRole.create({ data: { userId: user.id, roleId: patientRole.id } });
+      const patient = await this.createPortalPatient(tx, user, { fullName: input.fullName, dateOfBirth: input.dateOfBirth, phone: input.phone, normalizedPhone: phone }, patientRole.id);
       await this.audit.record(
         { actorType: 'PATIENT', actorUserId: user.id, action: 'patient.registered', entityType: 'Patient', entityId: patient.id, metadata: { source: 'PORTAL' }, ...client },
         tx,
@@ -293,6 +275,58 @@ export class AuthService {
 
     const verification = await this.sendVerification(user);
     return { globalPatientId: patient.globalPatientId, verificationEmailSent: verification.sent };
+  }
+
+  /** A new global patient identity linked to `user` as its portal account (never merged with an existing one). */
+  private async createPortalPatient(tx: Prisma.TransactionClient, user: Pick<User, 'id' | 'email'>, d: { fullName: string; dateOfBirth: string; phone: string; normalizedPhone: string }, patientRoleId: string) {
+    const patient = await tx.patient.create({
+      data: {
+        globalPatientId: await nextReadableId(tx, 'PATIENT'),
+        fullName: d.fullName,
+        dateOfBirth: new Date(`${d.dateOfBirth}T00:00:00Z`),
+        registrationSource: 'PORTAL',
+        contacts: {
+          create: [
+            { type: 'PHONE', value: d.phone, normalizedValue: d.normalizedPhone, isPrimary: true },
+            { type: 'EMAIL', value: user.email, normalizedValue: user.email, isPrimary: true },
+          ],
+        },
+        consents: { create: { type: 'REGISTRATION_TERMS', status: 'GRANTED', version: this.config.CONSENT_TERMS_VERSION, source: 'PORTAL' } },
+      },
+    });
+    await tx.patientPortalAccount.create({ data: { patientId: patient.id, userId: user.id } });
+    await tx.userRole.create({ data: { userId: user.id, roleId: patientRoleId } });
+    return patient;
+  }
+
+  /**
+   * One email for staff and patient: a staff or platform account adds a patient profile to itself,
+   * confirmed with its current password. Creates a new patient identity (never merged automatically).
+   */
+  async addPatientProfile(auth: AuthContext, input: AddPatientProfileInput, client: ClientInfo) {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: auth.userId }, include: { portalAccount: true } });
+    if (user.portalAccount) throw Errors.conflict('This account already has a patient profile', 'PATIENT_PROFILE_EXISTS');
+    if (!(await this.crypto.verifyPassword(user.passwordHash, input.password))) {
+      throw Errors.forbidden('The password is not correct', 'AUTH_PASSWORD_INCORRECT');
+    }
+    const phone = normalizePhone(input.phone);
+    if (!phone) throw Errors.badRequest('Enter a valid phone number', 'VALIDATION_FAILED');
+    if (new Date(input.dateOfBirth) > new Date()) throw Errors.badRequest('Date of birth cannot be in the future', 'VALIDATION_FAILED');
+    const patientRole = await this.prisma.role.findUniqueOrThrow({ where: { code: 'PATIENT' } });
+    try {
+      const patient = await this.prisma.$transaction(async (tx) => {
+        const patient = await this.createPortalPatient(tx, user, { fullName: user.fullName, dateOfBirth: input.dateOfBirth, phone: input.phone, normalizedPhone: phone }, patientRole.id);
+        await this.audit.record(
+          { actorType: 'USER', actorUserId: user.id, action: 'patient.registered', entityType: 'Patient', entityId: patient.id, metadata: { source: 'PORTAL', linkedToExistingAccount: true, accountType: user.userType }, ...client },
+          tx,
+        );
+        return patient;
+      });
+      return { globalPatientId: patient.globalPatientId };
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw Errors.conflict('This account already has a patient profile', 'PATIENT_PROFILE_EXISTS');
+      throw e;
+    }
   }
 
   // ───────────────────────────── Profile ─────────────────────────────

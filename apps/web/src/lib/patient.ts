@@ -40,7 +40,12 @@ export function usePatient() {
       return;
     }
     try {
-      const [m, p] = await Promise.all([api<MeResponse>('/auth/me'), api<PatientProfile>('/patients/me')]);
+      const m = await api<MeResponse>('/auth/me');
+      if (!m.patient) {
+        window.location.replace('/patient/add-profile');
+        return;
+      }
+      const p = await api<PatientProfile>('/patients/me');
       setMe(m);
       setProfile(p);
     } catch (e) {
