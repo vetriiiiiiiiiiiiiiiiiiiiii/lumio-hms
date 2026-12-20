@@ -62,11 +62,26 @@ export const envSchema = z
     THROTTLE_DEFAULT_PER_MINUTE: z.coerce.number().int().min(10).default(300),
     THROTTLE_AUTH_PER_MINUTE: z.coerce.number().int().min(1).default(10),
     LOGIN_LOCK_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
-    STORAGE_DRIVER: z.enum(['local']).default('local'),
+    STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
+    // S3-compatible object storage (AWS S3, Cloudflare R2, Wasabi, DigitalOcean Spaces, MinIO).
+    S3_ENDPOINT: z.string().optional().transform((v) => (v ? v : undefined)),
+    S3_REGION: z.string().default('auto'),
+    S3_BUCKET: z.string().optional().transform((v) => (v ? v : undefined)),
+    S3_ACCESS_KEY_ID: z.string().optional().transform((v) => (v ? v : undefined)),
+    S3_SECRET_ACCESS_KEY: z.string().optional().transform((v) => (v ? v : undefined)),
+    /** Path-style URLs (bucket in the path), needed by MinIO and some others. */
+    S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+    /** Ask the store to encrypt each object at rest (S3 SSE "AES256"). Turn off for stores that reject the header. */
+    S3_SERVER_SIDE_ENCRYPTION: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
     STORAGE_LOCAL_DIR: z.string().min(1).default('.local/storage'),
     ATTACHMENT_MAX_MB: z.coerce.number().int().min(1).max(200).default(25),
   })
   .superRefine((env, ctx) => {
+    if (env.STORAGE_DRIVER === 's3') {
+      for (const k of ['S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'] as const) {
+        if (!env[k]) ctx.addIssue({ code: 'custom', path: [k], message: 'required when STORAGE_DRIVER=s3' });
+      }
+    }
     if (env.NODE_ENV === 'production') {
       if (!env.ENFORCE_PRIVILEGED_MFA) {
         ctx.addIssue({ code: 'custom', path: ['ENFORCE_PRIVILEGED_MFA'], message: 'must be true in production' });

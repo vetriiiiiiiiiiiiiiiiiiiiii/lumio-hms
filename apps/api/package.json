@@ -2,7 +2,7 @@
   "name": "@lumio/api",
   "version": "0.1.0",
   "private": true,
-  "description": "Lumio HMS backend — NestJS modular monolith",
+  "description": "Lumio HMS backend \u2014 NestJS modular monolith",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "dev": "nest start --watch",
@@ -11,9 +11,11 @@
     "lint": "eslint src test",
     "test": "jest --config jest.unit.config.js",
     "test:e2e": "jest --config jest.e2e.config.js --runInBand",
-    "documents:backfill": "node dist/documents/backfill.js"
+    "documents:backfill": "node dist/documents/backfill.js",
+    "storage:copy-to-s3": "node dist/storage/copy-to-s3.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1194.0",
     "@fontsource/noto-sans": "5.3.1",
     "@fontsource/noto-sans-tamil": "5.3.1",
     "@lumio/db": "workspace:*",
