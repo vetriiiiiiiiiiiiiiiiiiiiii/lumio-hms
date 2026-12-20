@@ -1,4 +1,4 @@
-import { formatReadableId, parseReadableId, normalizePhone, normalizeEmail, maskEmail } from './index';
+import { formatReadableId, parseReadableId, normalizePhone, normalizeEmail, maskEmail, maskPhone } from './index';
 
 describe('readable ids', () => {
   it('formats and parses', () => {
@@ -21,4 +21,13 @@ describe('normalizers', () => {
     expect(normalizeEmail('  Asha@Example.COM ')).toBe('asha@example.com');
     expect(maskEmail('asha@example.com')).toBe('a****@example.com');
   });
+});
+
+describe('maskPhone', () => {
+  it.each([
+    ['+919876543210', '+91******3210'],
+    ['9876543210', '******3210'],
+    ['+442079460958', '+44******0958'],
+    ['12', '***'],
+  ])('%s → %s', (input, out) => expect(maskPhone(input)).toBe(out));
 });

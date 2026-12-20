@@ -25,6 +25,11 @@ through `/etc/lumio-hms/lumio-hms.env` on the server (docs/DEPLOYMENT.md), never
 | `STAFF_APP_URL` | ✓ | | Base URL for staff links (https in production) |
 | `EMAIL_FROM` | ✓ | | Sender, e.g. `Lumio HMS <no-reply@yourdomain>` (domain verified in Resend) |
 | `RESEND_API_KEY` | | | Without it, emails are **not sent** and the API logs that explicitly |
+| `WORKERS_ENABLED` | | on except tests | Background jobs: outbox relay, notification delivery, reminders, voice retention, socket revocation |
+| `OUTBOX_POLL_MS` | | `2000` | How often the outbox relay and delivery loop run |
+| `SMS_PROVIDER` / `WHATSAPP_PROVIDER` | | `none` | Only `none` exists; deliveries are recorded as SKIPPED until an adapter is built (INTEGRATION_GUIDE.md) |
+| `TELEPHONY_PROVIDER` | | `none` | Telephony for the AI receptionist and reminder calls; only `none` exists |
+| `VOICE_BRIDGE_TOKEN` | | | 32+ character shared secret for `/voice/bridge/*`. Unset → those routes answer 503 `VOICE_BRIDGE_NOT_CONFIGURED` |
 | `SWAGGER_ENABLED` | | on except production | Expose `/api/docs` |
 | `CONSENT_TERMS_VERSION` | | `2026-12` | Version recorded with registration consent |
 | `STORAGE_DRIVER` | | `local` | File storage driver. Only `local` exists; an S3-compatible driver is planned and not built |

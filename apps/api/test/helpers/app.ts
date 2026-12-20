@@ -11,7 +11,13 @@ import { EmailProvider, type EmailMessage, type EmailSendResult } from '../../sr
 export class CapturingEmailProvider extends EmailProvider {
   readonly configured = true;
   readonly sent: EmailMessage[] = [];
+  /** Make the next N sends fail, to exercise retries. */
+  failures = 0;
   async send(message: EmailMessage): Promise<EmailSendResult> {
+    if (this.failures > 0) {
+      this.failures--;
+      return { status: 'FAILED', error: 'HTTP 503' };
+    }
     this.sent.push(message);
     return { status: 'SENT', providerMessageId: `test-${this.sent.length}` };
   }

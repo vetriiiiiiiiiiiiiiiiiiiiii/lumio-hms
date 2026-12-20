@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { useLiveRefresh } from '../../lib/live';
 import { ADM_STYLE, BED_STYLE, type Admission, type BedTile, type WardRow } from '../../lib/ipd';
 import type { PatientSummary } from '../../lib/types';
 import { age, Empty, ErrorBox, Field, fieldErrors, fmtDateTime, Modal, PageHeader, Select, Tabs, titleCase, useAction } from '../../components/ui';
@@ -41,9 +42,8 @@ function Board({ hospital, onOpen }: { hospital: Hospital; onOpen: (id: string) 
   const load = useCallback(() => api<BedTile[]>(`${base}/beds`).then(setBeds).catch(act.setError), [base]);
   useEffect(() => {
     void load();
-    const t = setInterval(load, 30_000);
-    return () => clearInterval(t);
   }, [load]);
+  useLiveRefresh(['ipd'], load);
   const canClean = ['bed.manage', 'admission.manage', 'nursing.observation.write'].some((p) => hospital.permissions.includes(p));
   const setStatus = (b: BedTile, status: string) => act.run(async () => { await api(`${base}/beds/${b.id}/status`, { method: 'PUT', body: { status } }); await load(); });
   if (beds === null) return <div className="card h-32 animate-pulse" />;
@@ -86,6 +86,7 @@ function Admissions({ hospital, onOpen }: { hospital: Hospital; onOpen: (id: str
   const [error, setError] = useState<unknown>(null);
   const base = `/hospitals/${hospital.hospitalId}`;
   const load = useCallback(() => api<Admission[]>(`${base}/admissions?status=${status}${mine ? '&mine=true' : ''}${q ? `&q=${encodeURIComponent(q)}` : ''}`).then((r) => { setRows(r); setError(null); }).catch(setError), [base, status, mine, q]);
+  useLiveRefresh(['ipd'], load);
   useEffect(() => { void load(); }, [load]);
   return (
     <>

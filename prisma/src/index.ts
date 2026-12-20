@@ -24,6 +24,7 @@ export const READABLE_ID_SEQUENCES: Partial<Record<ReadableIdKind, string>> = {
   PAYMENT_RECEIPT: 'receipt_number_seq',
   REFUND: 'refund_number_seq',
   ADMISSION: 'admission_number_seq',
+  VOICE_CALL: 'voice_call_number_seq',
 };
 
 type SqlClient = Pick<PrismaClient, '$queryRaw'> | Prisma.TransactionClient;

@@ -3,6 +3,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import type { AppConfig } from './common/config/env';
+import { LumioIoAdapter } from './realtime/io.adapter';
 
 export const API_PREFIX = 'api/v1';
 
@@ -27,6 +28,7 @@ export function configureApp(app: INestApplication, config: AppConfig): void {
     maxAge: 600,
   });
   app.setGlobalPrefix(API_PREFIX);
+  app.useWebSocketAdapter(new LumioIoAdapter(app, config));
   app.enableShutdownHooks();
 
   const swaggerEnabled = config.SWAGGER_ENABLED ?? config.NODE_ENV !== 'production';

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLiveRefresh } from '../../lib/live';
 import { api } from '../../lib/api';
 import type { PatientSummary } from '../../lib/types';
 import { METHOD_LABEL, newKey, PAYMENT_METHODS, rs, type CashSession, type Invoice } from '../../lib/pharmacy';
@@ -36,6 +37,7 @@ function Invoices({ hospital }: { hospital: Hospital }) {
   const [creating, setCreating] = useState(false);
   const base = `/hospitals/${hospital.hospitalId}`;
   const load = useCallback(() => api<Row[]>(`${base}/billing/invoices?status=${status}${q ? `&q=${encodeURIComponent(q)}` : ''}`).then((r) => { setRows(r); setError(null); }).catch(setError), [base, status, q]);
+  useLiveRefresh(['billing'], load);
   useEffect(() => { void load(); }, [load]);
   return (
     <>

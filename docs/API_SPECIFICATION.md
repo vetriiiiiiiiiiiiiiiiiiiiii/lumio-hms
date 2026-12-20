@@ -303,6 +303,33 @@ Error codes: `CODE_TAKEN`, `WARD_OCCUPIED`, `BED_OCCUPIED`, `BED_MANAGE_REQUIRED
 | GET | `/roles` | authenticated staff/platform users |
 | GET | `/patients/me` | patient (`self.profile.manage`) |
 
+### Notifications and live updates (Phase 7)
+| Method | Path | Access |
+|---|---|---|
+| GET | `/patients/me/notifications` | patient (`self.records.read`) — `{unread, items}` |
+| POST | `/patients/me/notifications/:id/read`, `/patients/me/notifications/read-all` | patient (`self.records.read`) |
+| GET / PUT | `/patients/me/notification-preferences` | patient (`self.profile.manage`); turning SMS/WhatsApp/calls on records consent, off withdraws it |
+| GET | `/hospitals/:id/notifications/deliveries` | `notification.manage` |
+| POST | `/hospitals/:id/notifications/deliveries/:deliveryId/retry` | `notification.manage` |
+| GET / PUT | `/hospitals/:id/notifications/templates` | `notification.manage` |
+| DELETE | `/hospitals/:id/notifications/templates/:templateId` | `notification.manage` |
+| GET | `/hospitals/:id/live/events?topics=&after=` | `hospital.read`; topics limited by permission. No `after` → a starting cursor and no events |
+| GET | `/platform/jobs` | platform `platform.system.read` — outbox and delivery backlog |
+| WS | `/api/v1/realtime` (Socket.IO) | access token; `subscribe {hospitalId, topics?}` |
+
+### AI receptionist (Phase 7)
+| Method | Path | Access |
+|---|---|---|
+| GET / PUT | `/hospitals/:id/voice/config` | `voice_agent.manage` |
+| GET / POST | `/hospitals/:id/voice/faqs`; PATCH `/hospitals/:id/voice/faqs/:faqId` | `voice_agent.manage` |
+| GET | `/hospitals/:id/voice/calls`, `/hospitals/:id/voice/calls/:callId`, `/hospitals/:id/voice/analytics` | `voice_agent.calls.read` |
+| GET | `/voice/bridge/tools` | voice bridge token — tool names and JSON Schemas |
+| POST | `/voice/bridge/calls`, `/voice/bridge/calls/:callId/{screen,tools/:tool,transfer,consent,transcript,recording,end}` | voice bridge token (`Authorization: Bearer`); 503 when not configured |
+
+Codes: `VOICE_AGENT_DISABLED`, `VOICE_BRIDGE_NOT_CONFIGURED`, `CALLER_NOT_IDENTIFIED`, `NOT_THE_CALLER`,
+`AMBIGUOUS_PATIENT`, `POSSIBLE_DUPLICATE`, `ALREADY_IDENTIFIED`, `CALL_ENDED`, `EMERGENCY_ESCALATED`,
+`TRANSFER_NUMBER_REQUIRED`, `CONSENT_REQUIRED`, `TEMPLATE_PLACEHOLDER`.
+
 ## Planned route groups
-`/documents`, `/notifications`, `/reports`, `/voice-agent`, `/integrations`. These follow the same
+`/documents`, `/reports`, `/integrations`. These follow the same
 scope and permission model and are added phase by phase.

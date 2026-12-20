@@ -33,6 +33,10 @@ export const auth = {
   get signedIn() {
     return tokens !== null;
   },
+  /** For the live-update socket, which authenticates with the current access token. */
+  get accessToken() {
+    return tokens?.accessToken ?? null;
+  },
   onEnded(fn: () => void) {
     onSessionEnded = fn;
   },

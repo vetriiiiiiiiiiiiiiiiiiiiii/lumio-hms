@@ -1,0 +1,123 @@
+import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import type { Prisma } from '@lumio/db';
+import { APP_CONFIG, type AppConfig } from '../common/config/env';
+import { PrismaService } from '../common/prisma/prisma.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { NotificationService } from './notification.service';
+
+export const OUTBOX_MAX_ATTEMPTS = 8;
+
+interface ClaimedEvent {
+  id: string;
+  eventType: string;
+  aggregateType: string;
+  aggregateId: string;
+  hospitalId: string | null;
+  payload: Prisma.JsonValue;
+  attempts: number;
+  createdAt: Date;
+}
+
+/** Hooks other modules (e.g. the voice receptionist) register to run on a schedule with the workers. */
+export type PeriodicJob = { name: string; everyMs: number; run: () => Promise<unknown> };
+
+/**
+ * Transactional outbox relay. Domain changes write an outbox row in the same transaction; this worker
+ * publishes each committed row to live screens and the notification engine, then marks it PUBLISHED.
+ * Failures are retried with backoff and end as FAILED after OUTBOX_MAX_ATTEMPTS, so nothing is lost silently.
+ * Runs in-process with PostgreSQL row locks (SKIP LOCKED): several API instances can run it safely.
+ */
+@Injectable()
+export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly logger = new Logger('Outbox');
+  private readonly timers: NodeJS.Timeout[] = [];
+  private readonly jobs: PeriodicJob[] = [];
+  private running = false;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeGateway,
+    private readonly notifications: NotificationService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+  ) {
+    this.register({ name: 'reminders', everyMs: 15 * 60_000, run: () => this.notifications.sweepReminders() });
+    this.register({ name: 'socket-revocation', everyMs: 60_000, run: () => this.realtime.sweepRevoked() });
+  }
+
+  register(job: PeriodicJob) {
+    this.jobs.push(job);
+  }
+
+  get enabled() {
+    return this.config.WORKERS_ENABLED ?? this.config.NODE_ENV !== 'test';
+  }
+
+  onApplicationBootstrap() {
+    if (!this.enabled) return;
+    this.timers.push(setInterval(() => void this.tick(), this.config.OUTBOX_POLL_MS));
+    for (const j of this.jobs) this.timers.push(setInterval(() => void j.run().catch((e: Error) => this.logger.error({ msg: 'job failed', job: j.name, error: e.message })), j.everyMs));
+  }
+
+  onModuleDestroy() {
+    for (const t of this.timers) clearInterval(t);
+  }
+
+  private async tick() {
+    if (this.running) return;
+    this.running = true;
+    try {
+      await this.relay();
+      await this.notifications.deliverDue();
+    } catch (e) {
+      this.logger.error({ msg: 'worker tick failed', error: (e as Error).message });
+    } finally {
+      this.running = false;
+    }
+  }
+
+  /** Publishes up to `limit` due events. Returns counts. Tests call this directly. */
+  async relay(limit = 100): Promise<{ published: number; retrying: number; failed: number; notifications: number }> {
+    await this.prisma.$executeRaw`UPDATE transactional_outbox SET status = 'PENDING' WHERE status = 'PROCESSING' AND "availableAt" < now() - interval '5 minutes'`;
+    const rows = await this.prisma.$queryRaw<ClaimedEvent[]>`
+      UPDATE transactional_outbox SET status = 'PROCESSING', attempts = attempts + 1, "availableAt" = now()
+      WHERE id IN (SELECT id FROM transactional_outbox WHERE status = 'PENDING' AND "availableAt" <= now() ORDER BY "createdAt", id FOR UPDATE SKIP LOCKED LIMIT ${limit})
+      RETURNING id, "eventType", "aggregateType", "aggregateId", "hospitalId", payload, attempts, "createdAt"`;
+    rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
+    const out = { published: 0, retrying: 0, failed: 0, notifications: 0 };
+    for (const ev of rows) {
+      try {
+        out.notifications += await this.notifications.fromEvent(ev);
+        this.realtime.publish(ev);
+        await this.prisma.transactionalOutbox.update({ where: { id: ev.id }, data: { status: 'PUBLISHED', publishedAt: new Date(), lastError: null } });
+        out.published++;
+      } catch (e) {
+        const error = (e as Error).message.slice(0, 500);
+        const give = ev.attempts >= OUTBOX_MAX_ATTEMPTS;
+        await this.prisma.transactionalOutbox.update({
+          where: { id: ev.id },
+          data: give ? { status: 'FAILED', lastError: error } : { status: 'PENDING', lastError: error, availableAt: new Date(Date.now() + Math.min(3600, 10 * 2 ** ev.attempts) * 1000) },
+        });
+        this.logger.error({ msg: give ? 'outbox event failed permanently' : 'outbox event failed; will retry', eventId: ev.id, eventType: ev.eventType, attempts: ev.attempts, error });
+        if (give) out.failed++;
+        else out.retrying++;
+      }
+    }
+    return out;
+  }
+
+  /** Runs relay and delivery until nothing is due (tests and the admin "process now" action). */
+  async drain(maxRounds = 50) {
+    const total = { published: 0, notifications: 0, sent: 0, skipped: 0, failed: 0 };
+    for (let i = 0; i < maxRounds; i++) {
+      const r = await this.relay(500);
+      const d = await this.notifications.deliverDue(500);
+      total.published += r.published;
+      total.notifications += r.notifications;
+      total.sent += d.sent;
+      total.skipped += d.skipped;
+      total.failed += d.failed + r.failed;
+      if (r.published + r.retrying + r.failed === 0 && d.sent + d.skipped + d.failed + d.retrying === 0) break;
+    }
+    return total;
+  }
+}

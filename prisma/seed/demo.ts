@@ -120,6 +120,21 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
     await inDept((await addStaff(`billing.${code}@lumio.local`, 'Deepa Murugan', 'BILLING_STAFF', 'Cashier')).id, 'BILL');
     await seedPharmacyCatalogue(prisma, h.id, pharmacist.id);
     await addStaff(`nurse.${code}@lumio.local`, 'Revathi Krishnan', 'NURSE', 'Staff nurse');
+    // DEMO AI receptionist settings: off (no phone line is connected); answers are placeholders.
+    await prisma.voiceAgentConfiguration.upsert({
+      where: { hospitalId: h.id },
+      create: { hospitalId: h.id, enabled: false, languages: ['en', 'ta'], emergencyNumber: '112', workingHours: [1, 2, 3, 4, 5, 6].map((day) => ({ day, open: '08:00', close: '20:00' })) },
+      update: {},
+    });
+    if (!(await prisma.voiceFaq.count({ where: { hospitalId: h.id } }))) {
+      await prisma.voiceFaq.createMany({
+        data: [
+          { hospitalId: h.id, language: 'en', question: 'What are the visiting hours?', answer: 'DEMO: Visiting hours are 4 pm to 7 pm every day.' },
+          { hospitalId: h.id, language: 'en', question: 'Where can I park?', answer: 'DEMO: Parking is available in the basement, entry from the main gate.' },
+          { hospitalId: h.id, language: 'ta', question: 'வருகை நேரம் என்ன?', answer: 'DEMO: தினமும் மாலை 4 மணி முதல் 7 மணி வரை.' },
+        ],
+      });
+    }
     // DEMO wards and rates: placeholders the hospital replaces with its own.
     for (const w of [{ code: 'GW', name: 'General Ward', type: 'GENERAL' as const, dailyRate: 1200, beds: ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8'] }, { code: 'PVT', name: 'Private Rooms', type: 'PRIVATE' as const, dailyRate: 3500, beds: ['P1', 'P2', 'P3'] }, { code: 'ICU', name: 'Intensive Care Unit', type: 'ICU' as const, dailyRate: 8000, beds: ['ICU1', 'ICU2'] }]) {
       const ward = await prisma.ward.upsert({ where: { hospitalId_code: { hospitalId: h.id, code: w.code } }, create: { hospitalId: h.id, code: w.code, name: w.name, type: w.type, dailyRate: w.dailyRate }, update: {} });

@@ -63,7 +63,7 @@ export default function PatientLoginPage() {
       subtitle={step === 'mfa' ? 'Enter the 6-digit code from your authenticator app.' : step === 'forgot' ? 'We will email you a reset link.' : undefined}
       aside={step === 'credentials' ? <>New to Lumio? <a href="/patient/register" className="font-semibold text-primary hover:underline">Create an account</a></> : null}
     >
-      <form onSubmit={submit} className="space-y-4" noValidate>
+      <form method="post" onSubmit={submit} className="space-y-4" noValidate>
         <FormError error={error} />
         {step === 'mfa' ? (
           <Field label="Authentication code" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} autoFocus required />

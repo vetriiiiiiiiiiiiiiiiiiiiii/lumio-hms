@@ -9,6 +9,8 @@ export interface EmailMessage {
   text: string;
   /** Template name for logs (never log content). */
   template: string;
+  /** Passed to the provider so a retried send is delivered once. */
+  idempotencyKey?: string;
 }
 
 export type EmailSendResult =
@@ -40,7 +42,11 @@ export class ResendEmailProvider extends EmailProvider {
     try {
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${this.config.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+        headers: {
+          Authorization: `Bearer ${this.config.RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+          ...(message.idempotencyKey ? { 'Idempotency-Key': message.idempotencyKey } : {}),
+        },
         body: JSON.stringify({ from: this.config.EMAIL_FROM, to: [message.to], subject: message.subject, html: message.html, text: message.text }),
         signal: AbortSignal.timeout(10_000),
       });

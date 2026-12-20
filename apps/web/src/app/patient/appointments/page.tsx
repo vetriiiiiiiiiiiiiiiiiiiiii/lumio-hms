@@ -83,7 +83,7 @@ function CancelModal({ a, onClose, onDone }: { a: MyAppointment; onClose: () => 
   }
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/40 p-4" role="dialog" aria-modal="true" aria-label="Cancel appointment">
-      <form onSubmit={submit} className="card w-full max-w-md space-y-4 p-5">
+      <form method="post" onSubmit={submit} className="card w-full max-w-md space-y-4 p-5">
         <h2 className="font-semibold text-navy">Cancel this appointment?</h2>
         <p className="text-sm">{a.doctor.fullName}, {fmtLongDate(a.startAt)} at {fmtTime(a.startAt)}. The time will be offered to other patients.</p>
         <FormError error={error} />

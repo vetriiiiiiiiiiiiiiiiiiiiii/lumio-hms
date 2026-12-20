@@ -21,6 +21,7 @@ export const READABLE_ID_KINDS = {
   PAYMENT_RECEIPT: 'RCP',
   REFUND: 'REF',
   STAFF: 'S',
+  VOICE_CALL: 'CALL',
 } as const;
 
 export type ReadableIdKind = keyof typeof READABLE_ID_KINDS;

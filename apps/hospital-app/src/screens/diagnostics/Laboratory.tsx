@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLiveRefresh } from '../../lib/live';
 import { api } from '../../lib/api';
 import { FLAG_MARK, FLAG_STYLE, PRIORITY_BADGE, type LabItem, type LabOrder, type Priority } from '../../lib/diagnostics';
 import { age, Empty, ErrorBox, fmtDateTime, Modal, PageHeader, Tabs, titleCase, useAction } from '../../components/ui';
@@ -40,6 +41,7 @@ export function Laboratory({ hospital }: { hospital: Hospital }) {
   const load = useCallback(async () => {
     try {
       const [r, a] = await Promise.all([api<Row[]>(`${base}/lab/worklist?stage=${stage}${q ? `&q=${encodeURIComponent(q)}` : ''}`), api<typeof alerts>(`${base}/lab/critical-alerts`)]);
+  useLiveRefresh(['lab'], load);
       setRows(r);
       setAlerts(a);
       setError(null);

@@ -13,7 +13,7 @@ voice channel:
  Lumio Platform Admin (Next.js)┼──► HTTPS /api/v1 (REST) + Socket.IO ──► Lumio API (NestJS modular monolith)
  Hospital Desktop (Electron) ──┤                                            │
  AI Voice Receptionist ────────┘ (server-side, via approved tools only)     ├── PostgreSQL (source of truth)
-                                                                            ├── Redis + BullMQ (jobs, outbox relay)
+                                                                            ├── Outbox relay + jobs (PostgreSQL, SKIP LOCKED)
                                                                             ├── Private S3-compatible storage
                                                                             └── Provider adapters (Resend, SMS,
                                                                                 WhatsApp, telephony, STT/TTS, LLM)
@@ -34,9 +34,11 @@ untrusted caller of the authenticated API.
 | ADR-006 | **Permission-based authorization, resolved per hospital** | Role names are bundles of granular permissions. A user's permissions are computed *for the hospital in the request*, so Hospital A rights never leak to Hospital B. |
 | ADR-007 | **Platform administrators hold no clinical permissions** | Support access to a hospital is a separate, time-boxed, hospital-approved, audited grant (`SupportAccessGrant`). |
 | ADR-008 | **Append-only audit log enforced in the database** (trigger rejects UPDATE/DELETE) | Audit integrity does not depend on application code being correct. |
-| ADR-009 | **Transactional outbox** for events/notifications | Domain change and event are committed atomically; a relay publishes to BullMQ/Socket.IO. Realtime is never the source of truth. |
+| ADR-009 | **Transactional outbox** for events/notifications | Domain change and event are committed atomically; a relay publishes to notifications and Socket.IO. Realtime is never the source of truth. |
 | ADR-010 | **Zod schemas as the single validation source**, exposed to Swagger through `z.toJSONSchema` | Same schema validates the API and client forms. |
 | ADR-011 | **Embedded PostgreSQL for local dev/tests when Docker is absent** | The dev machine has no Docker. Tests boot a throwaway PostgreSQL 17 automatically; CI/production use the Docker image. |
+| ADR-013 | **Background jobs on PostgreSQL instead of Redis/BullMQ (Phase 7)** | The deployment is one VPS without Docker. The outbox relay, notification delivery, reminders and retention run in-process and claim work with `FOR UPDATE SKIP LOCKED`, so several API instances can run them safely and nothing extra must be operated. Redis/BullMQ can replace the claim loop later without changing the outbox or notification tables. |
+| ADR-014 | **AI receptionist split: HMS tools vs. voice bridge (Phase 7)** | Audio streaming, speech and the language model run in a separate bridge that calls validated, logged HMS tools with a shared secret. The HMS never runs model output against the database, and can be fully tested without providers. |
 | ADR-012 | **Provider adapters behind interfaces** (email, SMS, WhatsApp, telephony, STT, TTS, LLM, payments) | No vendor lock-in; missing credentials produce an explicit "not configured" state, never fake success. |
 
 ## 3. Monorepo layout
@@ -107,13 +109,15 @@ HTTP ─► helmet/CORS ─► request-id ─► throttler ─► JwtAuthGuard (
   new versions.
 
 ## 7. Realtime (Phase 7)
-Socket.IO namespace `/realtime`, JWT handshake, rooms `hospital:{id}:{topic}` joined only after the
-same permission resolution as REST. Events are emitted by the outbox relay after commit. Clients
+Socket.IO at path `/api/v1/realtime` (websocket transport, same origin allowlist as REST), JWT
+handshake checked against the live session, rooms `h:{hospitalId}:{topic}` joined only after the same
+permission resolution as REST, and `p:{patientId}` for a patient's own notification pings. Messages
+carry ids only. Events are emitted by the outbox relay after commit. Clients
 re-query REST on reconnect.
 
 ## 8. Known limitations (Phase 1)
 * No frontend app yet. The shared UI package contains tokens and a Tailwind preset only.
-* Redis/BullMQ are not wired yet. The outbox table exists, and the relay comes in Phase 7.
+* Background jobs use PostgreSQL (ADR-013), not Redis/BullMQ.
 * Email: a Resend adapter is implemented. Without `RESEND_API_KEY` the API logs that the email
   was **not sent** and does not claim delivery.
 * PostgreSQL Row-Level Security is not enabled. Isolation is enforced in the API layer and covered

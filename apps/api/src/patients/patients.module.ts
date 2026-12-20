@@ -9,5 +9,6 @@ import { StaffPatientsService } from './staff-patients.service';
   imports: [SchedulingModule],
   controllers: [PatientsController, StaffPatientsController, PortalAppointmentsController],
   providers: [StaffPatientsService],
+  exports: [StaffPatientsService],
 })
 export class PatientsModule {}

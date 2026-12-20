@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLiveRefresh } from '../../lib/live';
 import { api, ApiError, download, upload } from '../../lib/api';
 import { PRIORITY_BADGE, type Priority, type RadOrder } from '../../lib/diagnostics';
 import { age, Empty, ErrorBox, fmtDateTime, Modal, PageHeader, Select, Tabs, titleCase, useAction } from '../../components/ui';
@@ -17,6 +18,7 @@ export function Radiology({ hospital }: { hospital: Hospital }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const base = `/hospitals/${hospital.hospitalId}`;
   const load = useCallback(() => api<Row[]>(`${base}/radiology/worklist?status=${status}${modality ? `&modality=${modality}` : ''}`).then((r) => { setRows(r); setError(null); }).catch(setError), [base, status, modality]);
+  useLiveRefresh(['radiology'], load);
   useEffect(() => {
     setRows(null);
     void load();

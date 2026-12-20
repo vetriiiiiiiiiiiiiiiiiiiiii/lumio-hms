@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLiveRefresh } from '../../lib/live';
 import { api, ApiError } from '../../lib/api';
 import type { Diagnosis, Vital, Workspace as WS } from '../../lib/clinical';
 import { age, Empty, ErrorBox, Field, fmtDateTime, fmtTime, Modal, PageHeader, Select, StatusBadge, Tabs, titleCase, useAction } from '../../components/ui';
@@ -31,6 +32,7 @@ export function Consultations({ hospital }: { hospital: Hospital }) {
   const [data, setData] = useState<Worklist | null>(null);
   const [error, setError] = useState<unknown>(null);
   const load = useCallback(() => api<Worklist>(`/hospitals/${hospital.hospitalId}/doctor/worklist`).then((d) => { setData(d); setError(null); }).catch(setError), [hospital.hospitalId]);
+  useLiveRefresh(['appointments', 'clinical', 'lab', 'radiology'], load);
   useEffect(() => { if (!visitId) { void load(); const t = setInterval(load, 20_000); return () => clearInterval(t); } }, [load, visitId]);
 
   if (visitId) return <ConsultationWorkspace hospital={hospital} visitId={visitId} onBack={() => setVisitId(null)} />;

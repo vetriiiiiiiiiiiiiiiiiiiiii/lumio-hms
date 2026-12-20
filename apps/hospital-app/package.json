@@ -3,7 +3,7 @@
   "productName": "Lumio HMS",
   "version": "0.2.0",
   "private": true,
-  "description": "Lumio HMS hospital app \u2014 one React UI shipped as an Electron desktop app (Windows/macOS) and a Capacitor Android app",
+  "description": "Lumio HMS hospital app — one React UI shipped as an Electron desktop app (Windows/macOS) and a Capacitor Android app",
   "author": "Lumio Digital Enterprises",
   "main": "dist-electron/main.js",
   "scripts": {
@@ -16,7 +16,9 @@
     "dist:win": "electron-builder --win --x64 --publish never",
     "android:sync": "cap sync android"
   },
-  "dependencies": {},
+  "dependencies": {
+    "socket.io-client": "^4.8.4"
+  },
   "devDependencies": {
     "@capacitor/android": "8.7.1",
     "@capacitor/cli": "8.7.1",
@@ -43,7 +45,7 @@
   "build": {
     "appId": "store.lumiodigital.hms",
     "productName": "Lumio HMS",
-    "copyright": "\u00a9 Lumio Digital Enterprises",
+    "copyright": "© Lumio Digital Enterprises",
     "directories": {
       "output": "release",
       "buildResources": "build"

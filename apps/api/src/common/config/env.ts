@@ -32,6 +32,15 @@ export const envSchema = z
     STAFF_APP_URL: z.url(),
     EMAIL_FROM: z.string().min(3),
     RESEND_API_KEY: z.string().optional().transform((v) => (v ? v : undefined)),
+    /** Background workers (outbox relay, notification delivery, reminders, voice retention). Off in tests, which drive them directly. */
+    WORKERS_ENABLED: bool.optional(),
+    OUTBOX_POLL_MS: z.coerce.number().int().min(200).max(60_000).default(2000),
+    /** SMS / WhatsApp / voice providers: no adapter is connected until credentials and DLT templates exist. */
+    SMS_PROVIDER: z.enum(['none']).default('none'),
+    WHATSAPP_PROVIDER: z.enum(['none']).default('none'),
+    TELEPHONY_PROVIDER: z.enum(['none']).default('none'),
+    /** Shared secret for the voice media bridge (telephony + speech + language model) calling /voice/bridge. */
+    VOICE_BRIDGE_TOKEN: z.string().min(32).optional().transform((v) => (v ? v : undefined)),
     SWAGGER_ENABLED: bool.optional(),
     CONSENT_TERMS_VERSION: z.string().default('2026-12'),
     LOGIN_MAX_FAILURES: z.coerce.number().int().min(3).max(20).default(5),

@@ -23,3 +23,13 @@ export function maskEmail(email: string): string {
   if (!user || !domain) return '***';
   return `${user[0]}****@${domain}`;
 }
+
+/** Masks a phone number for display in logs: +91******3210 */
+export function maskPhone(phone: string): string {
+  const d = phone.replace(/[^\d+]/g, '');
+  if (d.length < 6) return '***';
+  const plus = d.startsWith('+') ? '+' : '';
+  const digits = d.replace(/^\+/, '');
+  const cc = plus ? digits.slice(0, Math.max(0, digits.length - 10)) : '';
+  return `${plus}${cc}${'*'.repeat(Math.max(0, digits.length - cc.length - 4))}${digits.slice(-4)}`;
+}

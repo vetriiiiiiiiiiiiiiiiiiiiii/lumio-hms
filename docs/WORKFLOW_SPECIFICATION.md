@@ -170,5 +170,36 @@ receiving hospital; reconciliation compares balances to the ledger. Low-stock an
    end, medication orders stop, the visit completes. Outstanding bills are shown, never blocking.
 7. Billing adds a BED line per ended stay: days = ceil(hours / 24), minimum 1, at the copied rate.
 
-## W21–W22 ⏳
-Notifications and AI voice booking. Each gets a detailed section here when its phase starts.
+## W21 Patient notifications and live updates ✅
+1. A domain change (booking, check-in, report release, medicine ready, payment, admission, discharge…)
+   writes a `TransactionalOutbox` row in the same transaction. If the transaction rolls back, nothing is sent.
+2. The relay claims rows (`FOR UPDATE SKIP LOCKED`), works out the patient, and creates one `Notification`
+   per (event, patient) — `dedupeKey` makes it idempotent, so a replayed event never notifies twice.
+   Walk-in bookings do not notify (the patient is at the desk).
+3. Channels: PORTAL always (marked sent at once); EMAIL if an address exists and the patient has not
+   turned it off; SMS/WhatsApp only for short events and with the patient's consent; reminder calls only
+   with consent and when the hospital turned them on. Preference and consent are checked again at send time.
+4. Wording comes from the hospital's template, else the platform's, else the built-in default. Templates
+   can use only non-clinical placeholders; every message points to the signed-in portal.
+5. Each delivery retries after 1, 5, 30 and 120 minutes, then becomes FAILED; an admin can retry it.
+   A channel with no provider is recorded SKIPPED with the reason. Nothing is reported sent that was not.
+6. Reminders: a job every 15 minutes queues `appointment.reminder` for appointments 24 hours away and
+   `followup.reminder` for follow-ups due tomorrow (each once).
+7. Live updates: after publishing, the relay pushes `{id, type, topic, entity, entityId, at}` to the
+   room `h:{hospital}:{topic}` (staff who may read that topic) and pings `p:{patient}`. Screens re-read
+   through the API; after a reconnect they fetch `GET /live/events?after=<cursor>`.
+
+## W22 AI telephone receptionist (HMS side) ✅ — phone line not connected
+1. The voice bridge starts a call (`POST /voice/bridge/calls`); the HMS refuses if the hospital turned
+   the receptionist off and returns the greeting that says it is an AI.
+2. Every caller utterance goes to `/screen` first. Emergency words → scripted message with the emergency
+   number, transfer, outcome EMERGENCY_ESCALATED; the call accepts no more tools.
+3. Identify: `find_patient` with phone and date of birth. New caller: `register_patient` after spoken
+   consent; a possible duplicate hands the call to staff.
+4. Book: search department/doctor → `get_available_slots` → read back → `create_appointment` with
+   `callerConfirmed: true`. "Booked" is said only when the tool returns `booked: true` and a number.
+5. Reschedule/cancel only the identified caller's own appointments, again with confirmation.
+6. Hand-over to the reception number for: caller request, repeated misunderstanding, failed booking,
+   complaint, account help, exception, emergency.
+7. End: the outcome is derived from what happened; transcripts/recordings kept only with consent and
+   deleted after the retention period.

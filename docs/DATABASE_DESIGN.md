@@ -205,5 +205,23 @@ checks; append-only and no-delete triggers; guards `bed_allocations_guard`, `med
 `discharge_summaries_guard`. Visits: `visits_opd_token_uq` (unique token per doctor and day for OPD only) and
 `visits_token_chk` (OPD token ≥ 1, other types token 0).
 
+## Phase 7 — notifications and AI voice (migrations `20261219141600_phase7_communication_voice`, `20261219141902_phase7_notification_vars`)
+| Model | Notes |
+|---|---|
+| `Notification` | One per (`dedupeKey`, `patientId`) — unique, so replays never duplicate. Title, body, link, template `vars`. Never deleted; only `readAt` may change (trigger `notifications_guard`). |
+| `NotificationDelivery` | One per (notification, channel). Status PENDING/SENDING/SENT/FAILED/SKIPPED, attempts, `nextAttemptAt`, masked destination, provider message id. |
+| `NotificationPreference` | Unique (`patientId`, `channel`). SMS/WhatsApp/VOICE also need a `PatientConsent`. |
+| `NotificationTemplate` | Hospital override or platform default (`hospitalId` null) per event and channel. |
+| `VoiceAgentConfiguration` | One per hospital: on/off, numbers, languages, hours, retention, reminder calls. |
+| `VoiceFaq` | Hospital-entered practical answers (en/ta). |
+| `VoiceCall` | `LUM-CALL-…`; unique (`provider`, `providerCallId`); caller masked + keyed hash; status, outcome, cost. Never deleted. |
+| `VoiceCallEvent`, `VoiceAgentToolExecution`, `VoiceCallTransfer`, `VoiceCallConsent` | Append-only (triggers). |
+| `VoiceCallTranscript`, `VoiceCallRecording` | Never updated; deleted only by the retention job. |
+
+Hand-written SQL: partial unique template indexes (one active default and one per hospital per event and
+channel); template body check; delivery attempts ≥ 0 and `SENT` ⇔ `sentAt`; `notifications_guard`;
+voice retention 1–365 days; languages ⊆ {en, ta}; call time order; append-only and no-delete triggers;
+`reject_update()` on transcripts and recordings; sequence `voice_call_number_seq`.
+
 ## Planned (later migrations)
-Notifications, documents, and the AI voice tables listed in the master brief §20.
+Documents (generated PDFs) and analytics read models.

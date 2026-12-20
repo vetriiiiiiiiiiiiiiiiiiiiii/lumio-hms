@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { live, useLiveStatus } from '../lib/live';
 import type { MeResponse } from '@lumio/types';
 import { checkServer, getServer } from '../lib/api';
 import { Logo } from '../components/ui';
@@ -24,6 +25,8 @@ import { Pharmacy } from './pharmacy/Pharmacy';
 import { Inventory } from './pharmacy/Inventory';
 import { Billing } from './billing/Billing';
 import { Wards } from './ipd/Wards';
+import { Messages } from './admin/Messages';
+import { VoiceAgent } from './admin/VoiceAgent';
 
 export type Hospital = MeResponse['hospitals'][number];
 
@@ -44,6 +47,8 @@ const NAV: Array<{ section: string; items: NavItem[] }> = [
       { id: 'staff', label: 'Staff & roles', permission: 'staff.read' },
       { id: 'lab-catalogue', label: 'Lab catalogue', permission: 'lab.catalogue.manage' },
       { id: 'rad-catalogue', label: 'Imaging catalogue', permission: 'radiology.catalogue.manage' },
+      { id: 'messages', label: 'Patient messages', permission: 'notification.manage' },
+      { id: 'voice', label: 'AI receptionist', permission: 'voice_agent.calls.read' },
       { id: 'audit', label: 'Audit log', permission: 'audit.read' },
     ],
   },
@@ -86,6 +91,11 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
   const firstView = (h: Hospital | null) => !h ? (isPlatform ? 'platform' : 'account') : h.permissions.includes('hospital.settings.manage') ? 'overview' : h.permissions.includes('prescription.create') ? 'consult' : h.permissions.includes('appointment.read') ? 'appointments' : h.permissions.includes('lab.result.enter') || h.permissions.includes('lab.result.verify') ? 'lab' : h.permissions.includes('radiology.schedule.manage') || h.permissions.includes('radiology.report.write') ? 'radiology' : h.permissions.includes('nursing.observation.write') ? 'wards' : h.permissions.includes('pharmacy.dispense') ? 'pharmacy' : h.permissions.includes('billing.payment.receive') ? 'billing' : h.permissions.includes('inventory.manage') ? 'inventory' : h.permissions.includes('queue.read') ? 'queue' : 'overview';
   const [view, setView] = useState<string>(firstView(hospital));
   const [online, setOnline] = useState(true);
+  const liveOn = useLiveStatus();
+  useEffect(() => {
+    if (hospitalId) void live.start(hospitalId);
+    return () => live.stop();
+  }, [hospitalId]);
 
   useEffect(() => {
     let alive = true;
@@ -143,7 +153,7 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
           <div className="flex items-center gap-4 text-sm">
             <span className="flex items-center gap-1.5 text-xs text-muted" title={getServer()}>
               <span className={`h-2 w-2 rounded-full ${online ? 'bg-success' : 'bg-critical'}`} />
-              {online ? 'Online' : 'Offline — changes cannot be saved'}
+              {online ? (liveOn ? 'Online · live' : 'Online') : 'Offline — changes cannot be saved'}
             </span>
             <span className="text-ink">{me.fullName}</span>
           </div>
@@ -171,6 +181,8 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
            view === 'pharmacy' ? <Pharmacy hospital={hospital} /> :
            view === 'inventory' ? <Inventory hospital={hospital} /> :
            view === 'billing' ? <Billing hospital={hospital} /> :
+           view === 'messages' ? <Messages hospital={hospital} /> :
+           view === 'voice' ? <VoiceAgent hospital={hospital} /> :
            view === 'wards' || view === 'ward-setup' ? <Wards key={view} hospital={hospital} initial={view === 'ward-setup' ? 'setup' : undefined} /> :
            view === 'merges' ? <Merges hospital={hospital} myUserId={me.id} /> :
            active?.soon ? <ComingSoon title={active.label} body={active.soon} /> : null}

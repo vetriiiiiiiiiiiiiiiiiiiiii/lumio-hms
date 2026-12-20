@@ -9,10 +9,44 @@ released as v0.2.0 (2026-12-19).** **Phase 2 — Patients & Appointments: comple
 **Phase 4 — Laboratory & radiology: complete (2026-12-19).**
 **Phase 5 — Pharmacy, inventory & billing: complete (2026-12-19).**
 **Phase 6 — IPD & nursing: complete (2026-12-19).**
+**Phase 7 — Notifications, live updates & AI receptionist (HMS side): complete (2026-12-20).**
+SMS, WhatsApp, telephony and the voice bridge are **not connected** (no provider accounts).
 Server deploy is still waiting on the owner's one-time setup (docs/DEPLOYMENT.md).
-Next: **Phase 7 — notifications, realtime and AI voice.**
+Next: **Phase 8 — hospital and platform admin dashboards, analytics, printing/PDF, desktop auto-update.**
 
-Automated tests: **3,597** (575 unit + 3,022 API e2e against real PostgreSQL).
+Automated tests: **3,972** (684 unit + 3,288 API e2e against real PostgreSQL).
+
+## Phase 7 log (2026-12-20)
+### Delivered
+* **Outbox relay and background jobs** in the API process on PostgreSQL (`FOR UPDATE SKIP LOCKED`),
+  not Redis/BullMQ — ADR-013. Retries with backoff; FAILED rows visible at `GET /platform/jobs`.
+* **Notification engine:** 17 patient events, idempotent per event and patient, per-channel deliveries
+  with retries (1/5/30/120 min, max 5), templates (hospital → platform → built-in; non-clinical
+  placeholders only), preferences with consent, 24-hour appointment and follow-up reminders.
+  Email via Resend with idempotency keys. SMS/WhatsApp/calls behind adapters recorded as SKIPPED.
+* **Live updates:** Socket.IO at `/api/v1/realtime`, token + live-session check, permission-checked
+  hospital topic rooms, patient rooms, disconnect at token expiry and on revoked sessions, and
+  `GET /live/events` to recover missed events. Hospital app screens (queue, appointments, consultations,
+  lab, radiology, pharmacy, billing, wards) refresh on events; header shows "Online · live".
+* **AI receptionist, HMS side:** per-hospital configuration and FAQs, bridge API with 11 validated tools,
+  English/Tamil emergency screen, identity and confirmation gates, booking through the unified engine
+  (source AI_CALL), transfers, consent-gated transcripts and recordings with retention, analytics.
+* **Screens:** hospital app "Patient messages" (delivery log, retry, wording) and "AI receptionist"
+  (overview, calls, settings, FAQs); website `/patient/notifications` with preferences and an unread badge.
+* nginx WebSocket location; env templates; demo seed adds voice settings (off) and DEMO FAQs.
+* Website forms now use `method="post"` so values can never end up in a URL if scripts fail to load.
+
+### Verification (2026-12-20)
+* `pnpm turbo run build typecheck lint test --force`: 32/32 tasks.
+* API e2e: **3,288 / 3,288** in 20 suites (new: communication 35, voice 49, rbac-phase7 182).
+* Browser: reception queue updated live when a walk-in was added through the API; patient portal showed
+  the booking notification, unread badge and channel settings.
+
+### Known issues (Phase 7)
+* No SMS/WhatsApp/telephony provider and no voice bridge: no real phone call reaches the AI receptionist.
+* The emergency phrase screen does not understand negation; it errs towards escalation.
+* DND/TRAI scrubbing and calling windows must be built with the telephony adapter.
+* Live events are delivered from one API process; several API instances would need a Socket.IO adapter.
 
 ## Phase 6 log (2026-12-19)
 ### Delivered

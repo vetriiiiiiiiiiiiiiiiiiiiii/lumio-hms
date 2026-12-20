@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLiveRefresh } from '../../lib/live';
 import { api } from '../../lib/api';
 import type { Appointment, Doctor, Paged } from '../../lib/types';
 import { age, Empty, ErrorBox, fmtDate, fmtTime, localDay, Modal, PageHeader, Select, StatusBadge, Tabs, titleCase, useAction } from '../../components/ui';
@@ -41,6 +42,7 @@ export function Appointments({ hospital }: { hospital: Hospital }) {
     api<Paged<Appointment>>(`${base}/appointments?${q}`).then((d) => { setData(d); setError(null); }).catch(setError);
     api<Stats>(`${base}/appointments/stats${date ? `?date=${date}` : ''}`).then(setStats).catch(() => undefined);
   }, [base, tab, doctorId, source, date, page]);
+  useLiveRefresh(['appointments'], load);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { api<Doctor[]>(`${base}/doctors`).then(setDoctors).catch(() => undefined); }, [base]);

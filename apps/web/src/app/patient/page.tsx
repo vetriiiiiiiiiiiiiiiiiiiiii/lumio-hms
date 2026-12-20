@@ -17,6 +17,10 @@ export default function PatientDashboard() {
   const [resend, setResend] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
   const [upcoming, setUpcoming] = useState<MyAppointment[] | null>(null);
 
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    if (profile) api<{ unread: number }>('/patients/me/notifications?limit=1').then((r) => setUnread(r.unread)).catch(() => undefined);
+  }, [profile]);
   useEffect(() => {
     if (profile) api<{ upcoming: MyAppointment[] }>('/patients/me/appointments').then((r) => setUpcoming(r.upcoming)).catch(() => setUpcoming([]));
   }, [profile]);
@@ -42,6 +46,7 @@ export default function PatientDashboard() {
     <>
       <SiteHeader>
         {me ? <span className="hidden text-sm text-muted sm:inline">{me.fullName}</span> : null}
+        <Link href="/patient/notifications" className="btn-ghost" aria-label={`Notifications, ${unread} unread`}>Notifications{unread > 0 ? <span className="ml-1 rounded-full bg-primary px-1.5 text-xs text-white">{unread}</span> : null}</Link>
         <button className="btn-secondary" onClick={() => signOut()}>Sign out</button>
       </SiteHeader>
       <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-8">

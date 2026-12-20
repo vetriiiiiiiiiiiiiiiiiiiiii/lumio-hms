@@ -273,12 +273,14 @@ export class NursingService {
 
   async finalizeSummary(ctx: ClinicalCtx, admissionId: string, releasedToPatient: boolean) {
     const { staffId } = await this.attending(ctx, admissionId);
+    const { patientId } = await this.admission(this.prisma, ctx, admissionId);
     return this.prisma.$transaction(async (tx) => {
       const cur = await tx.dischargeSummary.findUnique({ where: { admissionId } });
       if (!cur) throw Errors.conflict('Write the discharge summary first', 'NO_SUMMARY');
       if (cur.status === 'FINAL') throw Errors.conflict('The discharge summary is already signed', 'SUMMARY_FINAL');
       const s = await tx.dischargeSummary.update({ where: { admissionId }, data: { status: 'FINAL', finalizedAt: new Date(), finalizedById: staffId, releasedToPatient } });
-      await clinicalEvent(this.audit, tx, ctx, 'discharge_summary.finalized', 'DischargeSummary', s.id, { admissionId, releasedToPatient });
+      await clinicalEvent(this.audit, tx, ctx, 'discharge_summary.finalized', 'DischargeSummary', s.id, { admissionId, releasedToPatient },
+        releasedToPatient ? { eventType: 'discharge_summary.released', payload: { admissionId, patientId } } : undefined);
       return { id: s.id, status: s.status, finalizedAt: s.finalizedAt!.toISOString(), releasedToPatient };
     });
   }
@@ -293,7 +295,7 @@ export class NursingService {
       const cur = await tx.dischargeSummary.findUnique({ where: { admissionId } });
       if (cur?.status !== 'FINAL') throw Errors.conflict('Only a signed summary can be released', 'SUMMARY_NOT_FINAL');
       await tx.dischargeSummary.update({ where: { admissionId }, data: { releasedToPatient: true } });
-      await clinicalEvent(this.audit, tx, ctx, 'discharge_summary.released', 'DischargeSummary', cur.id, { admissionId });
+      await clinicalEvent(this.audit, tx, ctx, 'discharge_summary.released', 'DischargeSummary', cur.id, { admissionId }, { eventType: 'discharge_summary.released', payload: { admissionId, patientId: a.patientId } });
       return { releasedToPatient: true };
     });
   }

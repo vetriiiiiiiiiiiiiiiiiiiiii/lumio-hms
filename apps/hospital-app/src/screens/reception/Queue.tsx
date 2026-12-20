@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLiveRefresh } from '../../lib/live';
 import type { MeResponse } from '@lumio/types';
 import { api } from '../../lib/api';
 import type { Doctor } from '../../lib/types';
@@ -35,6 +36,7 @@ export function Queue({ hospital, me }: { hospital: Hospital; me: MeResponse }) 
   useEffect(() => { if (myDoctor && !doctorId) setDoctorId(myDoctor.staffId); }, [myDoctor, doctorId]);
 
   const load = useCallback(() => api<{ items: QueueItem[] }>(`${base}/queue${doctorId ? `?doctorStaffId=${doctorId}` : ''}`).then((r) => { setItems(r.items); setError(null); }).catch(setError), [base, doctorId]);
+  useLiveRefresh(['appointments', 'clinical'], load);
   useEffect(() => { void load(); const t = setInterval(load, 20_000); return () => clearInterval(t); }, [load]);
 
   const act = useAction();

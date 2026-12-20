@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLiveRefresh } from '../../lib/live';
 import { api } from '../../lib/api';
 import { DISP_STYLE, LINE_STYLE, rs, type Dispensation, type Suggestion, type Warehouse } from '../../lib/pharmacy';
 import { age, Empty, ErrorBox, fmtDateTime, fmtTime, Modal, PageHeader, Tabs, titleCase, useAction } from '../../components/ui';
@@ -20,6 +21,7 @@ export function Pharmacy({ hospital }: { hospital: Hospital }) {
   const base = `/hospitals/${hospital.hospitalId}`;
   const canToken = hospital.permissions.includes('pharmacy.token.manage');
   const load = useCallback(() => api<Queue>(`${base}/pharmacy/queue?status=${status}${q ? `&q=${encodeURIComponent(q)}` : ''}`).then((r) => { setData(r); setError(null); }).catch(setError), [base, status, q]);
+  useLiveRefresh(['pharmacy', 'clinical'], load);
   useEffect(() => {
     void load();
     const t = setInterval(load, 15_000);

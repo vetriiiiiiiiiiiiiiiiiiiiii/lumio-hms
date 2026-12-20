@@ -45,7 +45,7 @@ function ResetForm() {
   const errs = fieldErrors(error);
   return (
     <AuthShell title="Set a new password" subtitle="Use at least 12 characters. A short sentence works well.">
-      <form onSubmit={submit} className="space-y-4" noValidate>
+      <form method="post" onSubmit={submit} className="space-y-4" noValidate>
         <FormError error={error} />
         <Field label="New password" name="newPassword" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} error={errs.newPassword} required />
         <Field label="Confirm password" name="confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} error={mismatch ? 'Passwords do not match' : undefined} required />

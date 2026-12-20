@@ -61,7 +61,7 @@ export default function RegisterPage() {
       subtitle="Register once and use the same patient ID at every Lumio hospital."
       aside={<>Already registered? <a href="/patient/login" className="font-semibold text-primary hover:underline">Sign in</a></>}
     >
-      <form onSubmit={submit} className="space-y-4" noValidate>
+      <form method="post" onSubmit={submit} className="space-y-4" noValidate>
         <FormError error={error} />
         <Field label="Full name" name="fullName" autoComplete="name" value={form.fullName} onChange={set('fullName')} error={errors.fullName} required />
         <Field label="Email" name="email" type="email" autoComplete="email" value={form.email} onChange={set('email')} error={errors.email} required />

@@ -315,26 +315,31 @@ model Hospital {
   radiologyServices RadiologyService[]
   radiologyOrders   RadiologyOrder[]
 
-  medicines         Medicine[]
-  suppliers         Supplier[]
-  medicineBatches   MedicineBatch[]
-  stockTransactions StockTransaction[]
-  goodsReceipts     GoodsReceipt[]
-  transfersOut      StockTransfer[]    @relation("TransferFromHospital")
-  transfersIn       StockTransfer[]    @relation("TransferToHospital")
-  dispensations     Dispensation[]
-  billableServices  BillableService[]
-  invoices          Invoice[]
-  cashierSessions   CashierSession[]
-  payments          Payment[]
-  refunds           Refund[]
+  medicines             Medicine[]
+  suppliers             Supplier[]
+  medicineBatches       MedicineBatch[]
+  stockTransactions     StockTransaction[]
+  goodsReceipts         GoodsReceipt[]
+  transfersOut          StockTransfer[]          @relation("TransferFromHospital")
+  transfersIn           StockTransfer[]          @relation("TransferToHospital")
+  dispensations         Dispensation[]
+  billableServices      BillableService[]
+  invoices              Invoice[]
+  cashierSessions       CashierSession[]
+  payments              Payment[]
+  refunds               Refund[]
+  notifications         Notification[]
+  notificationTemplates NotificationTemplate[]
+  voiceConfig           VoiceAgentConfiguration?
+  voiceFaqs             VoiceFaq[]
+  voiceCalls            VoiceCall[]
+  wards                 Ward[]
+  beds                  Bed[]
+  admissions            Admission[]
 
   @@unique([code])
   @@index([organizationId])
   @@map("hospitals")
-  wards                    Ward[]
-  beds                     Bed[]
-  admissions               Admission[]
 }
 
 model Department {
@@ -357,11 +362,11 @@ model Department {
   appointments    Appointment[]
   visits          Visit[]
   referrals       Referral[]
+  admissions      Admission[]
 
   @@unique([hospitalId, code])
   @@index([hospitalId])
   @@map("departments")
-  admissions Admission[]
 }
 
 model Location {
@@ -714,14 +719,17 @@ model Patient {
   labCriticalAlerts LabCriticalAlert[]
   radiologyOrders   RadiologyOrder[]
 
-  dispensations Dispensation[]
-  invoices      Invoice[]
-  payments      Payment[]
+  dispensations           Dispensation[]
+  invoices                Invoice[]
+  payments                Payment[]
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
+  voiceCalls              VoiceCall[]
+  admissions              Admission[]
 
   @@index([fullName])
   @@index([dateOfBirth])
   @@map("patients")
-  admissions          Admission[]
 }
 
 model PatientContact {
@@ -872,45 +880,45 @@ model Staff {
   radiologyReportsVerified RadiologyReport[]     @relation("RadiologyReportVerifier")
   radiologyUploads         RadiologyAttachment[] @relation("RadiologyAttachmentUploader")
 
-  stockTransactions      StockTransaction[] @relation("StockTxnStaff")
-  goodsReceived          GoodsReceipt[]     @relation("GoodsReceivedBy")
-  transfersRequested     StockTransfer[]    @relation("TransferRequestedBy")
-  transfersApproved      StockTransfer[]    @relation("TransferApprovedBy")
-  transfersDispatched    StockTransfer[]    @relation("TransferDispatchedBy")
-  transfersReceived      StockTransfer[]    @relation("TransferReceivedBy")
-  transfersCancelled     StockTransfer[]    @relation("TransferCancelledBy")
-  dispensationsCreated   Dispensation[]     @relation("DispensationCreatedBy")
-  dispensationsPrepared  Dispensation[]     @relation("DispensationPreparedBy")
-  dispensationsDispensed Dispensation[]     @relation("DispensationDispensedBy")
-  invoicesCreated        Invoice[]          @relation("InvoiceCreatedBy")
-  invoicesFinalized      Invoice[]          @relation("InvoiceFinalizedBy")
-  invoicesCancelled      Invoice[]          @relation("InvoiceCancelledBy")
-  discountsApproved      InvoiceItem[]      @relation("DiscountApprovedBy")
-  cashierSessions        CashierSession[]   @relation("CashierSessionStaff")
-  paymentsReceived       Payment[]          @relation("PaymentReceivedBy")
-  refundsProcessed       Refund[]           @relation("RefundProcessedBy")
+  stockTransactions          StockTransaction[]         @relation("StockTxnStaff")
+  goodsReceived              GoodsReceipt[]             @relation("GoodsReceivedBy")
+  transfersRequested         StockTransfer[]            @relation("TransferRequestedBy")
+  transfersApproved          StockTransfer[]            @relation("TransferApprovedBy")
+  transfersDispatched        StockTransfer[]            @relation("TransferDispatchedBy")
+  transfersReceived          StockTransfer[]            @relation("TransferReceivedBy")
+  transfersCancelled         StockTransfer[]            @relation("TransferCancelledBy")
+  dispensationsCreated       Dispensation[]             @relation("DispensationCreatedBy")
+  dispensationsPrepared      Dispensation[]             @relation("DispensationPreparedBy")
+  dispensationsDispensed     Dispensation[]             @relation("DispensationDispensedBy")
+  invoicesCreated            Invoice[]                  @relation("InvoiceCreatedBy")
+  invoicesFinalized          Invoice[]                  @relation("InvoiceFinalizedBy")
+  invoicesCancelled          Invoice[]                  @relation("InvoiceCancelledBy")
+  discountsApproved          InvoiceItem[]              @relation("DiscountApprovedBy")
+  cashierSessions            CashierSession[]           @relation("CashierSessionStaff")
+  paymentsReceived           Payment[]                  @relation("PaymentReceivedBy")
+  refundsProcessed           Refund[]                   @relation("RefundProcessedBy")
+  admissionsAttending        Admission[]                @relation("AdmissionAttending")
+  admissionsRequested        Admission[]                @relation("AdmissionRequestedBy")
+  admissionsAdmitted         Admission[]                @relation("AdmissionAdmittedBy")
+  admissionsDischargeOk      Admission[]                @relation("AdmissionDischargeApprovedBy")
+  admissionsDischarged       Admission[]                @relation("AdmissionDischargedBy")
+  admissionsCancelled        Admission[]                @relation("AdmissionCancelledBy")
+  bedAllocationsMade         BedAllocation[]            @relation("BedAllocatedBy")
+  bedAllocationsEnded        BedAllocation[]            @relation("BedAllocationEndedBy")
+  nursingAssignments         NursingAssignment[]        @relation("NursingAssignmentNurse")
+  nursingAssignmentsMade     NursingAssignment[]        @relation("NursingAssignmentBy")
+  nursingObservations        NursingObservation[]
+  nursingNotes               NursingNote[]
+  medicationOrders           MedicationOrder[]          @relation("MedicationOrderedBy")
+  medicationOrdersStopped    MedicationOrder[]          @relation("MedicationStoppedBy")
+  medicationAdministrations  MedicationAdministration[]
+  dischargeSummariesAuthored DischargeSummary[]         @relation("DischargeSummaryAuthor")
+  dischargeSummariesFinal    DischargeSummary[]         @relation("DischargeSummaryFinalizedBy")
 
   @@unique([userId, hospitalId])
   @@unique([hospitalId, employeeCode])
   @@index([hospitalId, status])
   @@map("staff")
-  admissionsAttending     Admission[]               @relation("AdmissionAttending")
-  admissionsRequested     Admission[]               @relation("AdmissionRequestedBy")
-  admissionsAdmitted      Admission[]               @relation("AdmissionAdmittedBy")
-  admissionsDischargeOk   Admission[]               @relation("AdmissionDischargeApprovedBy")
-  admissionsDischarged    Admission[]               @relation("AdmissionDischargedBy")
-  admissionsCancelled     Admission[]               @relation("AdmissionCancelledBy")
-  bedAllocationsMade      BedAllocation[]           @relation("BedAllocatedBy")
-  bedAllocationsEnded     BedAllocation[]           @relation("BedAllocationEndedBy")
-  nursingAssignments      NursingAssignment[]       @relation("NursingAssignmentNurse")
-  nursingAssignmentsMade  NursingAssignment[]       @relation("NursingAssignmentBy")
-  nursingObservations     NursingObservation[]
-  nursingNotes            NursingNote[]
-  medicationOrders        MedicationOrder[]         @relation("MedicationOrderedBy")
-  medicationOrdersStopped MedicationOrder[]         @relation("MedicationStoppedBy")
-  medicationAdministrations MedicationAdministration[]
-  dischargeSummariesAuthored DischargeSummary[]     @relation("DischargeSummaryAuthor")
-  dischargeSummariesFinal DischargeSummary[]        @relation("DischargeSummaryFinalizedBy")
 }
 
 model StaffDepartment {
@@ -1152,15 +1160,15 @@ model Visit {
   labOrders       LabOrder[]
   radiologyOrders RadiologyOrder[]
 
-  dispensations Dispensation[]
-  invoices      Invoice[]
+  dispensations     Dispensation[]
+  invoices          Invoice[]
+  admission         Admission?     @relation("AdmissionIpdVisit")
+  admissionRequests Admission[]    @relation("AdmissionSourceVisit")
 
   // OPD token uniqueness is a partial unique index (type = OPD) in the phase 6 migration.
   @@index([hospitalId, queueDate])
   @@index([patientId])
   @@map("visits")
-  admission     Admission?     @relation("AdmissionIpdVisit")
-  admissionRequests Admission[] @relation("AdmissionSourceVisit")
 }
 
 /// Two-person merge workflow: requested by one user, approved by a different user holding patient.merge.
@@ -2741,23 +2749,23 @@ model Admission {
   createdAt              DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt              DateTime        @updatedAt @db.Timestamptz(3)
 
-  hospital          Hospital                 @relation(fields: [hospitalId], references: [id])
-  patient           Patient                  @relation(fields: [patientId], references: [id])
-  department        Department               @relation(fields: [departmentId], references: [id])
-  attendingDoctor   Staff                    @relation("AdmissionAttending", fields: [attendingDoctorStaffId], references: [id])
-  sourceVisit       Visit?                   @relation("AdmissionSourceVisit", fields: [sourceVisitId], references: [id])
-  visit             Visit?                   @relation("AdmissionIpdVisit", fields: [visitId], references: [id])
-  requestedBy       Staff                    @relation("AdmissionRequestedBy", fields: [requestedById], references: [id])
-  admittedBy        Staff?                   @relation("AdmissionAdmittedBy", fields: [admittedById], references: [id])
-  dischargeApprovedBy Staff?                 @relation("AdmissionDischargeApprovedBy", fields: [dischargeApprovedById], references: [id])
-  dischargedBy      Staff?                   @relation("AdmissionDischargedBy", fields: [dischargedById], references: [id])
-  cancelledBy       Staff?                   @relation("AdmissionCancelledBy", fields: [cancelledById], references: [id])
-  bedAllocations    BedAllocation[]
-  nursingAssignments NursingAssignment[]
-  observations      NursingObservation[]
-  nursingNotes      NursingNote[]
-  medicationOrders  MedicationOrder[]
-  dischargeSummary  DischargeSummary?
+  hospital            Hospital             @relation(fields: [hospitalId], references: [id])
+  patient             Patient              @relation(fields: [patientId], references: [id])
+  department          Department           @relation(fields: [departmentId], references: [id])
+  attendingDoctor     Staff                @relation("AdmissionAttending", fields: [attendingDoctorStaffId], references: [id])
+  sourceVisit         Visit?               @relation("AdmissionSourceVisit", fields: [sourceVisitId], references: [id])
+  visit               Visit?               @relation("AdmissionIpdVisit", fields: [visitId], references: [id])
+  requestedBy         Staff                @relation("AdmissionRequestedBy", fields: [requestedById], references: [id])
+  admittedBy          Staff?               @relation("AdmissionAdmittedBy", fields: [admittedById], references: [id])
+  dischargeApprovedBy Staff?               @relation("AdmissionDischargeApprovedBy", fields: [dischargeApprovedById], references: [id])
+  dischargedBy        Staff?               @relation("AdmissionDischargedBy", fields: [dischargedById], references: [id])
+  cancelledBy         Staff?               @relation("AdmissionCancelledBy", fields: [cancelledById], references: [id])
+  bedAllocations      BedAllocation[]
+  nursingAssignments  NursingAssignment[]
+  observations        NursingObservation[]
+  nursingNotes        NursingNote[]
+  medicationOrders    MedicationOrder[]
+  dischargeSummary    DischargeSummary?
 
   @@index([hospitalId, status])
   @@index([patientId])
@@ -2917,4 +2925,317 @@ model DischargeSummary {
   finalizedBy Staff?    @relation("DischargeSummaryFinalizedBy", fields: [finalizedById], references: [id])
 
   @@map("discharge_summaries")
+}
+
+// ─────────────────────────── Phase 7: communication & AI voice ───────────────────────────
+
+enum NotificationChannel {
+  PORTAL
+  EMAIL
+  SMS
+  WHATSAPP
+  VOICE
+}
+
+enum NotificationDeliveryStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+/// One message to one patient. `dedupeKey` makes fan-out idempotent (outbox event id or reminder key).
+model Notification {
+  id         String    @id @default(uuid()) @db.Uuid
+  dedupeKey  String
+  patientId  String    @db.Uuid
+  hospitalId String?   @db.Uuid
+  eventType  String
+  /// Safe, non-clinical wording only; details stay behind the portal sign-in.
+  title      String
+  body       String
+  /// Portal path, e.g. /patient/appointments.
+  link       String?
+  /// The safe template values (see TemplateVars), so each channel renders its own wording at send time.
+  vars       Json      @default("{}")
+  readAt     DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+
+  patient    Patient                @relation(fields: [patientId], references: [id])
+  hospital   Hospital?              @relation(fields: [hospitalId], references: [id])
+  deliveries NotificationDelivery[]
+
+  @@unique([dedupeKey, patientId])
+  @@index([patientId, createdAt])
+  @@index([hospitalId, createdAt])
+  @@map("notifications")
+}
+
+model NotificationDelivery {
+  id                String                     @id @default(uuid()) @db.Uuid
+  notificationId    String                     @db.Uuid
+  channel           NotificationChannel
+  status            NotificationDeliveryStatus @default(PENDING)
+  /// Masked destination for the log (never the full number or address).
+  destination       String?
+  attempts          Int                        @default(0)
+  nextAttemptAt     DateTime                   @default(now()) @db.Timestamptz(3)
+  lastError         String?
+  providerMessageId String?
+  sentAt            DateTime?                  @db.Timestamptz(3)
+  createdAt         DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime                   @updatedAt @db.Timestamptz(3)
+
+  notification Notification @relation(fields: [notificationId], references: [id])
+
+  @@unique([notificationId, channel])
+  @@index([status, nextAttemptAt])
+  @@map("notification_deliveries")
+}
+
+/// A patient's choice per channel. No row = the default (on for portal and email; SMS/WhatsApp/voice also need consent).
+model NotificationPreference {
+  id        String              @id @default(uuid()) @db.Uuid
+  patientId String              @db.Uuid
+  channel   NotificationChannel
+  enabled   Boolean
+  updatedAt DateTime            @updatedAt @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@unique([patientId, channel])
+  @@map("notification_preferences")
+}
+
+/// Wording per event and channel. hospitalId null = the platform default; a hospital row overrides it.
+model NotificationTemplate {
+  id          String              @id @default(uuid()) @db.Uuid
+  hospitalId  String?             @db.Uuid
+  eventType   String
+  channel     NotificationChannel
+  subject     String?
+  /// {{placeholders}} filled from safe fields only.
+  body        String
+  isActive    Boolean             @default(true)
+  updatedById String?             @db.Uuid
+  createdAt   DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime            @updatedAt @db.Timestamptz(3)
+
+  hospital Hospital? @relation(fields: [hospitalId], references: [id])
+
+  // Uniqueness per (hospital or default, event, channel) is two partial indexes in the migration.
+  @@index([eventType, channel])
+  @@map("notification_templates")
+}
+
+enum VoiceCallDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum VoiceCallStatus {
+  RINGING
+  IN_PROGRESS
+  TRANSFERRED
+  COMPLETED
+  FAILED
+  ABANDONED
+}
+
+enum VoiceCallOutcome {
+  BOOKED
+  RESCHEDULED
+  CANCELLED
+  INFORMATION
+  TRANSFERRED
+  EMERGENCY_ESCALATED
+  NO_ACTION
+  FAILED
+}
+
+enum VoiceToolStatus {
+  SUCCEEDED
+  REJECTED
+  FAILED
+}
+
+enum VoiceTransferReason {
+  CALLER_REQUEST
+  NOT_UNDERSTOOD
+  BOOKING_FAILED
+  COMPLAINT
+  ACCOUNT_HELP
+  EXCEPTION
+  EMERGENCY
+}
+
+model VoiceAgentConfiguration {
+  id                       String   @id @default(uuid()) @db.Uuid
+  hospitalId               String   @unique @db.Uuid
+  enabled                  Boolean  @default(false)
+  /// The hospital number callers dial (E.164). Routing is configured at the telephony provider.
+  phoneNumber              String?
+  languages                String[] @default(["en"])
+  /// [{ day: 0-6, open: "HH:MM", close: "HH:MM" }] in the hospital's timezone.
+  workingHours             Json     @default("[]")
+  transferNumber           String?
+  emergencyNumber          String   @default("112")
+  greeting                 String?
+  recordCalls              Boolean  @default(false)
+  keepTranscripts          Boolean  @default(false)
+  transcriptRetentionDays  Int      @default(30)
+  recordingRetentionDays   Int      @default(30)
+  outboundRemindersEnabled Boolean  @default(false)
+  updatedById              String?  @db.Uuid
+  createdAt                DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime @updatedAt @db.Timestamptz(3)
+
+  hospital Hospital @relation(fields: [hospitalId], references: [id])
+
+  @@map("voice_agent_configurations")
+}
+
+model VoiceFaq {
+  id          String   @id @default(uuid()) @db.Uuid
+  hospitalId  String   @db.Uuid
+  language    String   @default("en")
+  question    String
+  answer      String
+  isActive    Boolean  @default(true)
+  updatedById String?  @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  hospital Hospital @relation(fields: [hospitalId], references: [id])
+
+  @@index([hospitalId, language])
+  @@map("voice_faqs")
+}
+
+model VoiceCall {
+  id              String             @id @default(uuid()) @db.Uuid
+  callNumber      String             @unique
+  hospitalId      String             @db.Uuid
+  direction       VoiceCallDirection
+  provider        String
+  providerCallId  String
+  /// Masked caller number for display; the hash allows lookups without storing the number in clear.
+  callerMasked    String?
+  callerHash      String?
+  language        String             @default("en")
+  status          VoiceCallStatus    @default(IN_PROGRESS)
+  outcome         VoiceCallOutcome?
+  patientId       String?            @db.Uuid
+  appointmentId   String?            @db.Uuid
+  startedAt       DateTime           @default(now()) @db.Timestamptz(3)
+  endedAt         DateTime?          @db.Timestamptz(3)
+  durationSeconds Int?
+  /// Provider cost in paise, when the provider reports it.
+  costPaise       Int?
+  errorCode       String?
+  createdAt       DateTime           @default(now()) @db.Timestamptz(3)
+
+  hospital    Hospital                  @relation(fields: [hospitalId], references: [id])
+  patient     Patient?                  @relation(fields: [patientId], references: [id])
+  events      VoiceCallEvent[]
+  transcripts VoiceCallTranscript[]
+  recordings  VoiceCallRecording[]
+  tools       VoiceAgentToolExecution[]
+  transfers   VoiceCallTransfer[]
+  consents    VoiceCallConsent[]
+
+  @@unique([provider, providerCallId])
+  @@index([hospitalId, startedAt])
+  @@map("voice_calls")
+}
+
+model VoiceCallEvent {
+  id     String   @id @default(uuid()) @db.Uuid
+  callId String   @db.Uuid
+  type   String
+  data   Json?
+  at     DateTime @default(now()) @db.Timestamptz(3)
+
+  call VoiceCall @relation(fields: [callId], references: [id])
+
+  @@index([callId, at])
+  @@map("voice_call_events")
+}
+
+/// Kept only when the hospital turns transcripts on; deleted after the retention period.
+model VoiceCallTranscript {
+  id      String   @id @default(uuid()) @db.Uuid
+  callId  String   @db.Uuid
+  seq     Int
+  speaker String
+  text    String
+  at      DateTime @default(now()) @db.Timestamptz(3)
+
+  call VoiceCall @relation(fields: [callId], references: [id])
+
+  @@unique([callId, seq])
+  @@map("voice_call_transcripts")
+}
+
+model VoiceCallRecording {
+  id              String   @id @default(uuid()) @db.Uuid
+  callId          String   @db.Uuid
+  /// Private object-storage key; never a public URL.
+  storageKey      String
+  durationSeconds Int?
+  deleteAfter     DateTime @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  call VoiceCall @relation(fields: [callId], references: [id])
+
+  @@index([deleteAfter])
+  @@map("voice_call_recordings")
+}
+
+model VoiceAgentToolExecution {
+  id         String          @id @default(uuid()) @db.Uuid
+  callId     String          @db.Uuid
+  tool       String
+  /// Validated input with phone numbers and names masked.
+  input      Json
+  output     Json?
+  status     VoiceToolStatus
+  errorCode  String?
+  durationMs Int
+  at         DateTime        @default(now()) @db.Timestamptz(3)
+
+  call VoiceCall @relation(fields: [callId], references: [id])
+
+  @@index([callId, at])
+  @@index([tool, status])
+  @@map("voice_agent_tool_executions")
+}
+
+model VoiceCallTransfer {
+  id       String              @id @default(uuid()) @db.Uuid
+  callId   String              @db.Uuid
+  reason   VoiceTransferReason
+  toNumber String
+  note     String?
+  at       DateTime            @default(now()) @db.Timestamptz(3)
+
+  call VoiceCall @relation(fields: [callId], references: [id])
+
+  @@index([callId])
+  @@map("voice_call_transfers")
+}
+
+model VoiceCallConsent {
+  id      String   @id @default(uuid()) @db.Uuid
+  callId  String   @db.Uuid
+  /// RECORDING or TRANSCRIPT
+  type    String
+  granted Boolean
+  at      DateTime @default(now()) @db.Timestamptz(3)
+
+  call VoiceCall @relation(fields: [callId], references: [id])
+
+  @@unique([callId, type])
+  @@map("voice_call_consents")
 }
