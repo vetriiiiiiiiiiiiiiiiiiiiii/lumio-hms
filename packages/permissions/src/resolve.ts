@@ -41,7 +41,8 @@ function scopeOf(code: string) {
  *    while the user has an active membership of that hospital.
  *  - Organization-scoped assignments count for every hospital of that organization.
  *  - Platform roles never contribute hospital or clinical permissions.
- *  - Active, unexpired support grants contribute exactly the permissions they list.
+ *  - Active, unexpired support grants contribute the permissions they list, limited to
+ *    SUPPORT_GRANTABLE_PERMISSIONS (no patient or clinical data, whatever the grant row says).
  *  - PATIENT roles never contribute hospital permissions.
  */
 export function resolveHospitalPermissions(
@@ -67,7 +68,7 @@ export function resolveHospitalPermissions(
 
   for (const g of opts.supportGrants ?? []) {
     if (g.hospitalId === target.hospitalId && g.expiresAt > now) {
-      g.permissions.filter((p) => scopeOf(p) === 'HOSPITAL').forEach((p) => permissions.add(p));
+      g.permissions.filter((p) => scopeOf(p) === 'HOSPITAL' && SUPPORT_GRANTABLE_PERMISSIONS.has(p)).forEach((p) => permissions.add(p));
       if (via === 'none') via = 'support';
     }
   }
@@ -103,6 +104,23 @@ export interface AssignableRole {
   scope: RoleScope;
   permissions: readonly string[];
 }
+
+/**
+ * What a Lumio support engineer may be given in a hospital, for a limited time, after a hospital
+ * admin approves: configuration, staff accounts, reports with aggregate figures, the audit log,
+ * message delivery and the AI receptionist. Nothing that opens a patient record, a clinical note,
+ * a result, a prescription or a bill.
+ */
+export const SUPPORT_GRANTABLE_PERMISSIONS: ReadonlySet<string> = new Set([
+  'hospital.read',
+  'department.read',
+  'staff.read',
+  'reports.read',
+  'audit.read',
+  'notification.manage',
+  'voice_agent.manage',
+  'voice_agent.calls.read',
+]);
 
 /**
  * Administrative permissions: a role carrying any of these can only be granted by someone who

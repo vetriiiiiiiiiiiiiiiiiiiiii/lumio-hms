@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { checkForUpdate, type Update } from '../lib/host';
 import { live, useLiveStatus } from '../lib/live';
 import type { MeResponse } from '@lumio/types';
 import { checkServer, getServer } from '../lib/api';
@@ -27,6 +28,12 @@ import { Billing } from './billing/Billing';
 import { Wards } from './ipd/Wards';
 import { Messages } from './admin/Messages';
 import { VoiceAgent } from './admin/VoiceAgent';
+import { Dashboard } from './admin/Dashboard';
+import { HospitalSettings } from './admin/HospitalSettings';
+import { SupportAccess } from './admin/SupportAccess';
+import { PlatformOverview } from './platform/PlatformOverview';
+import { PlatformUsers } from './platform/PlatformUsers';
+import { PlatformSupport } from './platform/PlatformSupport';
 
 export type Hospital = MeResponse['hospitals'][number];
 
@@ -42,6 +49,7 @@ const NAV: Array<{ section: string; items: NavItem[] }> = [
   {
     section: 'Hospital',
     items: [
+      { id: 'dashboard', label: 'Dashboard', permission: 'reports.read' },
       { id: 'overview', label: 'Overview', permission: 'hospital.read' },
       { id: 'departments', label: 'Departments', permission: 'department.read' },
       { id: 'staff', label: 'Staff & roles', permission: 'staff.read' },
@@ -50,6 +58,8 @@ const NAV: Array<{ section: string; items: NavItem[] }> = [
       { id: 'messages', label: 'Patient messages', permission: 'notification.manage' },
       { id: 'voice', label: 'AI receptionist', permission: 'voice_agent.calls.read' },
       { id: 'audit', label: 'Audit log', permission: 'audit.read' },
+      { id: 'settings', label: 'Hospital settings', permission: 'hospital.settings.manage' },
+      { id: 'support', label: 'Lumio support access', permission: 'hospital.support_access.approve' },
     ],
   },
   {
@@ -85,13 +95,28 @@ const NAV: Array<{ section: string; items: NavItem[] }> = [
 ];
 
 export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignOut: () => void; onReload: () => Promise<void> }) {
-  const isPlatform = me.platformPermissions.includes('platform.hospitals.manage');
+  const pp = new Set(me.platformPermissions);
+  const isPlatform = pp.has('platform.hospitals.manage') || pp.has('platform.system.read') || pp.has('platform.users.manage') || pp.has('platform.support_access.request');
+  const PLATFORM_NAV = [
+    { id: 'platform-overview', label: 'Overview', ok: pp.has('platform.system.read') },
+    { id: 'platform', label: 'Hospitals', ok: pp.has('platform.hospitals.manage') },
+    { id: 'platform-users', label: 'Platform accounts', ok: pp.has('platform.users.manage') },
+    { id: 'platform-support', label: 'Support access', ok: pp.has('platform.support_access.request') },
+  ].filter((x) => x.ok);
   const [hospitalId, setHospitalId] = useState<string | null>(me.hospitals[0]?.hospitalId ?? null);
   const hospital = me.hospitals.find((h) => h.hospitalId === hospitalId) ?? null;
-  const firstView = (h: Hospital | null) => !h ? (isPlatform ? 'platform' : 'account') : h.permissions.includes('hospital.settings.manage') ? 'overview' : h.permissions.includes('prescription.create') ? 'consult' : h.permissions.includes('appointment.read') ? 'appointments' : h.permissions.includes('lab.result.enter') || h.permissions.includes('lab.result.verify') ? 'lab' : h.permissions.includes('radiology.schedule.manage') || h.permissions.includes('radiology.report.write') ? 'radiology' : h.permissions.includes('nursing.observation.write') ? 'wards' : h.permissions.includes('pharmacy.dispense') ? 'pharmacy' : h.permissions.includes('billing.payment.receive') ? 'billing' : h.permissions.includes('inventory.manage') ? 'inventory' : h.permissions.includes('queue.read') ? 'queue' : 'overview';
+  const firstView = (h: Hospital | null) => !h ? (isPlatform ? (PLATFORM_NAV[0]?.id ?? 'account') : 'account') : h.roles.includes('SUPPORT_ACCESS') ? (h.permissions.includes('reports.read') ? 'dashboard' : 'overview') : h.permissions.includes('reports.read') ? 'dashboard' : h.permissions.includes('hospital.settings.manage') ? 'overview' : h.permissions.includes('prescription.create') ? 'consult' : h.permissions.includes('appointment.read') ? 'appointments' : h.permissions.includes('lab.result.enter') || h.permissions.includes('lab.result.verify') ? 'lab' : h.permissions.includes('radiology.schedule.manage') || h.permissions.includes('radiology.report.write') ? 'radiology' : h.permissions.includes('nursing.observation.write') ? 'wards' : h.permissions.includes('pharmacy.dispense') ? 'pharmacy' : h.permissions.includes('billing.payment.receive') ? 'billing' : h.permissions.includes('inventory.manage') ? 'inventory' : h.permissions.includes('queue.read') ? 'queue' : 'overview';
   const [view, setView] = useState<string>(firstView(hospital));
   const [online, setOnline] = useState(true);
   const liveOn = useLiveStatus();
+  const [update, setUpdate] = useState<Update | null>(null);
+  useEffect(() => {
+    // Check for a newer release at start and every 6 hours; nothing happens if offline.
+    const check = () => void checkForUpdate().then(setUpdate);
+    check();
+    const t = setInterval(check, 6 * 60 * 60_000);
+    return () => clearInterval(t);
+  }, []);
   useEffect(() => {
     if (hospitalId) void live.start(hospitalId);
     return () => live.stop();
@@ -110,6 +135,28 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
 
   const can = useMemo(() => new Set(hospital?.permissions ?? []), [hospital]);
   const sections = NAV.map((s) => ({ ...s, items: s.items.filter((i) => !i.permission || can.has(i.permission)) })).filter((s) => s.items.length);
+  const [showKeys, setShowKeys] = useState(false);
+  const flatNav = useMemo(() => [...(hospital && hospital.status === 'ACTIVE' ? sections.flatMap((x) => x.items.filter((i) => !i.soon).map((i) => i.id)) : []), ...PLATFORM_NAV.map((x) => x.id)], [sections, hospital]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+      // Alt+1 … Alt+9: jump to the nth item in the sidebar.
+      if (e.altKey && !e.ctrlKey && !e.metaKey && /^Digit[1-9]$/.test(e.code)) {
+        const target = flatNav[Number(e.code.slice(5)) - 1];
+        if (target) { e.preventDefault(); setView(target); }
+        return;
+      }
+      if (typing) return;
+      if (e.key === '?') { e.preventDefault(); setShowKeys((v) => !v); }
+      else if (e.key === '/') {
+        const field = document.querySelector<HTMLInputElement>('main input[type="search"], main input:not([type]), main input[type="text"]');
+        if (field) { e.preventDefault(); field.focus(); }
+      } else if (e.key === 'Escape') setShowKeys(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [flatNav]);
   const active = NAV.flatMap((s) => s.items).find((i) => i.id === view);
 
   return (
@@ -137,12 +184,13 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
           {isPlatform ? (
             <div className="mb-3">
               <p className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-muted">Lumio platform</p>
-              <NavButton active={view === 'platform'} onClick={() => setView('platform')} label="Hospitals" />
+              {PLATFORM_NAV.map((x) => <NavButton key={x.id} active={view === x.id} onClick={() => setView(x.id)} label={x.label} />)}
             </div>
           ) : null}
         </nav>
         <div className="border-t border-line p-2">
           <NavButton active={view === 'account'} onClick={() => setView('account')} label="My account" />
+          <button className="btn-ghost w-full justify-start text-xs text-muted" onClick={() => setShowKeys(true)}>Keyboard shortcuts <kbd className="ml-auto rounded border border-line px-1">?</kbd></button>
           <button className="btn-ghost w-full justify-start" onClick={onSignOut}>Sign out</button>
         </div>
       </aside>
@@ -151,6 +199,7 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-surface px-6">
           <p className="truncate text-sm text-muted">{hospital ? hospital.name : isPlatform ? 'Lumio platform administration' : 'Lumio HMS'}</p>
           <div className="flex items-center gap-4 text-sm">
+            {update ? <button className="badge bg-primary-subtle text-primary hover:underline" onClick={update.open} title={`You have version ${__APP_VERSION__}`}>Version {update.version} available — download</button> : null}
             <span className="flex items-center gap-1.5 text-xs text-muted" title={getServer()}>
               <span className={`h-2 w-2 rounded-full ${online ? 'bg-success' : 'bg-critical'}`} />
               {online ? (liveOn ? 'Online · live' : 'Online') : 'Offline — changes cannot be saved'}
@@ -158,11 +207,18 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
             <span className="text-ink">{me.fullName}</span>
           </div>
         </header>
+        {showKeys ? <Shortcuts onClose={() => setShowKeys(false)} items={flatNav.slice(0, 9).map((id) => [...NAV.flatMap((x) => x.items), ...PLATFORM_NAV].find((i) => i.id === id)?.label ?? id)} /> : null}
         <main className="flex-1 overflow-y-auto p-6">
-          {view === 'platform' && isPlatform ? <PlatformHospitals /> :
+          {view === 'platform' && pp.has('platform.hospitals.manage') ? <PlatformHospitals /> :
+           view === 'platform-overview' && isPlatform ? <PlatformOverview canReadSystem={pp.has('platform.system.read')} /> :
+           view === 'platform-users' && pp.has('platform.users.manage') ? <PlatformUsers myId={me.id} /> :
+           view === 'platform-support' && pp.has('platform.support_access.request') ? <PlatformSupport onAccessChanged={() => void onReload()} /> :
            view === 'account' ? <Account me={me} onReload={onReload} onSignOut={onSignOut} /> :
            !hospital ? <NoHospital /> :
            hospital.status !== 'ACTIVE' ? <ComingSoon title="Hospital unavailable" body="This hospital is not active. Contact Lumio support." /> :
+           view === 'dashboard' ? <Dashboard hospital={hospital} /> :
+           view === 'settings' ? <HospitalSettings hospital={hospital} /> :
+           view === 'support' ? <SupportAccess hospital={hospital} /> :
            view === 'overview' ? <Overview hospital={hospital} /> :
            view === 'departments' ? <Departments hospital={hospital} /> :
            view === 'staff' ? <Staff hospital={hospital} me={me} /> :
@@ -192,6 +248,26 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
   );
 }
 
+function Shortcuts({ onClose, items }: { onClose: () => void; items: string[] }) {
+  const mod = navigator.platform.toLowerCase().includes('mac') ? '⌘' : 'Ctrl';
+  const rows: Array<[string, string]> = [
+    ...items.map((label, i) => [`Alt + ${i + 1}`, label] as [string, string]),
+    ['/', 'Jump to the search box on this screen'],
+    [`${mod} + P`, 'Print the open document'],
+    ['?', 'Show or hide this list'],
+    ['Esc', 'Close a dialog'],
+  ];
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-navy/30 p-4" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" onClick={onClose}>
+      <div className="card w-full max-w-md p-4" onClick={(e) => e.stopPropagation()}>
+        <h2 className="mb-2 font-semibold text-navy">Keyboard shortcuts</h2>
+        <table className="w-full text-sm"><tbody>{rows.map(([k, v]) => <tr key={k}><td className="py-1 pr-4"><kbd className="rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-xs">{k}</kbd></td><td>{v}</td></tr>)}</tbody></table>
+        <div className="mt-3 text-right"><button className="btn-secondary" onClick={onClose}>Close</button></div>
+      </div>
+    </div>
+  );
+}
+
 function NavButton({ active, onClick, label, soon }: { active: boolean; onClick: () => void; label: string; soon?: boolean }) {
   return (
     <button onClick={onClick} aria-current={active ? 'page' : undefined}
@@ -207,5 +283,6 @@ function NoHospital() {
 }
 
 export function roleLabel(code: string) {
+  if (code === 'SUPPORT_ACCESS') return 'Lumio support (time-limited)';
   return code.toLowerCase().split('_').map((w) => w[0]!.toUpperCase() + w.slice(1)).join(' ');
 }

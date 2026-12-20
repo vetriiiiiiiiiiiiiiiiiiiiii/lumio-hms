@@ -302,10 +302,8 @@ export class AuthService {
     const assignments = await this.access.loadAssignments(user.id);
     const platformPermissions = [...(await this.access.platformPermissions(user.id))];
     const hospitals = await this.accessibleHospitals(user.id);
-    const permsByHospital = new Map(
-      await Promise.all(
-        hospitals.map(async (h) => [h.id, [...(await this.access.hospitalAccess(user.id, h.id)).permissions].sort()] as const),
-      ),
+    const accessByHospital = new Map(
+      await Promise.all(hospitals.map(async (h) => [h.id, await this.access.hospitalAccess(user.id, h.id)] as const)),
     );
     return {
       id: user.id,
@@ -322,16 +320,18 @@ export class AuthService {
         name: h.name,
         code: h.code,
         status: h.status,
-        roles: assignments
-          .filter((a) => a.hospitalId === h.id || (a.roleScope === 'ORGANIZATION' && a.organizationId === h.organizationId))
-          .map((a) => a.roleCode),
-        permissions: permsByHospital.get(h.id) ?? [],
+        roles: accessByHospital.get(h.id)?.via === 'support'
+          ? ['SUPPORT_ACCESS']
+          : assignments
+              .filter((a) => a.hospitalId === h.id || (a.roleScope === 'ORGANIZATION' && a.organizationId === h.organizationId))
+              .map((a) => a.roleCode),
+        permissions: [...(accessByHospital.get(h.id)?.permissions ?? [])].sort(),
       })),
       ...(user.portalAccount ? { patient: { id: user.portalAccount.patient.id, globalPatientId: user.portalAccount.patient.globalPatientId } } : {}),
     };
   }
 
-  /** Hospitals where the user is an active member or administers the organization. */
+  /** Hospitals where the user is an active member, administers the organization, or holds approved support access now. */
   async accessibleHospitals(userId: string) {
     const orgIds = (await this.access.loadAssignments(userId))
       .filter((a) => a.roleScope === 'ORGANIZATION' && a.organizationId)
@@ -341,6 +341,7 @@ export class AuthService {
         OR: [
           { memberships: { some: { userId, status: 'ACTIVE' } } },
           ...(orgIds.length ? [{ organizationId: { in: orgIds } }] : []),
+          { supportGrants: { some: { requestedById: userId, status: 'APPROVED', revokedAt: null, expiresAt: { gt: new Date() } } } },
         ],
       },
       orderBy: { name: 'asc' },

@@ -1,5 +1,7 @@
-import { app, BrowserWindow, Menu, net, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron';
+import { writeFile } from 'node:fs/promises';
 import { join, normalize, sep } from 'node:path';
+import { isNewer, safePdfName } from './update';
 import { pathToFileURL } from 'node:url';
 
 /**
@@ -66,7 +68,62 @@ function createWindow() {
   });
 }
 
+// ───────── Restricted IPC: printing, PDF and update checks ─────────
+
+const RELEASES_REPO = 'vetriiiiiiiiiiiiiiiiiiiiii/lumio-hms';
+let latest: { version: string; releaseUrl: string } | null = null;
+
+/** Only our own page may call the host. */
+function fromOwnPage(e: IpcMainInvokeEvent) {
+  const url = e.senderFrame?.url ?? '';
+  const devUrl = process.env.LUMIO_DEV_URL;
+  return url.startsWith(`${SCHEME}://${HOST}/`) || (!!devUrl && !app.isPackaged && url.startsWith(devUrl));
+}
+
+function registerIpc() {
+  ipcMain.handle('lumio:print', async (e) => {
+    if (!fromOwnPage(e)) return false;
+    return new Promise<boolean>((resolve) => e.sender.print({ silent: false, printBackground: true }, (ok) => resolve(ok)));
+  });
+
+  ipcMain.handle('lumio:save-pdf', async (e, name: unknown) => {
+    if (!fromOwnPage(e)) return false;
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const { canceled, filePath } = await dialog.showSaveDialog(win!, {
+      title: 'Save as PDF',
+      defaultPath: join(app.getPath('documents'), safePdfName(typeof name === 'string' ? name : 'document')),
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    });
+    if (canceled || !filePath) return false;
+    const pdf = await e.sender.printToPDF({ printBackground: true, pageSize: 'A4' });
+    await writeFile(filePath, pdf);
+    return true;
+  });
+
+  ipcMain.handle('lumio:check-update', async (e) => {
+    if (!fromOwnPage(e)) return null;
+    try {
+      const res = await net.fetch(`https://api.github.com/repos/${RELEASES_REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'LumioHMS-Desktop' } });
+      if (!res.ok) return null;
+      const body = (await res.json()) as { tag_name?: string; html_url?: string };
+      const version = (body.tag_name ?? '').replace(/^v/, '');
+      if (!version || !isNewer(version, app.getVersion())) return null;
+      const releaseUrl = typeof body.html_url === 'string' && body.html_url.startsWith(`https://github.com/${RELEASES_REPO}/releases/`) ? body.html_url : `https://github.com/${RELEASES_REPO}/releases/latest`;
+      latest = { version, releaseUrl };
+      return latest;
+    } catch {
+      return null; // Offline or rate-limited: no update offered, nothing else changes.
+    }
+  });
+
+  ipcMain.handle('lumio:open-release', async (e) => {
+    if (!fromOwnPage(e) || !latest) return;
+    await shell.openExternal(latest.releaseUrl);
+  });
+}
+
 app.whenReady().then(() => {
+  registerIpc();
   // Deny all device permissions (camera, mic, geolocation, notifications…) for now.
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   serveRenderer();

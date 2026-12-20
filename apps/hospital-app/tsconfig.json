@@ -12,5 +12,5 @@
     "esModuleInterop": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "vite.config.ts", "capacitor.config.ts"]
+  "include": ["src", "electron/update.ts", "vite.config.ts", "capacitor.config.ts"]
 }

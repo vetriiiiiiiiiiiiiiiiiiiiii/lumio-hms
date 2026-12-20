@@ -11,10 +11,42 @@ released as v0.2.0 (2026-12-19).** **Phase 2 — Patients & Appointments: comple
 **Phase 6 — IPD & nursing: complete (2026-12-19).**
 **Phase 7 — Notifications, live updates & AI receptionist (HMS side): complete (2026-12-20).**
 SMS, WhatsApp, telephony and the voice bridge are **not connected** (no provider accounts).
+**Phase 8 — Administration, analytics & desktop app: complete (2026-12-20).**
 Server deploy is still waiting on the owner's one-time setup (docs/DEPLOYMENT.md).
-Next: **Phase 8 — hospital and platform admin dashboards, analytics, printing/PDF, desktop auto-update.**
+Next: **Phase 9 — hardening and pilot readiness.**
 
-Automated tests: **3,972** (684 unit + 3,288 API e2e against real PostgreSQL).
+Automated tests: **4,336** (765 unit + 3,571 API e2e against real PostgreSQL).
+
+## Phase 8 log (2026-12-20)
+### Delivered
+* **Hospital dashboard** (`GET /reports/dashboard`): appointments by status and channel, consultations,
+  registrations, patients seen, money collected/refunded/invoiced/outstanding, pharmacy sales and stock
+  alerts, lab/imaging turnaround (median and average), beds, admissions, discharges, length of stay,
+  AI receptionist outcomes, per-department table, day-by-day series; date range and department filter.
+  All live queries; nothing estimated. **Staff activity** from the audit log.
+* **Hospital settings**: profile and printed-document details (registration number, footer), audited.
+  Printed prescriptions, lab reports and invoices now carry them.
+* **Support access workflow**: request (platform) → approve/narrow/reject/end (hospital) → time-limited,
+  non-clinical access with every use audited; database guard and checks; expiry job; the hospital
+  appears in the engineer's app while access lasts. Support grants are filtered to a non-clinical
+  allowlist in the permission resolver itself.
+* **Platform administration**: overview (usage per hospital, AI cost, message delivery, errors,
+  background work — counts only), recent errors, platform accounts (disable/enable, sessions end).
+* **Desktop app**: print and **Save as PDF** through a restricted IPC bridge; update check against the
+  latest GitHub release (desktop and Android) with a header notice; keyboard shortcuts (Alt+1…9, `/`, `?`).
+* Hospital app screens: Dashboard, Hospital settings, Lumio support access, Platform overview,
+  Platform accounts, Support access (platform side).
+
+### Verification (2026-12-20)
+* `pnpm turbo run build typecheck lint test --force`: 33/33 tasks (new: hospital-app desktop unit tests).
+* API e2e: **3,571 / 3,571** in 22 suites (new: admin 67 with a hand-computed fixture day, rbac-phase8 216).
+* Browser: dashboard, settings and support access screens as a hospital admin against the local API.
+
+### Known issues (Phase 8)
+* Updates are notify-and-download; silent auto-install needs code-signed builds.
+* The PDF is the printed screen (Chromium), not a server-generated archived document.
+* Platform screens were checked through the API tests, not in the browser (the demo super admin's
+  two-factor secret is not available on this machine).
 
 ## Phase 7 log (2026-12-20)
 ### Delivered

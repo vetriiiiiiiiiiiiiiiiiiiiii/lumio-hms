@@ -203,3 +203,24 @@ receiving hospital; reconciliation compares balances to the ledger. Low-stock an
    complaint, account help, exception, emergency.
 7. End: the outcome is derived from what happened; transcripts/recordings kept only with consent and
    deleted after the retention period.
+
+## W23 Hospital dashboard ✅
+1. A user with `reports.read` opens Dashboard; the default range is the last 30 local days.
+2. Every figure is a query on the hospital's own records for the range (hospital time zone):
+   appointments by status and channel (a rescheduled appointment is not counted twice), consultations,
+   patients registered and seen, money collected/refunded/invoiced/outstanding, pharmacy sales and stock
+   alerts, lab and imaging turnaround (median and average, from order to release/verification), beds,
+   admissions, discharges, length of stay, AI receptionist outcomes, and a day-by-day series.
+3. A department filter narrows what is recorded per department and lists what it cannot narrow.
+4. Empty ranges show zeros and "—", never estimates.
+
+## W24 Lumio support access ✅
+1. A Lumio support engineer requests access to one hospital: reason, non-clinical permissions, 15–480 minutes.
+2. The hospital admin reviews it under "Lumio support access": approve (narrow or shorten), or reject with a reason.
+3. While active, the hospital appears in the engineer's app as "Lumio support (time-limited)" with only the granted screens.
+4. Every request through the grant is audited. Either side can end it early; it ends by itself at the end time.
+
+## W25 Platform administration ✅
+Platform overview (counts per hospital, usage, AI cost, message delivery, errors, background work — no
+patient data), platform accounts (disable/enable with reason; sessions end at once), hospitals
+(activate/suspend), and support access requests.

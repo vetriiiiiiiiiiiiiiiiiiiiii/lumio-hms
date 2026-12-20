@@ -1,0 +1,40 @@
+import { isNewer } from '../../electron/update';
+
+const RELEASES = 'vetriiiiiiiiiiiiiiiiiiiiii/lumio-hms';
+
+/** Prints the current screen: the system dialog on desktop, the browser's elsewhere. */
+export async function printPage() {
+  if (window.lumioHost?.print) await window.lumioHost.print();
+  else window.print();
+}
+
+/** Desktop only: save the current screen as a PDF file. */
+export const canSavePdf = () => Boolean(window.lumioHost?.savePdf);
+export async function savePdf(name: string) {
+  return window.lumioHost?.savePdf ? window.lumioHost.savePdf(name) : false;
+}
+
+export interface Update {
+  version: string;
+  open: () => void;
+}
+
+/** Looks for a newer published release. Returns null when up to date, offline or not checkable. */
+export async function checkForUpdate(): Promise<Update | null> {
+  try {
+    if (window.lumioHost?.checkForUpdate) {
+      const u = await window.lumioHost.checkForUpdate();
+      return u ? { version: u.version, open: () => void window.lumioHost?.openRelease?.() } : null;
+    }
+    // Android app (Capacitor) or browser preview: ask GitHub directly.
+    const res = await fetch(`https://api.github.com/repos/${RELEASES}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { tag_name?: string };
+    const version = (body.tag_name ?? '').replace(/^v/, '');
+    if (!version || !isNewer(version, __APP_VERSION__)) return null;
+    const url = `https://github.com/${RELEASES}/releases/latest/download/Lumio-HMS.apk`;
+    return { version, open: () => window.open(url, '_blank', 'noopener') };
+  } catch {
+    return null;
+  }
+}

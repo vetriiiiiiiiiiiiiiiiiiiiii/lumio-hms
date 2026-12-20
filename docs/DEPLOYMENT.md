@@ -72,6 +72,10 @@ Publish a new version:
 ```bash
 git tag v0.2.1 && git push origin v0.2.1     # or run "Release hospital app" from the Actions tab
 ```
+Installed apps check for a newer release at start and every 6 hours and show
+"Version X available — download" in the header (desktop: the release page; Android: the APK).
+Bump `apps/hospital-app/package.json` `version` before tagging so the check compares correctly.
+
 Prototype builds are **not code-signed**:
 * **Windows:** SmartScreen asks you to click "More info → Run anyway".
 * **macOS:** on first launch, right-click → Open (or System Settings → Privacy & Security → Open Anyway).

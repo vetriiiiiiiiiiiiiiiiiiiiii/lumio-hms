@@ -78,6 +78,21 @@ export class PermissionsGuard implements CanActivate {
           throw Errors.forbidden('This hospital is not active', 'HOSPITAL_NOT_ACTIVE');
         }
         this.requireAll(result.permissions, rule.permissions);
+        if (result.via === 'support') {
+          // Every request made through a support grant is on the hospital's audit trail.
+          await this.audit.record({
+            actorType: 'USER',
+            actorUserId: auth.userId,
+            action: 'support_access.used',
+            entityType: 'Hospital',
+            entityId: hospitalId,
+            hospitalId,
+            organizationId: result.hospital.organizationId,
+            accessVia: 'support',
+            ...clientInfo(req),
+            metadata: { route: req.route?.path ?? null, method: req.method },
+          });
+        }
         req.hospitalScope = {
           hospitalId: result.hospital.id,
           organizationId: result.hospital.organizationId,

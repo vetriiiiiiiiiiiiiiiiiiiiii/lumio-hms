@@ -1,5 +1,7 @@
 import {
   PERMISSIONS,
+  PERMISSION_DEFINITIONS,
+  SUPPORT_GRANTABLE_PERMISSIONS,
   SYSTEM_ROLES,
   canAssignHospitalRole,
   resolveHospitalPermissions,
@@ -76,6 +78,22 @@ describe('resolveHospitalPermissions', () => {
     expect([...active.permissions]).toEqual(['hospital.read']);
     const expired = resolveHospitalPermissions([sa], A, { hasActiveMembership: false, supportGrants: [grant], now: new Date('2026-01-01T02:00:00Z') });
     expect(expired.hasAccess).toBe(false);
+  });
+});
+
+describe('support grants are limited to non-clinical permissions', () => {
+  it('drops clinical permissions even when a grant row lists them', () => {
+    const sa = role('LUMIO_SUPER_ADMIN');
+    const now = new Date('2026-01-01T00:00:00Z');
+    const grant = { hospitalId: 'hosp-a', permissions: ['staff.read', 'patient.read', 'prescription.create', 'billing.invoice.read'], expiresAt: new Date('2026-01-01T01:00:00Z') };
+    const res = resolveHospitalPermissions([sa], A, { hasActiveMembership: false, supportGrants: [grant], now });
+    expect([...res.permissions]).toEqual(['staff.read']);
+  });
+  it('the allowlist holds only hospital permissions that open no patient data', () => {
+    for (const p of SUPPORT_GRANTABLE_PERMISSIONS) {
+      expect(PERMISSION_DEFINITIONS.find((d) => d.code === p)?.scope).toBe('HOSPITAL');
+      expect(p).not.toMatch(/^(patient|clinical|consultation|prescription|lab|radiology|pharmacy|billing|admission|nursing|vital|report\.review)/);
+    }
   });
 });
 

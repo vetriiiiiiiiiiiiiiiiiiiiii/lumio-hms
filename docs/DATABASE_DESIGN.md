@@ -223,5 +223,13 @@ channel); template body check; delivery attempts ≥ 0 and `SENT` ⇔ `sentAt`; 
 voice retention 1–365 days; languages ⊆ {en, ta}; call time order; append-only and no-delete triggers;
 `reject_update()` on transcripts and recordings; sequence `voice_call_number_seq`.
 
+## Phase 8 — support access rules (migrations `20261220034316_phase8_support_access`, `20261220034628_phase8_support_minutes`)
+`SupportAccessGrant` gains `requestedMinutes` (15–480). Hand-written SQL: `support_access_grants_state_chk`
+(timestamps and approver match the status), `support_access_grants_not_self_chk` (approver ≠ requester),
+`support_access_grants_window_chk` (end within 8 hours of the decision), reason length, 1–20 permissions,
+and trigger `support_access_grants_guard` (no delete; the request is never rewritten; closed grants never
+change; an approved grant can only end). Dashboard figures are computed live from the transactional tables;
+no analytics copies exist.
+
 ## Planned (later migrations)
-Documents (generated PDFs) and analytics read models.
+Documents (stored generated PDFs) if hospitals need archived copies.

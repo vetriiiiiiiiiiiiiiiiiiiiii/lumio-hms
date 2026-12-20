@@ -648,6 +648,8 @@ model SupportAccessGrant {
   reason        String
   /// Hospital-scoped permission codes granted for the support window.
   permissions   String[]
+  /// How long the requester asked for; the approver may shorten it. 15–480 minutes.
+  requestedMinutes Int              @default(60)
   requestedAt   DateTime            @default(now()) @db.Timestamptz(3)
   decidedAt     DateTime?           @db.Timestamptz(3)
   expiresAt     DateTime?           @db.Timestamptz(3)

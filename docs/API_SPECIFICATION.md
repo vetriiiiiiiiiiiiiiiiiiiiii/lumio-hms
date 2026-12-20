@@ -330,6 +330,24 @@ Codes: `VOICE_AGENT_DISABLED`, `VOICE_BRIDGE_NOT_CONFIGURED`, `CALLER_NOT_IDENTI
 `AMBIGUOUS_PATIENT`, `POSSIBLE_DUPLICATE`, `ALREADY_IDENTIFIED`, `CALL_ENDED`, `EMERGENCY_ESCALATED`,
 `TRANSFER_NUMBER_REQUIRED`, `CONSENT_REQUIRED`, `TEMPLATE_PLACEHOLDER`.
 
+### Administration and analytics (Phase 8)
+| Method | Path | Access |
+|---|---|---|
+| GET | `/hospitals/:id/reports/dashboard?from=&to=&departmentId=` | `reports.read` |
+| GET | `/hospitals/:id/reports/staff-activity?from=&to=` | `reports.read` + `audit.read` |
+| GET | `/hospitals/:id/settings` | `hospital.read` |
+| PATCH | `/hospitals/:id/settings` | `hospital.settings.manage` (profile, registration number, document footer; null clears) |
+| GET | `/hospitals/:id/support-access?status=` | `hospital.support_access.approve` |
+| POST | `/hospitals/:id/support-access/:grantId/{approve,reject,revoke}` | `hospital.support_access.approve` |
+| GET | `/platform/overview`, `/platform/errors?limit=&source=` | platform `platform.system.read` |
+| GET | `/platform/users`; PATCH `/platform/users/:userId/status` | platform `platform.users.manage` |
+| GET / POST | `/platform/support-access`; GET `/platform/support-access/hospitals`; POST `/platform/support-access/:grantId/revoke` | platform `platform.support_access.request` |
+
+Codes: `PERMISSION_NOT_GRANTABLE`, `SUPPORT_REQUEST_OPEN`, `SUPPORT_REQUEST_DECIDED`, `SUPPORT_ACCESS_ENDED`,
+`SELF_APPROVAL`, `NOT_REQUESTED`, `PERMISSION_NOT_HELD`, `SUPPORT_CANNOT_APPROVE`, `SELF_STATUS_CHANGE`,
+`LAST_SUPER_ADMIN`, `ACCOUNT_PENDING`, `NO_CHANGE`.
+`/auth/me` lists a hospital with an active support grant with role `SUPPORT_ACCESS` and only the granted permissions.
+
 ## Planned route groups
-`/documents`, `/reports`, `/integrations`. These follow the same
+`/documents`, `/integrations`. These follow the same
 scope and permission model and are added phase by phase.

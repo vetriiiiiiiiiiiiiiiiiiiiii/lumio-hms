@@ -22,6 +22,7 @@ import { HealthModule } from './health/health.module';
 import { HospitalsModule } from './hospitals/hospitals.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { VoiceModule } from './voice/voice.module';
+import { AdminModule } from './admin/admin.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { PatientsModule } from './patients/patients.module';
 import { SchedulingModule } from './scheduling/scheduling.module';
@@ -51,6 +52,7 @@ const reflector = new Reflector();
     AuditModule,
     NotificationsModule,
     VoiceModule,
+    AdminModule,
     AuthModule,
     HealthModule,
     OrganizationsModule,

@@ -26,8 +26,23 @@
   (platform permissions only), and active support-access grants.
 * Staff management prevents privilege escalation: a user can only assign roles whose permissions
   they hold, and cannot assign platform or organization roles from a hospital context.
-* Platform administrators have **no clinical permissions**. Support access is a time-boxed,
-  hospital-approved, audited grant (model in Phase 1; approval workflow UI in Phase 8).
+* Platform administrators have **no clinical permissions**. Support access (Phase 8):
+  * A platform user with `platform.support_access.request` asks a hospital, giving a reason (≥ 10
+    characters), the permissions needed and 15–480 minutes.
+  * Only permissions in `SUPPORT_GRANTABLE_PERMISSIONS` can be asked for or granted: hospital
+    profile, departments, staff list, dashboard figures, audit log, message settings, AI receptionist
+    settings and call history. No patient, clinical, diagnostic, pharmacy or billing permission.
+    The access check also filters grant rows to that list, so a forged row cannot widen access.
+  * A hospital user with `hospital.support_access.approve` approves (optionally narrowing the
+    permissions and shortening the time; only permissions they hold themselves), rejects, or ends it
+    at any time. Self-approval is refused in the API and by a database check. Support access cannot
+    approve support access.
+  * Every request made through a grant writes `support_access.used` (route, method) to the hospital's
+    audit log. Requests, approvals, rejections and endings are audited too.
+  * Grants are never deleted or rewritten (trigger `support_access_grants_guard`); an approved grant
+    can only end. Access stops at `expiresAt`; a job marks the row EXPIRED each minute.
+* Platform accounts can be disabled by `platform.users.manage` (not your own; the last active super
+  admin cannot be disabled). Disabling ends every session at once.
 * Frontend hiding of buttons is cosmetic only. Every endpoint enforces authentication, permission
   and hospital scope on the server.
 
@@ -45,8 +60,12 @@
   for high-risk secrets (MFA). Further field encryption is reviewed per module.
 
 ## 4. Desktop (Phase 8)
-`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, a narrow typed preload bridge,
-IPC allowlist, no secrets or DB credentials in the bundle, CSP, signed auto-updates.
+`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, content from a private `app://`
+origin, navigation and new windows locked to it, all device permissions denied, CSP, no secrets or
+DB credentials in the bundle. The preload exposes four calls only — print, save as PDF, check for an
+update, open the release page — and the main process answers them only for its own page.
+Updates: the app checks the GitHub latest release and offers a download; it does not install code
+silently. Silent auto-install (electron-updater) needs code-signed builds and is a pilot task.
 
 ## 5. AI voice
 The AI uses only allow-listed backend tools with Zod-validated input. It has no database access.
@@ -54,5 +73,5 @@ It cannot diagnose or prescribe. Emergencies follow a fixed escalation path. Rec
 transcripts require consent and have retention limits.
 
 ## 6. Pending security work
-RLS as defence in depth, Sentry with PHI scrubbing, backup encryption and restore drills, pen-test,
+Code signing and silent auto-update, RLS as defence in depth, Sentry with PHI scrubbing, backup encryption and restore drills, pen-test,
 dependency scanning in CI, MFA recovery codes, WebAuthn for privileged users.
