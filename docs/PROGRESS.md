@@ -12,10 +12,45 @@ released as v0.2.0 (2026-12-19).** **Phase 2 — Patients & Appointments: comple
 **Phase 7 — Notifications, live updates & AI receptionist (HMS side): complete (2026-12-20).**
 SMS, WhatsApp, telephony and the voice bridge are **not connected** (no provider accounts).
 **Phase 8 — Administration, analytics & desktop app: complete (2026-12-20).**
+**Phase 9 — Hardening & pilot readiness: software complete (2026-12-20).** The pilot itself needs the
+owner and hospital steps in docs/PILOT_READINESS.md (server setup, backups key, credentials, pen test,
+legal review, training).
 Server deploy is still waiting on the owner's one-time setup (docs/DEPLOYMENT.md).
-Next: **Phase 9 — hardening and pilot readiness.**
+Next: **owner steps in PILOT_READINESS.md**, then the pilot-blocking items in its section 6.
 
-Automated tests: **4,336** (765 unit + 3,571 API e2e against real PostgreSQL).
+Automated tests: **4,413** (799 unit + 3,614 API e2e against real PostgreSQL), plus the CI restore drill.
+
+## Phase 9 log (2026-12-20)
+### Delivered
+* **Security tests** (`security.e2e-spec.ts`, 37): route inventory from the running app (every route has an
+  access rule; public surface = approved list), headers, CORS, hostile input, mass assignment, token
+  tampering / `alg: none`, logout and disable take effect at once, no secrets in responses, rate limiting.
+* **Fixes found by them**: an oversized request body returned 500 (and was logged as a system error) —
+  now 413; body-parser errors had no request id — now assigned.
+* **Monitoring**: `ErrorReporter` stores every unexpected API, job and worker error scrubbed of personal
+  data and secrets, and sends it to Sentry when `SENTRY_DSN` is set (envelope API, no SDK, flood limit).
+  `/health/ready` reports database, worker, outbox backlog, last run of each job, release and uptime.
+* **Backups**: nightly encrypted dump plus uploaded files, pre-migration backup on every deploy,
+  `restore-drill.sh` (live or from a backup file), CI job `backup-restore-drill` on embedded PostgreSQL 17.
+* **Deploy**: release recorded, readiness waited for up to 60 s, deploy fails with logs otherwise.
+* **Dependencies**: 6 advisories (postcss via Next, effect and deepmerge-ts via Prisma) fixed with pinned
+  overrides; `pnpm audit --prod --audit-level high` in CI.
+* **Load test** (`scripts/load-test.mjs`): 3,000 requests at 50 concurrent, no errors, p95 ≤ 75 ms locally;
+  30 simultaneous bookings for one slot → exactly 1.
+* Docs: DEPLOYMENT (backups, monitoring, load test), SECURITY (hardening checks, what remains),
+  TESTING_STRATEGY, ENVIRONMENT_VARIABLES, ROADMAP status, new PILOT_READINESS.md.
+
+### Verification (2026-12-20)
+* `pnpm turbo run build typecheck lint test --force`: 33/33 tasks. Unit: api 450, validation 327,
+  permissions 12, shared-utils 7, hospital-app 3.
+* API e2e: **3,614 / 3,614** in 24 suites (new: security 37, monitoring 9).
+* Restore drill: runs in CI (first run on this push). Not run on this Mac (no PostgreSQL client tools).
+
+### Known issues (Phase 9)
+* Row-level security not added (API-level isolation is tested on every route instead).
+* Load figures are from a laptop; repeat on the real server.
+* No penetration test or legal review yet; no claim of regulatory compliance.
+* The new deploy and backup commands reach the server only after `setup-server.sh` is run again.
 
 ## Phase 8 log (2026-12-20)
 ### Delivered

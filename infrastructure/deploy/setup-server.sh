@@ -64,6 +64,15 @@ fi
 echo "==> Deploy command (root-owned copy; updated only by re-running this setup)"
 install -m 755 -o root -g root "$HERE/deploy.sh" /usr/local/sbin/lumio-hms-deploy
 
+echo "==> Backup commands and nightly schedule"
+install -m 755 -o root -g root "$HERE/../backups/pg-backup.sh" /usr/local/sbin/lumio-hms-backup
+install -m 755 -o root -g root "$HERE/../backups/restore-drill.sh" /usr/local/sbin/lumio-hms-restore-drill
+cat > /etc/cron.d/lumio-hms-backup <<'CRON'
+# Nightly encrypted backup of the database and uploaded files. Runs only once /etc/lumio-hms/backup.env exists.
+15 2 * * * root [ -f /etc/lumio-hms/backup.env ] && set -a && . /etc/lumio-hms/backup.env && set +a && /usr/local/sbin/lumio-hms-backup >> /var/log/lumio-hms-backup.log 2>&1
+CRON
+chmod 644 /etc/cron.d/lumio-hms-backup
+
 echo "==> systemd services"
 install -m 644 "$HERE/lumio-hms-api.service" /etc/systemd/system/
 install -m 644 "$HERE/lumio-hms-web.service" /etc/systemd/system/

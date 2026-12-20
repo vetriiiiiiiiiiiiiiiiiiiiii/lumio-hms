@@ -53,7 +53,7 @@ Phase 3 adds: `CARE_RELATIONSHIP_REQUIRED`, `NOT_TREATING_DOCTOR`, `NOT_HOSPITAL
 | Method | Path | Access |
 |---|---|---|
 | GET | `/health` | public (liveness) |
-| GET | `/health/ready` | public (database check; 503 when down) |
+| GET | `/health/ready` | public: database, background worker, outbox backlog, last run of each job, release, uptime; 503 when the database is down, `degraded` (200) when work is stalled or queuing |
 
 ### Auth
 | Method | Path | Access | Notes |

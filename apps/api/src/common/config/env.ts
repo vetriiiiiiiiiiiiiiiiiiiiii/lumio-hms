@@ -42,6 +42,12 @@ export const envSchema = z
     /** Shared secret for the voice media bridge (telephony + speech + language model) calling /voice/bridge. */
     VOICE_BRIDGE_TOKEN: z.string().min(32).optional().transform((v) => (v ? v : undefined)),
     SWAGGER_ENABLED: bool.optional(),
+    /** Error monitoring (optional). Events are scrubbed of personal data before they are sent. */
+    SENTRY_DSN: z.string().optional().transform((v) => (v ? v : undefined)),
+    SENTRY_ENVIRONMENT: z.string().optional().transform((v) => (v ? v : undefined)),
+    SENTRY_MAX_EVENTS_PER_MINUTE: z.coerce.number().int().min(1).max(1000).default(30),
+    /** Release name shown in monitoring and /health (the deploy script sets the git commit). */
+    APP_RELEASE: z.string().max(64).optional().transform((v) => (v ? v : undefined)),
     CONSENT_TERMS_VERSION: z.string().default('2026-12'),
     LOGIN_MAX_FAILURES: z.coerce.number().int().min(3).max(20).default(5),
     THROTTLE_DEFAULT_PER_MINUTE: z.coerce.number().int().min(10).default(300),

@@ -1,29 +1,30 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus } from '@nestjs/common';
 import { ThrottlerException } from '@nestjs/throttler';
 import { Prisma } from '@lumio/db';
 import type { Response } from 'express';
 import type { ApiErrorBody } from '@lumio/types';
 import type { AppRequest } from './request-context';
-import { PrismaService } from '../prisma/prisma.service';
+import { ErrorReporter } from '../monitoring/error-reporter.service';
 
 /** Converts every error into the standard envelope. Never leaks stack traces, SQL or PHI. */
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
-  private readonly logger = new Logger('Errors');
-
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly reporter: ErrorReporter) {}
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
     const res = ctx.getResponse<Response>();
     const req = ctx.getRequest<AppRequest>();
+    // Body-parser errors happen before the request-id middleware runs.
+    if (!req.requestId) {
+      req.requestId = randomUUID();
+      if (!res.headersSent) res.setHeader('x-request-id', req.requestId);
+    }
     const body = this.toBody(exception, req.requestId);
     if (body.error.statusCode >= 500) {
-      const err = exception instanceof Error ? exception : new Error(String(exception));
-      this.logger.error({ requestId: req.requestId, name: err.name, message: err.message, stack: err.stack });
-      this.prisma.systemError
-        .create({ data: { source: 'api', code: body.error.code, message: err.message.slice(0, 1000), requestId: req.requestId } })
-        .catch(() => undefined);
+      const route = (req as { route?: { path?: string } }).route?.path;
+      this.reporter.report({ source: 'api', code: body.error.code, error: exception, requestId: req.requestId, route, method: req.method });
     }
     res.status(body.error.statusCode).json(body);
   }
@@ -45,6 +46,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
       }
       const message = typeof r === 'string' ? r : ((r as { message?: string }).message ?? exception.message);
       return make(status, defaultCode(status), Array.isArray(message) ? message.join('; ') : String(message));
+    }
+    // Errors raised by the body parser before any route runs (too large, malformed, bad charset).
+    const bp = exception as { type?: unknown; status?: unknown; expose?: unknown };
+    if (typeof bp?.type === 'string' && bp.type.startsWith('entity.') && typeof bp.status === 'number' && bp.status >= 400 && bp.status < 500) {
+      if (bp.type === 'entity.too.large') return make(HttpStatus.PAYLOAD_TOO_LARGE, 'PAYLOAD_TOO_LARGE', 'The request is too large');
+      return make(bp.status, 'BAD_REQUEST', 'The request body could not be read');
     }
     if (exception instanceof Prisma.PrismaClientKnownRequestError) {
       if (exception.code === 'P2002') return make(HttpStatus.CONFLICT, 'CONFLICT', 'A record with these details already exists');

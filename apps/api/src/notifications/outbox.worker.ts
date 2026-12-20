@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import type { Prisma } from '@lumio/db';
 import { APP_CONFIG, type AppConfig } from '../common/config/env';
+import { ErrorReporter } from '../common/monitoring/error-reporter.service';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { NotificationService } from './notification.service';
@@ -32,6 +33,9 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger('Outbox');
   private readonly timers: NodeJS.Timeout[] = [];
   private readonly jobs: PeriodicJob[] = [];
+  /** Last successful relay/delivery pass and last run of each periodic job (for health checks). */
+  lastTickAt: Date | undefined;
+  readonly lastRun = new Map<string, { at: Date; ok: boolean }>();
   private running = false;
 
   constructor(
@@ -39,6 +43,7 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly realtime: RealtimeGateway,
     private readonly notifications: NotificationService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly reporter: ErrorReporter,
   ) {
     this.register({ name: 'reminders', everyMs: 15 * 60_000, run: () => this.notifications.sweepReminders() });
     this.register({ name: 'socket-revocation', everyMs: 60_000, run: () => this.realtime.sweepRevoked() });
@@ -55,7 +60,18 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
   onApplicationBootstrap() {
     if (!this.enabled) return;
     this.timers.push(setInterval(() => void this.tick(), this.config.OUTBOX_POLL_MS));
-    for (const j of this.jobs) this.timers.push(setInterval(() => void j.run().catch((e: Error) => this.logger.error({ msg: 'job failed', job: j.name, error: e.message })), j.everyMs));
+    for (const j of this.jobs) this.timers.push(setInterval(() => void this.runJob(j), j.everyMs));
+  }
+
+  /** Runs one periodic job, recording when it last finished (shown on /health/ready and the platform page). */
+  async runJob(j: PeriodicJob): Promise<void> {
+    try {
+      await j.run();
+      this.lastRun.set(j.name, { at: new Date(), ok: true });
+    } catch (e) {
+      this.lastRun.set(j.name, { at: new Date(), ok: false });
+      this.reporter.report({ source: 'job', code: `JOB_FAILED:${j.name}`, error: e });
+    }
   }
 
   onModuleDestroy() {
@@ -68,8 +84,9 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
     try {
       await this.relay();
       await this.notifications.deliverDue();
+      this.lastTickAt = new Date();
     } catch (e) {
-      this.logger.error({ msg: 'worker tick failed', error: (e as Error).message });
+      this.reporter.report({ source: 'worker', code: 'WORKER_TICK_FAILED', error: e });
     } finally {
       this.running = false;
     }
@@ -97,6 +114,7 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
           where: { id: ev.id },
           data: give ? { status: 'FAILED', lastError: error } : { status: 'PENDING', lastError: error, availableAt: new Date(Date.now() + Math.min(3600, 10 * 2 ** ev.attempts) * 1000) },
         });
+        if (give) this.reporter.report({ source: 'worker', code: 'OUTBOX_EVENT_FAILED', error: new Error(`${ev.eventType} ${ev.id}: ${error}`) });
         this.logger.error({ msg: give ? 'outbox event failed permanently' : 'outbox event failed; will retry', eventId: ev.id, eventType: ev.eventType, attempts: ev.attempts, error });
         if (give) out.failed++;
         else out.retrying++;

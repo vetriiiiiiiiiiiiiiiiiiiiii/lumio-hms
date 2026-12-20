@@ -72,6 +72,29 @@ The AI uses only allow-listed backend tools with Zod-validated input. It has no 
 It cannot diagnose or prescribe. Emergencies follow a fixed escalation path. Recording and
 transcripts require consent and have retention limits.
 
-## 6. Pending security work
-Code signing and silent auto-update, RLS as defence in depth, Sentry with PHI scrubbing, backup encryption and restore drills, pen-test,
-dependency scanning in CI, MFA recovery codes, WebAuthn for privileged users.
+## 6. Hardening checks (Phase 9)
+* **Route inventory test** (`test/security.e2e-spec.ts`): reads every route from the running app and
+  fails if one has no access rule, if the public surface differs from the approved list, if a
+  hospital rule sits on a route without `:hospitalId`, or if a self-service route is outside `/patients/me`.
+* **HTTP layer**: protective headers, CORS allow-list (unknown origins get no CORS headers, no
+  credentials), request ids sanitised, malformed and oversized bodies answered 400/413 (not 500),
+  hostile search text and malformed ids never cause a 500, mass-assigned fields ignored.
+* **Tokens**: edited, unsigned (`alg: none`) and malformed tokens rejected; a token stops working as soon
+  as its session is signed out or the account is disabled.
+* **Data minimisation**: responses never contain password hashes, MFA secrets or token hashes; access
+  logs never contain query strings, bodies or authorization headers (unit-tested).
+* **Error reporting**: messages are scrubbed before they are stored or sent to Sentry (unit-tested on
+  emails, phone, Aadhaar-like and card-like numbers, PAN, patient/visit IDs, JWTs, API keys, hashes).
+* **Rate limiting**: sign-in attempts are limited per address (tested at a limit of 3/min).
+* **Dependencies**: `pnpm audit --prod --audit-level high` runs in CI. Patched versions of postcss,
+  effect and deepmerge-ts are pinned through `pnpm.overrides` until Next.js and Prisma ship them.
+* **Backups**: encrypted nightly and before each deploy; restore drill in CI on every push.
+
+## 7. Still to do before handling real patient data
+* **Independent penetration test** and a review by someone qualified in Indian data-protection and
+  clinical-records requirements. Nothing here is a claim of legal compliance.
+* Code-signed installers and silent auto-update.
+* Patient portal session in HttpOnly cookies instead of browser storage.
+* MFA recovery codes and an admin-assisted MFA reset; WebAuthn for privileged users.
+* Row-level security in PostgreSQL as defence in depth.
+* Off-site backup copies and a key-custody procedure for the backup private key.

@@ -37,6 +37,8 @@ all MFA enrolments. To send real emails, set `RESEND_API_KEY` there (and verify 
 Resend), then run `systemctl restart lumio-hms-api`.
 
 ## 3. Updates
+After pulling a version that changes `infrastructure/deploy/*` or `infrastructure/backups/*`, re-run
+`setup-server.sh` once: the deploy and backup commands are root-owned copies that pushes cannot change.
 Manual: `sudo lumio-hms-deploy` deploys the latest `origin/main`. `sudo lumio-hms-deploy <sha>`
 deploys an exact commit that is on main. Each deploy installs dependencies, builds the API and
 website, runs `prisma migrate deploy` (forward-only) and the reference seed, restarts both
@@ -87,10 +89,64 @@ For a pilot you need:
 * Android: a release keystore.
 
 ## Backups
-* `infrastructure/backups/pg-backup.sh` (run as root from cron): `pg_dump` in custom format,
-  GPG-encrypted to an offline key, with a checksum and 30-day retention. Copy the files off-site.
-* **Restore drill** (monthly, mandatory): restore into a scratch database, run
-  `prisma migrate status` and the smoke checks, then record the result.
+Backups are encrypted to a GPG public key; keep the private key **off the server** (for example on
+two USB keys in different places). Set up once, as root:
+```bash
+gpg --import /path/to/lumio-backup-public.asc
+cat > /etc/lumio-hms/backup.env <<'ENV'
+BACKUP_DIR=/var/backups/lumio-hms
+BACKUP_GPG_RECIPIENT=backups@lumiodigital.store
+RETENTION_DAYS=30
+ENV
+chmod 600 /etc/lumio-hms/backup.env
+sudo bash /opt/lumio-hms/infrastructure/deploy/setup-server.sh   # installs the commands and the nightly schedule
+```
+* **Nightly** (02:15, `/etc/cron.d/lumio-hms-backup`): `lumio-hms-backup` writes an encrypted database
+  dump and an encrypted archive of uploaded files, each with a SHA-256 checksum, and deletes copies
+  older than `RETENTION_DAYS`. Log: `/var/log/lumio-hms-backup.log`. **Copy the files off-site** (another
+  provider or region) — a backup on the same disk is not a backup.
+* **Before every deploy**: the deploy runs the same backup before migrations and stops if it fails.
+* **Restore drill — automated**: every push runs the `backup-restore-drill` CI job. It migrates a fresh
+  database, loads the demo data, dumps it, restores into an empty database and checks that tables, row
+  counts, constraints, triggers and migrations match and that the audit log is still append-only.
+* **Restore drill — monthly on the server (mandatory)**: restore last night's file into a scratch database:
+  ```bash
+  sudo -u postgres createdb lumio_restore_drill
+  BACKUP_FILE=/var/backups/lumio-hms/lumio_hms_<stamp>.dump.gpg \
+  SCRATCH_DATABASE_URL=postgresql:///lumio_restore_drill?host=/var/run/postgresql \
+    sudo -u postgres lumio-hms-restore-drill        # needs the private key, so run it where the key is
+  sudo -u postgres dropdb lumio_restore_drill
+  ```
+  Record the date and result in your operations log. Also test unpacking the files archive.
+* **Real restore** (after data loss): stop the services, restore the dump into an empty `lumio_hms`
+  (`pg_restore --no-owner -d lumio_hms`), unpack the files archive into `/var/lib/lumio-hms/storage`,
+  then run `lumio-hms-deploy` (it applies any newer migrations) and check `/api/v1/health/ready`.
+
+## Monitoring
+* **Uptime**: point an external monitor (UptimeRobot, Better Stack…) at
+  `https://hms.lumiodigital.store/api/v1/health/ready` every minute. It answers 503 when the database is
+  down and `"status": "degraded"` (200) when the background worker has stalled or messages are queuing.
+  The body shows the running release, outbox backlog and when each background job last ran — no
+  patient data.
+* **Errors**: every unexpected error is stored (scrubbed of emails, phone numbers, ID numbers, patient
+  and visit IDs, tokens and passwords) and listed under Platform overview → Recent errors. Set
+  `SENTRY_DSN` in `/etc/lumio-hms/lumio-hms.env` to also send them to Sentry (same scrubbing; no
+  request bodies, URLs with IDs, headers, user details or IP addresses; at most
+  `SENTRY_MAX_EVENTS_PER_MINUTE` a minute). Then `systemctl restart lumio-hms-api`.
+* **Logs**: `journalctl -u lumio-hms-api -f` — one JSON line per request (method, route, status,
+  duration, request id; never query strings or bodies). Quote the request id from an error message to
+  find the matching line.
+* **Deploys** wait up to 60 s for `/health/ready` and fail with the last log lines if it never passes.
+
+## Load test
+`scripts/load-test.mjs` measures response times and runs a slot race (many simultaneous bookings for
+one slot must produce exactly one). Run it against local or staging only, with a test receptionist
+account and the rate limit raised for the test (`THROTTLE_DEFAULT_PER_MINUTE`), otherwise it measures
+the limiter:
+```bash
+API_URL=http://localhost:4000 LOAD_EMAIL=reception.hosp-a@lumio.local LOAD_PASSWORD=... \
+  REQUESTS=3000 CONCURRENCY=50 node scripts/load-test.mjs
+```
 
 ## Local development
 ```bash

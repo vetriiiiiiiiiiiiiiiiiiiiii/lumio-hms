@@ -2,7 +2,7 @@
 # Nightly encrypted PostgreSQL backup. Run from cron on the VPS, e.g.:
 #   15 2 * * * /opt/lumio-hms/infrastructure/backups/pg-backup.sh >> /var/log/lumio-backup.log 2>&1
 # Requires: PostgreSQL on this host (run as root), BACKUP_DIR, BACKUP_GPG_RECIPIENT (public key on host).
-# Restore drills are mandatory (docs/DEPLOYMENT.md §Backups). Not yet exercised (Phase 9).
+# Restore drills are mandatory: infrastructure/backups/restore-drill.sh (docs/DEPLOYMENT.md §Backups).
 set -euo pipefail
 : "${BACKUP_DIR:?set BACKUP_DIR}"
 : "${BACKUP_GPG_RECIPIENT:?set BACKUP_GPG_RECIPIENT}"
@@ -13,5 +13,13 @@ mkdir -p "$BACKUP_DIR"
 sudo -u postgres pg_dump -d lumio_hms --format=custom --no-owner \
   | gpg --batch --yes --encrypt --recipient "$BACKUP_GPG_RECIPIENT" --output "$OUT"
 sha256sum "$OUT" > "${OUT}.sha256"
-find "$BACKUP_DIR" -name 'lumio_hms_*.dump.gpg*' -mtime +"$RETENTION_DAYS" -delete
+# Uploaded files (radiology images, reports) live outside the database: archive them too.
+STORAGE_DIR="${STORAGE_DIR:-/var/lib/lumio-hms/storage}"
+if [ -d "$STORAGE_DIR" ]; then
+  FILES="${BACKUP_DIR}/lumio_hms_files_${STAMP}.tar.gz.gpg"
+  tar -C "$(dirname "$STORAGE_DIR")" -czf - "$(basename "$STORAGE_DIR")" \
+    | gpg --batch --yes --encrypt --recipient "$BACKUP_GPG_RECIPIENT" --output "$FILES"
+  sha256sum "$FILES" > "${FILES}.sha256"
+fi
+find "$BACKUP_DIR" \( -name 'lumio_hms_*.dump.gpg*' -o -name 'lumio_hms_files_*.tar.gz.gpg*' \) -mtime +"$RETENTION_DAYS" -delete
 echo "backup ok: $OUT"

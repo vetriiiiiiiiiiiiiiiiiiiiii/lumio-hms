@@ -9,6 +9,7 @@ import { AUTH_THROTTLE } from './common/auth/decorators';
 import { ConfigModule } from './common/config/config.module';
 import { APP_CONFIG, type AppConfig } from './common/config/env';
 import { HttpExceptionFilter } from './common/http/http-exception.filter';
+import { MonitoringModule } from './common/monitoring/error-reporter.service';
 import { RequestIdMiddleware } from './common/http/request-id.middleware';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { DepartmentsModule } from './departments/departments.module';
@@ -32,6 +33,7 @@ const reflector = new Reflector();
 
 @Module({
   imports: [
+    MonitoringModule,
     ConfigModule,
     PrismaModule,
     ThrottlerModule.forRootAsync({

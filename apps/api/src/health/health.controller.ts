@@ -1,15 +1,26 @@
-import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
+import { Controller, Get, HttpStatus, Inject, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { Public } from '../common/auth/decorators';
+import { APP_CONFIG, type AppConfig } from '../common/config/env';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { OutboxWorker } from '../notifications/outbox.worker';
+
+/** A worker that has not finished a pass for this long is reported as stalled. */
+const WORKER_STALL_MS = 5 * 60_000;
 
 @ApiTags('health')
 @SkipThrottle()
 @Controller('health')
 export class HealthController {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly startedAt = new Date();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly worker: OutboxWorker,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+  ) {}
 
   /** Liveness: the process is up. */
   @Get()
@@ -18,16 +29,53 @@ export class HealthController {
     return { status: 'ok' };
   }
 
-  /** Readiness: dependencies are reachable. */
+  /**
+   * Readiness for uptime monitors and the deploy script: database reachable and background work
+   * moving. 503 when the database is down; "degraded" (still 200) when only the worker has stalled
+   * or the outbox has a backlog, so a load balancer keeps serving while someone is alerted.
+   * No counts of patients or any personal data.
+   */
   @Get('ready')
   @Public()
   async ready(@Res({ passthrough: true }) res: Response) {
+    const checks: Record<string, string> = {};
+    let database = true;
+    let backlog: { pending: number; failed: number; oldestPendingSeconds: number | null } | null = null;
     try {
       await this.prisma.$queryRaw`SELECT 1`;
-      return { status: 'ok', checks: { database: 'ok' } };
+      checks.database = 'ok';
+      const [row] = await this.prisma.$queryRaw<Array<{ pending: bigint; failed: bigint; oldest: Date | null }>>`
+        SELECT count(*) FILTER (WHERE status IN ('PENDING','PROCESSING')) AS pending,
+               count(*) FILTER (WHERE status = 'FAILED' AND "createdAt" > now() - interval '24 hours') AS failed,
+               min("createdAt") FILTER (WHERE status IN ('PENDING','PROCESSING')) AS oldest
+        FROM transactional_outbox`;
+      backlog = {
+        pending: Number(row?.pending ?? 0),
+        failed: Number(row?.failed ?? 0),
+        oldestPendingSeconds: row?.oldest ? Math.round((Date.now() - row.oldest.getTime()) / 1000) : null,
+      };
     } catch {
-      res.status(HttpStatus.SERVICE_UNAVAILABLE);
-      return { status: 'unavailable', checks: { database: 'unavailable' } };
+      database = false;
+      checks.database = 'unavailable';
     }
+
+    if (!this.worker.enabled) checks.worker = 'disabled';
+    else {
+      const last = this.worker.lastTickAt ?? this.startedAt;
+      checks.worker = Date.now() - last.getTime() > WORKER_STALL_MS ? 'stalled' : 'ok';
+    }
+    if (backlog) checks.outbox = backlog.oldestPendingSeconds !== null && backlog.oldestPendingSeconds > 600 ? 'backlog' : 'ok';
+    const jobs = Object.fromEntries([...this.worker.lastRun].map(([name, r]) => [name, { lastRunAt: r.at.toISOString(), ok: r.ok }]));
+
+    const status = !database ? 'unavailable' : Object.values(checks).some((v) => v === 'stalled' || v === 'backlog') ? 'degraded' : 'ok';
+    if (!database) res.status(HttpStatus.SERVICE_UNAVAILABLE);
+    return {
+      status,
+      checks,
+      ...(backlog ? { outbox: backlog } : {}),
+      jobs,
+      release: this.config.APP_RELEASE ?? null,
+      uptimeSeconds: Math.round(process.uptime()),
+    };
   }
 }

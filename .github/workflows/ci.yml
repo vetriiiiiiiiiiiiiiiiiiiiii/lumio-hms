@@ -17,6 +17,43 @@ jobs:
         with: { node-version: 22 }
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+      # Fails on any high or critical advisory in production dependencies.
+      - run: pnpm audit --prod --audit-level high
       - run: pnpm turbo run build typecheck lint test
       # Starts its own embedded PostgreSQL 17 and applies the real migrations.
       - run: pnpm --filter @lumio/api test:e2e
+
+  # Phase 9: prove that a backup restores completely (tables, rows, constraints, triggers, migrations).
+  # No Docker: embedded PostgreSQL 17 servers plus the PostgreSQL 17 client tools from apt.postgresql.org.
+  backup-restore-drill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=@lumio/db
+      - name: Install PostgreSQL 17 client tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-client-17
+          echo "PG_DUMP=/usr/lib/postgresql/17/bin/pg_dump" >> "$GITHUB_ENV"
+          echo "PG_RESTORE=/usr/lib/postgresql/17/bin/pg_restore" >> "$GITHUB_ENV"
+          echo "PSQL=/usr/lib/postgresql/17/bin/psql" >> "$GITHUB_ENV"
+      - name: Start source and scratch databases
+        run: |
+          nohup node infrastructure/backups/drill-servers.mjs > drill-servers.log 2>&1 &
+          for i in $(seq 1 60); do grep -q 'drill servers ready' drill-servers.log && break; sleep 1; done
+          cat drill-servers.log | grep -v postgresql://
+      - name: Migrate and load demo data into the source
+        working-directory: prisma
+        run: |
+          export DATABASE_URL="$SOURCE_DATABASE_URL"
+          export SEED_ADMIN_PASSWORD="$(openssl rand -hex 16)"
+          pnpm exec prisma migrate deploy
+          node dist/seed/run.js --demo
+      - name: Restore drill
+        run: infrastructure/backups/restore-drill.sh

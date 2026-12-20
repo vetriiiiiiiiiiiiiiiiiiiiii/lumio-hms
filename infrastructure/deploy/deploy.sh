@@ -43,16 +43,50 @@ echo "==> Private storage"
 install -d -m 700 -o lumio -g lumio /var/lib/lumio-hms /var/lib/lumio-hms/storage
 grep -q "^STORAGE_LOCAL_DIR=" "$ENV_FILE" || printf 'STORAGE_DRIVER=local\nSTORAGE_LOCAL_DIR=/var/lib/lumio-hms/storage\nATTACHMENT_MAX_MB=25\n' >> "$ENV_FILE"
 
-echo "==> Database migrations and reference data"
 set -a; . "$ENV_FILE"; set +a
+if [[ -f /etc/lumio-hms/backup.env ]]; then
+  echo "==> Backup before migrations"
+  # Aborts the deploy if the backup fails: never migrate without a fresh restore point.
+  ( set -a; . /etc/lumio-hms/backup.env; set +a; /usr/local/sbin/lumio-hms-backup )
+else
+  echo "==> No /etc/lumio-hms/backup.env: skipping the pre-migration backup (docs/DEPLOYMENT.md, Backups)"
+fi
+
+echo "==> Database migrations and reference data"
 run env DATABASE_URL="$DATABASE_URL" corepack pnpm --filter @lumio/db migrate:deploy
 run env DATABASE_URL="$DATABASE_URL" corepack pnpm --filter @lumio/db seed
+
+echo "==> Release $(run git rev-parse --short HEAD)"
+printf 'APP_RELEASE=%s\n' "$(run git rev-parse --short=12 HEAD)" > /etc/lumio-hms/release.env
+chmod 644 /etc/lumio-hms/release.env
 
 echo "==> Restart services"
 install -m 644 "$APP_DIR/infrastructure/deploy/lumio-hms-api.service" "$APP_DIR/infrastructure/deploy/lumio-hms-web.service" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable lumio-hms-api lumio-hms-web >/dev/null
 systemctl restart lumio-hms-api lumio-hms-web
-sleep 4
-curl -fsS http://127.0.0.1:4100/api/v1/health/ready && echo
-curl -fsS -o /dev/null -w 'website: HTTP %{http_code}\n' http://127.0.0.1:3100/
+# Wait up to 60 s for the API to report ready; fail the deploy (with logs) if it never does.
+READY=""
+for _ in $(seq 1 30); do
+  if READY=$(curl -fsS http://127.0.0.1:4100/api/v1/health/ready 2>/dev/null); then break; fi
+  READY=""; sleep 2
+done
+if [[ -z "$READY" ]]; then
+  echo "FAILED: the API did not become ready. Last log lines:" >&2
+  journalctl -u lumio-hms-api -n 40 --no-pager >&2 || true
+  exit 1
+fi
+echo "$READY"
+WEB=""
+for _ in $(seq 1 15); do
+  WEB=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/ || true)
+  [[ "$WEB" == 200 ]] && break
+  sleep 2
+done
+echo "website: HTTP $WEB"
+if [[ "$WEB" != 200 ]]; then
+  echo "FAILED: the website is not answering" >&2
+  journalctl -u lumio-hms-web -n 40 --no-pager >&2 || true
+  exit 1
+fi
+echo "Deploy finished."
