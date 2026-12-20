@@ -74,13 +74,23 @@ CRON
 chmod 644 /etc/cron.d/lumio-hms-backup
 
 echo "==> systemd services"
-install -m 644 "$HERE/lumio-hms-api.service" /etc/systemd/system/
-install -m 644 "$HERE/lumio-hms-web.service" /etc/systemd/system/
+install -m 644 "$HERE/lumio-hms-api.service" "$HERE/lumio-hms-api@.service" "$HERE/lumio-hms-web.service" /etc/systemd/system/
+install -m 644 -o root -g root "$HERE/nginx-upstream.sh" /usr/local/lib/lumio-hms-nginx-upstream.sh
 systemctl daemon-reload
 
 echo "==> nginx site for $DOMAIN"
-install -m 644 "$HERE/nginx-hms.lumiodigital.store.conf" "/etc/nginx/sites-available/$DOMAIN"
-ln -sf "/etc/nginx/sites-available/$DOMAIN" "/etc/nginx/sites-enabled/$DOMAIN"
+. /usr/local/lib/lumio-hms-nginx-upstream.sh
+[[ -f /etc/nginx/conf.d/lumio-hms-upstream.conf ]] || write_lumio_upstream 1
+SITE="/etc/nginx/sites-available/$DOMAIN"
+if [[ -f "$SITE" ]]; then
+  # Keep the existing file: certbot added the HTTPS settings to it. Only point it at the upstream.
+  cp "$SITE" "$SITE.bak-$(date +%Y%m%d%H%M%S)"
+  sed -i 's|proxy_pass http://127.0.0.1:4100;|proxy_pass http://lumio_hms_api;|' "$SITE"
+  echo "    Kept $SITE (HTTPS settings preserved), API now goes through the lumio_hms_api upstream"
+else
+  install -m 644 "$HERE/nginx-hms.lumiodigital.store.conf" "$SITE"
+fi
+ln -sf "$SITE" "/etc/nginx/sites-enabled/$DOMAIN"
 nginx -t && systemctl reload nginx
 
 echo "==> First build and start"

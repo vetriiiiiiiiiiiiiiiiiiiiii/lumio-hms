@@ -42,6 +42,10 @@ run env API_INTERNAL_URL=http://127.0.0.1:4100 corepack pnpm turbo run build --f
 echo "==> Private storage"
 install -d -m 700 -o lumio -g lumio /var/lib/lumio-hms /var/lib/lumio-hms/storage
 grep -q "^STORAGE_LOCAL_DIR=" "$ENV_FILE" || printf 'STORAGE_DRIVER=local\nSTORAGE_LOCAL_DIR=/var/lib/lumio-hms/storage\nATTACHMENT_MAX_MB=25\n' >> "$ENV_FILE"
+# Settings that let several API processes share live updates and the sign-in limit (fine with one too).
+grep -q "^REALTIME_ADAPTER=" "$ENV_FILE" || printf 'REALTIME_ADAPTER=postgres\n' >> "$ENV_FILE"
+grep -q "^RATE_LIMIT_STORE=" "$ENV_FILE" || printf 'RATE_LIMIT_STORE=postgres\n' >> "$ENV_FILE"
+grep -q "^API_INSTANCES=" "$ENV_FILE" || printf '# Number of API processes behind nginx (1-8). More use more memory (~200 MB each).\nAPI_INSTANCES=1\n' >> "$ENV_FILE"
 
 set -a; . "$ENV_FILE"; set +a
 if [[ -f /etc/lumio-hms/backup.env ]]; then
@@ -61,22 +65,44 @@ printf 'APP_RELEASE=%s\n' "$(run git rev-parse --short=12 HEAD)" > /etc/lumio-hm
 chmod 644 /etc/lumio-hms/release.env
 
 echo "==> Restart services"
-install -m 644 "$APP_DIR/infrastructure/deploy/lumio-hms-api.service" "$APP_DIR/infrastructure/deploy/lumio-hms-web.service" /etc/systemd/system/
+N="${API_INSTANCES:-1}"
+install -m 644 "$APP_DIR/infrastructure/deploy/lumio-hms-api.service" "$APP_DIR/infrastructure/deploy/lumio-hms-api@.service" "$APP_DIR/infrastructure/deploy/lumio-hms-web.service" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable lumio-hms-api lumio-hms-web >/dev/null
-systemctl restart lumio-hms-api lumio-hms-web
-# Wait up to 60 s for the API to report ready; fail the deploy (with logs) if it never does.
-READY=""
-for _ in $(seq 1 30); do
-  if READY=$(curl -fsS http://127.0.0.1:4100/api/v1/health/ready 2>/dev/null); then break; fi
-  READY=""; sleep 2
-done
-if [[ -z "$READY" ]]; then
-  echo "FAILED: the API did not become ready. Last log lines:" >&2
-  journalctl -u lumio-hms-api -n 40 --no-pager >&2 || true
+
+# Wait up to 60 s for one API process to report ready; fail the deploy (with its logs) if it never does.
+wait_ready() {
+  local port="$1" unit="$2" out=""
+  for _ in $(seq 1 30); do
+    if out=$(curl -fsS "http://127.0.0.1:$port/api/v1/health/ready" 2>/dev/null); then echo "    $unit: $out"; return 0; fi
+    sleep 2
+  done
+  echo "FAILED: $unit did not become ready. Last log lines:" >&2
+  journalctl -u "$unit" -n 40 --no-pager >&2 || true
   exit 1
+}
+
+# One process at a time, so with API_INSTANCES >= 2 nginx keeps serving from the others (no downtime).
+units=(lumio-hms-api)
+for ((i = 1; i < N; i++)); do units+=("lumio-hms-api@$((4100 + i))"); done
+for ((i = 0; i < N; i++)); do
+  systemctl enable "${units[$i]}" >/dev/null 2>&1 || true
+  systemctl restart "${units[$i]}"
+  wait_ready $((4100 + i)) "${units[$i]}"
+done
+# Stop processes beyond API_INSTANCES (it was lowered).
+for u in $(systemctl list-units --all --plain --no-legend 'lumio-hms-api@*.service' | awk '{print $1}'); do
+  port="${u#lumio-hms-api@}"; port="${port%.service}"
+  if [[ "$port" =~ ^[0-9]+$ ]] && (( port >= 4100 + N )); then systemctl disable --now "$u" >/dev/null 2>&1 || true; fi
+done
+if [[ -f /usr/local/lib/lumio-hms-nginx-upstream.sh ]]; then
+  . /usr/local/lib/lumio-hms-nginx-upstream.sh
+  write_lumio_upstream "$N"
+  nginx -t -q && systemctl reload nginx
+elif (( N > 1 )); then
+  echo "NOTE: run setup-server.sh once more so nginx spreads requests over all $N API processes." >&2
 fi
-echo "$READY"
+systemctl restart lumio-hms-web
 WEB=""
 for _ in $(seq 1 15); do
   WEB=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/ || true)

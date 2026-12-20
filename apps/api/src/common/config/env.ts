@@ -34,6 +34,10 @@ export const envSchema = z
     RESEND_API_KEY: z.string().optional().transform((v) => (v ? v : undefined)),
     /** Background workers (outbox relay, notification delivery, reminders, voice retention). Off in tests, which drive them directly. */
     WORKERS_ENABLED: bool.optional(),
+    /** 'postgres' when more than one API server runs: live updates reach clients on every server. */
+    REALTIME_ADAPTER: z.enum(['local', 'postgres']).default('local'),
+    /** 'postgres' keeps the sign-in rate limit shared by every API server. */
+    RATE_LIMIT_STORE: z.enum(['memory', 'postgres']).default('memory'),
     OUTBOX_POLL_MS: z.coerce.number().int().min(200).max(60_000).default(2000),
     /** SMS / WhatsApp / voice providers: no adapter is connected until credentials and DLT templates exist. */
     SMS_PROVIDER: z.enum(['none']).default('none'),

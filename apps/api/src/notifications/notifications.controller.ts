@@ -6,6 +6,7 @@ import { CurrentAuth, CurrentHospital, HospitalAccess, PlatformAccess, SelfAcces
 import { Errors } from '../common/http/app-exception';
 import type { AuthContext, HospitalScope } from '../common/http/request-context';
 import { ApiZodBody, ApiZodQuery, ZodBody, ZodQuery } from '../common/http/zod';
+import { JobLeaseService } from '../common/cluster/job-lease.service';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { allowedTopics, topicFor, type LiveEvent, type LiveTopic } from '../realtime/topics';
 import { NotificationService } from './notification.service';
@@ -164,17 +165,19 @@ export class PlatformJobsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly worker: OutboxWorker,
+    private readonly leases: JobLeaseService,
   ) {}
 
   @Get()
   @PlatformAccess('platform.system.read')
   @ApiOperation({ summary: 'Outbox relay and notification delivery health' })
   async status() {
-    const [outbox, oldest, failed, deliveries] = await Promise.all([
+    const [outbox, oldest, failed, deliveries, periodic] = await Promise.all([
       this.prisma.transactionalOutbox.groupBy({ by: ['status'], _count: { _all: true } }),
       this.prisma.transactionalOutbox.findFirst({ where: { status: 'PENDING' }, orderBy: { createdAt: 'asc' }, select: { createdAt: true } }),
       this.prisma.transactionalOutbox.findMany({ where: { status: 'FAILED' }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, eventType: true, attempts: true, lastError: true, createdAt: true } }),
       this.prisma.notificationDelivery.groupBy({ by: ['channel', 'status'], _count: { _all: true } }),
+      this.leases.list(),
     ]);
     return {
       workersEnabled: this.worker.enabled,
@@ -182,6 +185,8 @@ export class PlatformJobsController {
       oldestPendingSeconds: oldest ? Math.round((Date.now() - oldest.createdAt.getTime()) / 1000) : 0,
       recentFailures: failed.map((f) => ({ ...f, createdAt: f.createdAt.toISOString() })),
       deliveries: deliveries.map((d) => ({ channel: d.channel, status: d.status, count: d._count._all })),
+      /** Scheduled jobs that run once across all API servers: when each last ran, how, and on which server. */
+      periodicJobs: periodic.map((j) => ({ name: j.name, lastRunAt: j.lastRunAt?.toISOString() ?? null, ok: j.lastOk, server: j.lastHolder })),
     };
   }
 }

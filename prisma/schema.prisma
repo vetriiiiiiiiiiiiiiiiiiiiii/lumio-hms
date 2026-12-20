@@ -3256,3 +3256,39 @@ model VoiceCallConsent {
   @@unique([callId, type])
   @@map("voice_call_consents")
 }
+
+// ──────────────────────── Running on several servers ────────────────────────
+
+/// One row per periodic job: only the server holding the lease runs it, so jobs run once per period
+/// however many API servers there are. Also records the last run for /health/ready.
+model JobLease {
+  name        String    @id
+  holder      String?
+  leasedUntil DateTime  @default(now()) @db.Timestamptz(3)
+  lastRunAt   DateTime? @db.Timestamptz(3)
+  lastOk      Boolean?
+  lastError   String?
+  lastHolder  String?
+
+  @@map("job_leases")
+}
+
+/// Sign-in rate limit counters shared by every API server (UNLOGGED: counters, not records).
+model RateLimitHit {
+  key          String    @id
+  hits         Int
+  expiresAt    DateTime  @db.Timestamptz(3)
+  blockedUntil DateTime? @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("rate_limit_hits")
+}
+
+/// Used by @socket.io/postgres-adapter for live-update messages too large for NOTIFY (kept 30 s).
+model SocketIoAttachment {
+  id        BigInt   @id @default(autoincrement())
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  payload   Bytes?
+
+  @@map("socket_io_attachments")
+}

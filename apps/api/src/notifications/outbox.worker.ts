@@ -2,6 +2,8 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleD
 import type { Prisma } from '@lumio/db';
 import { APP_CONFIG, type AppConfig } from '../common/config/env';
 import { ErrorReporter } from '../common/monitoring/error-reporter.service';
+import { JobLeaseService } from '../common/cluster/job-lease.service';
+import { LumioThrottlerStorage } from '../common/cluster/postgres-throttler.storage';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { NotificationService } from './notification.service';
@@ -20,7 +22,13 @@ interface ClaimedEvent {
 }
 
 /** Hooks other modules (e.g. the voice receptionist) register to run on a schedule with the workers. */
-export type PeriodicJob = { name: string; everyMs: number; run: () => Promise<unknown> };
+export type PeriodicJob = {
+  name: string;
+  everyMs: number;
+  run: () => Promise<unknown>;
+  /** Runs on every API server (work on this server's own connections). Default: once across all servers. */
+  perInstance?: boolean;
+};
 
 /**
  * Transactional outbox relay. Domain changes write an outbox row in the same transaction; this worker
@@ -44,9 +52,12 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly notifications: NotificationService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly reporter: ErrorReporter,
+    private readonly leases: JobLeaseService,
+    private readonly throttleStore: LumioThrottlerStorage,
   ) {
     this.register({ name: 'reminders', everyMs: 15 * 60_000, run: () => this.notifications.sweepReminders() });
-    this.register({ name: 'socket-revocation', everyMs: 60_000, run: () => this.realtime.sweepRevoked() });
+    this.register({ name: 'socket-revocation', everyMs: 60_000, perInstance: true, run: () => this.realtime.sweepRevoked() });
+    this.register({ name: 'rate-limit-cleanup', everyMs: 10 * 60_000, run: () => this.throttleStore.cleanup() });
   }
 
   register(job: PeriodicJob) {
@@ -60,18 +71,39 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
   onApplicationBootstrap() {
     if (!this.enabled) return;
     this.timers.push(setInterval(() => void this.tick(), this.config.OUTBOX_POLL_MS));
-    for (const j of this.jobs) this.timers.push(setInterval(() => void this.runJob(j), j.everyMs));
+    for (const j of this.jobs) this.timers.push(setInterval(() => void this.scheduledRun(j), j.everyMs));
   }
 
-  /** Runs one periodic job, recording when it last finished (shown on /health/ready and the platform page). */
+  /**
+   * A timer fired. Shared jobs run only on the server that takes the lease (90% of the period, so
+   * each period runs once and a stopped server's lease lapses before the next period).
+   */
+  async scheduledRun(j: PeriodicJob): Promise<'ran' | 'skipped'> {
+    if (!j.perInstance) {
+      try {
+        if (!(await this.leases.acquire(j.name, Math.max(1000, Math.floor(j.everyMs * 0.9))))) return 'skipped';
+      } catch (e) {
+        this.reporter.report({ source: 'job', code: `JOB_LEASE_FAILED:${j.name}`, error: e });
+        return 'skipped';
+      }
+    }
+    await this.runJob(j);
+    return 'ran';
+  }
+
+  /** Runs one periodic job now, recording when it last finished (shown on /health/ready and the platform page). */
   async runJob(j: PeriodicJob): Promise<void> {
+    let ok = true;
+    let error: string | null = null;
     try {
       await j.run();
-      this.lastRun.set(j.name, { at: new Date(), ok: true });
     } catch (e) {
-      this.lastRun.set(j.name, { at: new Date(), ok: false });
+      ok = false;
+      error = (e instanceof Error ? e.name : 'Error').slice(0, 100);
       this.reporter.report({ source: 'job', code: `JOB_FAILED:${j.name}`, error: e });
     }
+    this.lastRun.set(j.name, { at: new Date(), ok });
+    if (!j.perInstance) await this.leases.finish(j.name, ok, error).catch(() => undefined);
   }
 
   onModuleDestroy() {

@@ -106,10 +106,10 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     this.server?.to(`p:${patientId}`).emit('notification', { id: notificationId });
   }
 
-  /** Drop sockets whose session was revoked (sign-out elsewhere, admin revocation). */
+  /** Drop this server's sockets whose session was revoked (sign-out elsewhere, admin revocation). Runs on every server. */
   async sweepRevoked() {
     if (!this.server) return;
-    const sockets = await this.server.fetchSockets();
+    const sockets = await this.server.local.fetchSockets();
     const ids = [...new Set(sockets.map((s) => (s.data as SocketData | undefined)?.sessionId).filter((x): x is string => !!x))];
     if (!ids.length) return;
     const live = new Set((await this.prisma.session.findMany({ where: { id: { in: ids }, revokedAt: null, expiresAt: { gt: new Date() } }, select: { id: true } })).map((s) => s.id));

@@ -4,6 +4,7 @@ import { SkipThrottle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { Public } from '../common/auth/decorators';
 import { APP_CONFIG, type AppConfig } from '../common/config/env';
+import { JobLeaseService } from '../common/cluster/job-lease.service';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { OutboxWorker } from '../notifications/outbox.worker';
 
@@ -22,6 +23,7 @@ export class HealthController {
     private readonly prisma: PrismaService,
     private readonly worker: OutboxWorker,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly leases: JobLeaseService,
   ) {}
 
   /** Liveness: the process is up. */
@@ -72,7 +74,14 @@ export class HealthController {
       checks.worker = Date.now() - last.getTime() > WORKER_STALL_MS ? 'stalled' : 'ok';
     }
     if (backlog) checks.outbox = backlog.oldestPendingSeconds !== null && backlog.oldestPendingSeconds > 600 ? 'backlog' : 'ok';
-    const jobs = Object.fromEntries([...this.worker.lastRun].map(([name, r]) => [name, { lastRunAt: r.at.toISOString(), ok: r.ok }]));
+    // Shared jobs: the last run by any server (job_leases); per-server jobs: this server's last run.
+    const jobs: Record<string, { lastRunAt: string; ok: boolean; server?: string }> = {};
+    if (database) {
+      for (const j of await this.leases.list().catch(() => [])) {
+        if (j.lastRunAt && j.lastOk !== null) jobs[j.name] = { lastRunAt: j.lastRunAt.toISOString(), ok: j.lastOk, server: j.lastHolder ?? undefined };
+      }
+    }
+    for (const [name, r] of this.worker.lastRun) if (!jobs[name]) jobs[name] = { lastRunAt: r.at.toISOString(), ok: r.ok };
 
     // In production the database role must not skip row-level security.
     const rlsProblem = this.config.NODE_ENV === 'production' && checks.rowLevelSecurity === 'bypassed';

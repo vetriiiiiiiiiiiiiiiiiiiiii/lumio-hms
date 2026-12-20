@@ -1,0 +1,29 @@
+[Unit]
+Description=Lumio HMS API (extra instance on port %i)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=lumio
+Group=lumio
+WorkingDirectory=/opt/lumio-hms/apps/api
+EnvironmentFile=/etc/lumio-hms/lumio-hms.env
+# Written by each deploy (APP_RELEASE=<commit>); optional so a first start works without it.
+EnvironmentFile=-/etc/lumio-hms/release.env
+# The port comes from the instance name: lumio-hms-api@4101 listens on 4101. Set on the command line
+# because values from EnvironmentFile (PORT=4100) would override Environment=.
+ExecStart=/usr/bin/env PORT=%i /usr/bin/node dist/main.js
+Restart=always
+RestartSec=3
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/lumio-hms /var/lib/lumio-hms/storage
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

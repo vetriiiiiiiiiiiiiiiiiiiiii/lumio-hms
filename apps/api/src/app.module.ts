@@ -1,6 +1,8 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, Reflector } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ClusterModule } from './common/cluster/cluster.module';
+import { LumioThrottlerStorage } from './common/cluster/postgres-throttler.storage';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './common/auth/jwt-auth.guard';
@@ -37,9 +39,12 @@ const reflector = new Reflector();
     MonitoringModule,
     ConfigModule,
     PrismaModule,
+    ClusterModule,
     ThrottlerModule.forRootAsync({
-      inject: [APP_CONFIG],
-      useFactory: (config: AppConfig) => ({
+      imports: [ClusterModule],
+      inject: [APP_CONFIG, LumioThrottlerStorage],
+      useFactory: (config: AppConfig, storage: LumioThrottlerStorage) => ({
+        storage,
         throttlers: [
           { name: 'default', ttl: 60_000, limit: config.THROTTLE_DEFAULT_PER_MINUTE },
           {
