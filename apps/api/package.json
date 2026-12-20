@@ -2,7 +2,7 @@
   "name": "@lumio/api",
   "version": "0.1.0",
   "private": true,
-  "description": "Lumio HMS backend — NestJS modular monolith",
+  "description": "Lumio HMS backend \u2014 NestJS modular monolith",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "dev": "nest start --watch",
@@ -10,9 +10,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src test",
     "test": "jest --config jest.unit.config.js",
-    "test:e2e": "jest --config jest.e2e.config.js --runInBand"
+    "test:e2e": "jest --config jest.e2e.config.js --runInBand",
+    "documents:backfill": "node dist/documents/backfill.js"
   },
   "dependencies": {
+    "@fontsource/noto-sans": "5.3.1",
+    "@fontsource/noto-sans-tamil": "5.3.1",
     "@lumio/db": "workspace:*",
     "@lumio/permissions": "workspace:*",
     "@lumio/shared-utils": "workspace:*",
@@ -29,6 +32,7 @@
     "@socket.io/postgres-adapter": "0.5.0",
     "argon2": "^0.45.0",
     "helmet": "^8.1.0",
+    "pdfkit": "0.20.0",
     "pg": "8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
@@ -43,6 +47,7 @@
     "@types/express": "^5.0.3",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.18.0",
+    "@types/pdfkit": "0.17.7",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^6.0.3",
     "jest": "^30.2.0",

@@ -201,3 +201,13 @@ export const prescriptionFinalizeSchema = z.object({
   overrideAllergyReason: z.string().trim().min(10, 'Explain why it is safe (at least 10 characters)').max(300).optional(),
 });
 export type PrescriptionFinalizeInput = z.output<typeof prescriptionFinalizeSchema>;
+
+/** Saved PDF copies: all of a patient's at this hospital, or every copy of one record. */
+export const documentListQuerySchema = z
+  .object({
+    patientId: z.string().uuid().optional(),
+    sourceId: z.string().uuid().optional(),
+    breakGlassReason: z.string().trim().min(10).max(300).optional(),
+  })
+  .refine((q) => !!q.patientId || !!q.sourceId, { message: 'Give patientId or sourceId' });
+export type DocumentListQuery = z.output<typeof documentListQuerySchema>;

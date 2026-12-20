@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { SavedCopy } from '../../components/SavedCopy';
 import { api, ApiError } from '../../lib/api';
 import { ADM_STYLE, DOSE_STYLE, type Admission, type BedTile, type Chart, type Mar } from '../../lib/ipd';
 import { age, ErrorBox, Field, fmtDateTime, fmtTime, Modal, Select, Tabs, titleCase, useAction } from '../../components/ui';
@@ -266,7 +267,7 @@ function Discharge({ hospital, a, chart, onSaved }: { hospital: Hospital; a: Adm
   return (
     <div className="space-y-3">
       <ErrorBox error={act.error} />
-      {s ? <p className="text-xs text-muted">{s.status === 'FINAL' ? `Signed by ${s.finalizedBy} on ${fmtDateTime(s.finalizedAt)}. ${s.releasedToPatient ? 'Visible to the patient.' : 'Not yet released to the patient.'}` : `Draft by ${s.author}.`}</p> : <p className="text-xs text-muted">No summary written yet.</p>}
+      {s ? <p className="flex items-center justify-between text-xs text-muted"><span>{s.status === 'FINAL' ? `Signed by ${s.finalizedBy} on ${fmtDateTime(s.finalizedAt)}. ${s.releasedToPatient ? 'Visible to the patient.' : 'Not yet released to the patient.'}` : `Draft by ${s.author}.`}</span>{s.status === 'FINAL' && s.releasedToPatient ? <SavedCopy hospitalId={hospital.hospitalId} sourceId={a.id} kind="DISCHARGE_SUMMARY" className="btn-ghost text-xs" /> : null}</p> : <p className="text-xs text-muted">No summary written yet.</p>}
       {area('finalDiagnosis', 'Final diagnosis', 2)}
       {area('courseInHospital', 'Course in hospital', 5)}
       {area('conditionAtDischarge', 'Condition at discharge', 2)}

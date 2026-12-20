@@ -59,6 +59,11 @@ fi
 echo "==> Database migrations and reference data"
 run env DATABASE_URL="$DATABASE_URL" corepack pnpm --filter @lumio/db migrate:deploy
 run env DATABASE_URL="$DATABASE_URL" corepack pnpm --filter @lumio/db seed
+echo "==> Saved PDF copies for records that have none yet"
+# Not fatal: a record that cannot be rendered is listed and retried on the next deploy.
+# The lumio user can read the settings file (root:lumio 640); sourcing it keeps quoted values intact.
+run bash -c "set -a; . '$ENV_FILE'; set +a; cd '$APP_DIR/apps/api' && WORKERS_ENABLED=false node dist/documents/backfill.js" \
+  || echo "WARNING: document backfill did not finish; it runs again on the next deploy" >&2
 
 echo "==> Release $(run git rev-parse --short HEAD)"
 printf 'APP_RELEASE=%s\n' "$(run git rev-parse --short=12 HEAD)" > /etc/lumio-hms/release.env

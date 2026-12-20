@@ -6,5 +6,6 @@ import { PortalBillingController } from './portal-billing.controller';
 @Module({
   controllers: [BillingController, PortalBillingController],
   providers: [BillingService],
+  exports: [BillingService],
 })
 export class BillingModule {}

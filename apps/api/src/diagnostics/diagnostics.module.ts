@@ -12,6 +12,6 @@ import { StorageService } from './storage.service';
   imports: [ClinicalModule],
   controllers: [DiagnosticsController, PortalDiagnosticsController],
   providers: [CatalogueService, LabService, RadiologyService, InvestigationsService, StorageService],
-  exports: [StorageService],
+  exports: [StorageService, InvestigationsService],
 })
 export class DiagnosticsModule {}

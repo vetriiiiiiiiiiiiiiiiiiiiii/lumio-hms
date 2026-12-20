@@ -1,3 +1,4 @@
+import { OutboxWorker } from '../src/notifications/outbox.worker';
 import { API, createTestApp, type TestContext } from './helpers/app';
 import { createUser } from './helpers/factory';
 import { actor, createPatient, portalPatient, setupClinic, type Actor, type Clinic } from './helpers/scheduling';
@@ -450,6 +451,14 @@ describe('Diagnostics: laboratory and radiology (e2e)', () => {
     it('does not show one patient another patient’s report', async () => {
       const other = await portalPatient(ctx);
       await ctx.http().get(`${API}/patients/me/lab-reports/${orderId}`).set(other.auth()).expect(404);
+    });
+
+    it('saves a PDF copy of the released report for the patient and staff', async () => {
+      await ctx.app.get(OutboxWorker).drain();
+      const docs = await ctx.prisma.document.findMany({ where: { sourceId: orderId, kind: 'LAB_REPORT' } });
+      expect(docs).toEqual([expect.objectContaining({ version: 1, status: 'CURRENT', releasedToPatient: true })]);
+      const mine = (await ctx.http().get(`${API}/patients/me/documents`).set(portal.auth()).expect(200)).body as Array<{ kind: string }>;
+      expect(mine.map((d) => d.kind)).toContain('LAB_REPORT');
     });
 
     describe('critical values', () => {
@@ -938,6 +947,11 @@ describe('Diagnostics: laboratory and radiology (e2e)', () => {
         expect(res.body.reportNumber).toMatch(/^LUM-RR-\d{6}$/);
         expect(res.body.reports[0]).toMatchObject({ status: 'FINAL' });
         await post(`/radiology-orders/${chestId}/verify`, radiologist).expect(409);
+      });
+
+      it('saves a PDF copy of the verified scan report', async () => {
+        await ctx.app.get(OutboxWorker).drain();
+        expect(await ctx.prisma.document.findMany({ where: { sourceId: chestId, kind: 'RADIOLOGY_REPORT' } })).toEqual([expect.objectContaining({ version: 1, status: 'CURRENT' })]);
       });
 
       it('freezes the final report', async () => {

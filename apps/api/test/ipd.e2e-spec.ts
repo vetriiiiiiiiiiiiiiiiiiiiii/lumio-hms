@@ -1,4 +1,5 @@
 import { localDate, zonedToUtc } from '../src/scheduling/time';
+import { OutboxWorker } from '../src/notifications/outbox.worker';
 import { API, createTestApp, type TestContext } from './helpers/app';
 import { createUser } from './helpers/factory';
 import { actor, createPatient, portalPatient, setupClinic, todayLocal, TZ, type Actor, type Clinic } from './helpers/scheduling';
@@ -457,6 +458,11 @@ describe('IPD and nursing (e2e)', () => {
         await expect(ctx.prisma.dischargeSummary.update({ where: { admissionId: stay.id }, data: { finalDiagnosis: 'Changed' } })).rejects.toThrow(/final discharge summary/);
       });
 
+      it('saves no copy while the summary is not released', async () => {
+        await ctx.app.get(OutboxWorker).drain();
+        expect(await ctx.prisma.document.count({ where: { sourceId: stay.id, kind: 'DISCHARGE_SUMMARY' } })).toBe(0);
+      });
+
       it('keeps an unreleased summary from the patient', async () => {
         const mine = (await ctx.http().get(`${API}/patients/me/admissions`).set(portal.auth()).expect(200)).body;
         expect(mine[0]).toMatchObject({ status: 'ADMITTED', dischargeSummary: null });
@@ -467,6 +473,8 @@ describe('IPD and nursing (e2e)', () => {
         await post(`/admissions/${stay.id}/discharge-summary/release`, c.doc).expect(201);
         const mine = (await ctx.http().get(`${API}/patients/me/admissions`).set(portal.auth()).expect(200)).body;
         expect(mine[0].dischargeSummary).toMatchObject({ finalDiagnosis: summary.finalDiagnosis, conditionAtDischarge: 'Stable, walking unaided' });
+        await ctx.app.get(OutboxWorker).drain();
+        expect(await ctx.prisma.document.findMany({ where: { sourceId: stay.id, kind: 'DISCHARGE_SUMMARY' } })).toEqual([expect.objectContaining({ status: 'CURRENT', releasedToPatient: true })]);
       });
 
       it('cannot be discharged before approval', async () => {

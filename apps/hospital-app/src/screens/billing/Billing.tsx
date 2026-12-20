@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { SavedCopy } from '../../components/SavedCopy';
 import { DocInfoLine, loadDocInfo } from '../../components/DocInfo';
 import { printPage } from '../../lib/host';
 import { useLiveRefresh } from '../../lib/live';
@@ -158,7 +159,7 @@ function InvoiceModal({ hospital, id, onClose }: { hospital: Hospital; id: strin
   if (printing) return <PrintInvoice hospitalId={hospital.hospitalId} inv={inv} onDone={() => setPrinting(null)} />;
   return (
     <Modal wide title={`${inv.invoiceNumber} · ${inv.patient.fullName}`} onClose={onClose}>
-      <p className="mb-3 text-sm text-muted">{inv.patient.globalPatientId}{inv.visit ? ` · ${inv.visit.visitNumber}` : ''} · <span className={`badge ${STATUS[inv.status]}`}>{titleCase(inv.status)}</span>{inv.cancelReason ? ` · ${inv.cancelReason}` : ''}</p>
+      <p className="mb-3 flex flex-wrap items-center gap-x-1 text-sm text-muted">{inv.patient.globalPatientId}{inv.visit ? ` · ${inv.visit.visitNumber}` : ''} · <span className={`badge ${STATUS[inv.status]}`}>{titleCase(inv.status)}</span>{inv.cancelReason ? ` · ${inv.cancelReason}` : ''}{inv.status !== 'DRAFT' ? <SavedCopy key={`${inv.amountPaid}-${inv.amountRefunded}-${inv.status}`} hospitalId={hospital.hospitalId} sourceId={inv.id} kind="INVOICE" className="btn-ghost ml-auto text-xs" /> : null}</p>
       <ErrorBox error={act.error} />
       <table className="data mb-3"><thead><tr><th>Item</th><th className="text-right">Qty</th><th className="text-right">Rate</th><th className="text-right">Discount</th><th className="text-right">GST</th><th className="text-right">Amount</th><th /></tr></thead>
         <tbody>{inv.items.length === 0 ? <tr><td colSpan={7} className="text-muted">No lines yet.</td></tr> : inv.items.map((l) => (

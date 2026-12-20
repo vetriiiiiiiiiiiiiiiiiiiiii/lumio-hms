@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SavedCopy } from '../../components/SavedCopy';
 import { DocInfoLine } from '../../components/DocInfo';
 import { PrintButtons } from '../../components/PrintButtons';
 import { api, ApiError } from '../../lib/api';
@@ -201,7 +202,7 @@ export function PrintPrescription({ hospital, id, onClose }: { hospital: Hospita
             </footer>
             <DocInfoLine hospitalId={hospital.hospitalId} />
           </div>
-          <div className="no-print mt-4 flex justify-end gap-2"><button className="btn-secondary" onClick={onClose}>Close</button><PrintButtons name="Prescription" /></div>
+          <div className="no-print mt-4 flex justify-end gap-2"><button className="btn-secondary" onClick={onClose}>Close</button><SavedCopy hospitalId={hospital.hospitalId} sourceId={id} kind="PRESCRIPTION" /><PrintButtons name="Prescription" /></div>
         </>
       )}
     </Modal>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { SavedCopy } from '../../components/SavedCopy';
 import { useLiveRefresh } from '../../lib/live';
 import { api, ApiError, download, upload } from '../../lib/api';
 import { PRIORITY_BADGE, type Priority, type RadOrder } from '../../lib/diagnostics';
@@ -138,7 +139,7 @@ function RadModal({ hospital, id, onClose }: { hospital: Hospital; id: string; o
         </div>
 
         <div className="rounded-md border border-line p-3">
-          <div className="flex items-center justify-between"><p className="font-semibold text-navy">Report{o.reportNumber ? ` · ${o.reportNumber}` : ''}{o.reportVersion > 1 ? ` · version ${o.reportVersion}` : ''}</p>
+          <div className="flex items-center justify-between"><p className="font-semibold text-navy">Report{o.reportNumber ? ` · ${o.reportNumber}` : ''}{o.reportVersion > 1 ? ` · version ${o.reportVersion}` : ''}</p>{o.reportNumber ? <SavedCopy hospitalId={hospital.hospitalId} sourceId={o.id} kind="RADIOLOGY_REPORT" className="btn-ghost text-xs" /> : null}
             {o.status === 'VERIFIED' && p.includes('radiology.report.write') ? <button className="btn-ghost h-7 px-2 text-xs" onClick={() => { const r = reason('Reason for the correction (kept on record)'); if (r) void call(`/radiology-orders/${o.id}/correct`, { reason: r }); }}>Correct</button> : null}
           </div>
           {current?.correctionReason ? <p className="text-xs text-warning">Correction: {current.correctionReason}</p> : null}

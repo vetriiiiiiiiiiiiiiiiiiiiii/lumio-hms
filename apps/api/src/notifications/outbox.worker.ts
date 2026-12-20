@@ -10,7 +10,7 @@ import { NotificationService } from './notification.service';
 
 export const OUTBOX_MAX_ATTEMPTS = 8;
 
-interface ClaimedEvent {
+export interface ClaimedEvent {
   id: string;
   eventType: string;
   aggregateType: string;
@@ -62,6 +62,12 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
 
   register(job: PeriodicJob) {
     this.jobs.push(job);
+  }
+
+  /** Other modules (saved documents) handle committed events too. A handler that throws makes the event retry. */
+  private readonly handlers: Array<(ev: ClaimedEvent) => Promise<unknown>> = [];
+  onEvent(handler: (ev: ClaimedEvent) => Promise<unknown>) {
+    this.handlers.push(handler);
   }
 
   get enabled() {
@@ -135,6 +141,8 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
     const out = { published: 0, retrying: 0, failed: 0, notifications: 0 };
     for (const ev of rows) {
       try {
+        // Handlers first: they are idempotent, so a retry after a later failure repeats nothing.
+        for (const h of this.handlers) await h(ev);
         out.notifications += await this.notifications.fromEvent(ev);
         this.realtime.publish(ev);
         await this.prisma.transactionalOutbox.update({ where: { id: ev.id }, data: { status: 'PUBLISHED', publishedAt: new Date(), lastError: null } });
