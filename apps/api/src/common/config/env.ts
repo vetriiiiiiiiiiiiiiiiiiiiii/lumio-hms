@@ -48,7 +48,28 @@ export const envSchema = z
     WHATSAPP_ACCESS_TOKEN: z.string().optional().transform((v) => (v ? v : undefined)),
     WHATSAPP_PHONE_NUMBER_ID: z.string().regex(/^\d+$/).optional(),
     WHATSAPP_API_URL: z.url().default('https://graph.facebook.com/v21.0'),
-    TELEPHONY_PROVIDER: z.enum(['none']).default('none'),
+    TELEPHONY_PROVIDER: z.enum(['none', 'exotel']).default('none'),
+    EXOTEL_ACCOUNT_SID: z.string().optional().transform((v) => (v ? v : undefined)),
+    EXOTEL_API_KEY: z.string().optional().transform((v) => (v ? v : undefined)),
+    EXOTEL_API_TOKEN: z.string().optional().transform((v) => (v ? v : undefined)),
+    /** api.exotel.com (Singapore cluster) or api.in.exotel.com (Mumbai). */
+    EXOTEL_API_URL: z.url().default('https://api.exotel.com'),
+    /** Reminder-call flow per hospital: "<hospitalId>=<exotel app id>,…". */
+    EXOTEL_OUTBOUND_FLOWS: z
+      .string()
+      .optional()
+      .transform((v, ctx) => {
+        const out: Record<string, string> = {};
+        for (const pair of (v ?? '').split(',').map((s) => s.trim()).filter(Boolean)) {
+          const [h, f] = pair.split('=').map((s) => s.trim());
+          if (!h || !f || !/^[0-9a-f-]{36}$/i.test(h) || !/^\d+$/.test(f)) {
+            ctx.addIssue({ code: 'custom', message: `Expected <hospitalId>=<flow id>, got "${pair}"` });
+            continue;
+          }
+          out[h.toLowerCase()] = f;
+        }
+        return out;
+      }),
     /** Shared secret for the voice media bridge (telephony + speech + language model) calling /voice/bridge. */
     VOICE_BRIDGE_TOKEN: z.string().min(32).optional().transform((v) => (v ? v : undefined)),
     SWAGGER_ENABLED: bool.optional(),
@@ -88,6 +109,11 @@ export const envSchema = z
     ATTACHMENT_MAX_MB: z.coerce.number().int().min(1).max(200).default(25),
   })
   .superRefine((env, ctx) => {
+    if (env.TELEPHONY_PROVIDER === 'exotel') {
+      for (const k of ['EXOTEL_ACCOUNT_SID', 'EXOTEL_API_KEY', 'EXOTEL_API_TOKEN', 'VOICE_BRIDGE_TOKEN'] as const) {
+        if (!env[k]) ctx.addIssue({ code: 'custom', path: [k], message: 'required when TELEPHONY_PROVIDER=exotel' });
+      }
+    }
     if (env.SMS_PROVIDER === 'msg91' && !env.MSG91_AUTH_KEY) ctx.addIssue({ code: 'custom', path: ['MSG91_AUTH_KEY'], message: 'required when SMS_PROVIDER=msg91' });
     if (env.WHATSAPP_PROVIDER === 'meta') {
       for (const k of ['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'] as const) {

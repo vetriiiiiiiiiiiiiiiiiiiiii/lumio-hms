@@ -1,3 +1,5 @@
+import { PrismaService } from '../common/prisma/prisma.service';
+import { ExotelVoiceProvider } from './exotel-voice.provider';
 import { APP_CONFIG, type AppConfig } from '../common/config/env';
 import { MetaWhatsAppProvider, Msg91SmsProvider } from './providers';
 import { Global, Module } from '@nestjs/common';
@@ -22,7 +24,7 @@ import { OutboxWorker } from './outbox.worker';
     { provide: EmailProvider, useClass: ResendEmailProvider },
     { provide: SmsProvider, inject: [APP_CONFIG], useFactory: (c: AppConfig) => (c.SMS_PROVIDER === 'msg91' ? new Msg91SmsProvider(c) : new NotConnectedSmsProvider()) },
     { provide: WhatsAppProvider, inject: [APP_CONFIG], useFactory: (c: AppConfig) => (c.WHATSAPP_PROVIDER === 'meta' ? new MetaWhatsAppProvider(c) : new NotConnectedWhatsAppProvider()) },
-    { provide: OutboundVoiceProvider, useClass: NotConnectedVoiceProvider },
+    { provide: OutboundVoiceProvider, inject: [APP_CONFIG, PrismaService], useFactory: (c: AppConfig, prisma: PrismaService) => (c.TELEPHONY_PROVIDER === 'exotel' ? new ExotelVoiceProvider(c, prisma) : new NotConnectedVoiceProvider()) },
     RealtimeGateway,
     NotificationService,
     OutboxWorker,

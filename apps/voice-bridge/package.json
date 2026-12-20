@@ -1,0 +1,33 @@
+{
+  "name": "@lumio/voice-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Connects phone calls (Exotel) to the Lumio AI receptionist: audio, speech, language model, HMS tools",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.spec.json",
+    "lint": "eslint src",
+    "test": "jest --passWithNoTests",
+    "start": "node dist/main.js"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "roots": ["<rootDir>/src"],
+    "transform": { "^.+\\.ts$": ["ts-jest", { "tsconfig": "tsconfig.spec.json" }] }
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.23.0",
+    "ws": "8.23.4",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@lumio/config": "workspace:*",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.18.0",
+    "@types/ws": "^8.18.1",
+    "jest": "^30.2.0",
+    "ts-jest": "^29.4.5",
+    "typescript": "5.9.3"
+  }
+}
