@@ -27,12 +27,28 @@ through `/etc/lumio-hms/lumio-hms.env` on the server (docs/DEPLOYMENT.md), never
 | `RESEND_API_KEY` | | | Without it, emails are **not sent** and the API logs that explicitly |
 | `WORKERS_ENABLED` | | on except tests | Background jobs: outbox relay, notification delivery, reminders, voice retention, socket revocation |
 | `OUTBOX_POLL_MS` | | `2000` | How often the outbox relay and delivery loop run |
-| `SMS_PROVIDER` / `WHATSAPP_PROVIDER` | | `none` | Only `none` exists; deliveries are recorded as SKIPPED until an adapter is built (INTEGRATION_GUIDE.md) |
-| `TELEPHONY_PROVIDER` | | `none` | Telephony for the AI receptionist and reminder calls; only `none` exists |
+| `SMS_PROVIDER` | | `none` | `msg91` sends SMS through MSG91 (needs `MSG91_AUTH_KEY` and DLT templates set per message type) |
+| `MSG91_AUTH_KEY` | if msg91 | | MSG91 auth key |
+| `MSG91_API_URL` | | `https://control.msg91.com` | Override for tests |
+| `WHATSAPP_PROVIDER` | | `none` | `meta` sends through Meta's WhatsApp Cloud API (approved templates set per message type) |
+| `WHATSAPP_ACCESS_TOKEN` / `WHATSAPP_PHONE_NUMBER_ID` | if meta | | Permanent System User token and the business number's id |
+| `WHATSAPP_API_URL` | | `https://graph.facebook.com/v21.0` | Override for tests |
+| `TELEPHONY_PROVIDER` | | `none` | `exotel` turns on reminder calls through Exotel and marks the phone line connected |
+| `EXOTEL_ACCOUNT_SID` / `EXOTEL_API_KEY` / `EXOTEL_API_TOKEN` | if exotel | | Exotel account credentials |
+| `EXOTEL_API_URL` | | `https://api.exotel.com` | `https://api.in.exotel.com` for the Mumbai cluster |
+| `EXOTEL_OUTBOUND_FLOWS` | | | Reminder-call flow per hospital: `<hospitalId>=<flow app id>,…` |
+| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | | | Razorpay keys. Unset = online payment not offered (counter payments work) |
+| `RAZORPAY_WEBHOOK_SECRET` | | | Secret of the webhook set in the Razorpay dashboard; webhooks are refused without it |
+| `RAZORPAY_API_URL` | | `https://api.razorpay.com` | Override for tests |
 | `VOICE_BRIDGE_TOKEN` | | | 32+ character shared secret for `/voice/bridge/*`. Unset → those routes answer 503 `VOICE_BRIDGE_NOT_CONFIGURED` |
 | `SWAGGER_ENABLED` | | on except production | Expose `/api/docs` |
 | `CONSENT_TERMS_VERSION` | | `2026-12` | Version recorded with registration consent |
-| `STORAGE_DRIVER` | | `local` | File storage driver. Only `local` exists; an S3-compatible driver is planned and not built |
+| `STORAGE_DRIVER` | | `local` | `local` (server disk) or `s3` (any S3-compatible bucket). Move existing files with `pnpm --filter @lumio/api storage:copy-to-s3` |
+| `S3_ENDPOINT` | | | Endpoint for non-AWS services (R2, MinIO, Spaces); unset for AWS |
+| `S3_REGION` | | `auto` | Bucket region |
+| `S3_BUCKET` / `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | if s3 | | Private bucket and keys |
+| `S3_FORCE_PATH_STYLE` | | `false` | `true` for MinIO and some providers |
+| `S3_SERVER_SIDE_ENCRYPTION` | | `true` | Ask the bucket to encrypt each object (AES256) |
 | `STORAGE_LOCAL_DIR` | prod | `.local/storage` | Private folder for uploaded files (server: `/var/lib/lumio-hms/storage`; back it up) |
 | `ATTACHMENT_MAX_MB` | | `25` | Largest accepted upload (1–200 MB) |
 | `API_INSTANCES` | | `1` | Server only (read by `deploy.sh`): how many API processes to run on ports 4100, 4101, … behind nginx |
@@ -57,6 +73,18 @@ through `/etc/lumio-hms/lumio-hms.env` on the server (docs/DEPLOYMENT.md), never
 |---|---|---|
 | `VITE_DEFAULT_SERVER` | `https://hms.lumiodigital.store` | Server the desktop/Android app connects to (users can change it on the sign-in screen) |
 
-Reserved for later phases (not read yet): `REDIS_URL`, `S3_ENDPOINT`, `S3_BUCKET`,
-`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `SENTRY_DSN`, `SMS_*`, `WHATSAPP_*`, `TELEPHONY_*`,
-`STT_*`, `TTS_*`, `LLM_*`, `PAYMENT_*`.
+### Voice bridge (`apps/voice-bridge`, server file `/etc/lumio-hms/voice-bridge.env`)
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `HMS_API_URL` | ✓ | | e.g. `http://127.0.0.1:4100/api/v1` |
+| `VOICE_BRIDGE_TOKEN` | ✓ | | Same value as the API's |
+| `BRIDGE_STREAM_KEY` | ✓ | | 32+ characters; goes in the Exotel flow URLs as `?key=` |
+| `ANTHROPIC_API_KEY` | ✓ (server) | | Claude API key |
+| `ANTHROPIC_MODEL` | | `claude-opus-5-5` | |
+| `SPEECH_PROVIDER` | | `sarvam` | Speech recognition and synthesis |
+| `SARVAM_API_KEY` | ✓ | | Sarvam AI key; `SARVAM_STT_MODEL`, `SARVAM_TTS_MODEL`, `SARVAM_TTS_SPEAKER`, `SARVAM_API_URL` optional |
+| `SILENCE_PROMPT_SECONDS` / `SILENCE_PROMPTS_BEFORE_HANGUP` | | `8` / `2` | "Are you still there?" timing |
+| `MAX_TOOL_ROUNDS` | | `6` | Model steps per caller sentence before handing over |
+| `PORT` / `HOST` | | `4100` / `127.0.0.1` | The server unit sets port 4200 |
+
+Reserved (not read yet): `REDIS_URL`.

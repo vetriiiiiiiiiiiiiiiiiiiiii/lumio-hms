@@ -5,18 +5,23 @@
 screen, the call record (events, tool calls, transfers, consent, transcripts, recordings), retention,
 analytics, the admin screens, and reminder calls as a notification channel.
 
-**Not built, because no provider accounts exist yet:** the *voice bridge* — the service that answers
-the phone line (Exotel or Knowlarity), streams audio through speech recognition and speech synthesis,
-and runs the language model. Until it exists and `TELEPHONY_PROVIDER` / `VOICE_BRIDGE_TOKEN` are set,
-no phone call reaches the AI receptionist, the admin screen says "Not connected", and reminder-call
-deliveries are recorded as `SKIPPED — No telephony provider is connected`. Nothing claims otherwise.
+**Voice bridge built (2026-12-20), not yet tried on a real phone line:** `apps/voice-bridge` answers
+Exotel's Voicebot stream, cuts the caller's audio into sentences (adaptive noise floor; talking over
+the receptionist stops its speech), uses Sarvam AI for speech recognition and synthesis (en-IN,
+ta-IN), and runs the conversation on Claude (`claude-opus-5-5`, low effort for quick replies,
+server-side refusal fallbacks) in a manual tool loop limited to the HMS tools plus
+`transfer_to_staff` and `end_call`. Reminder calls go through Exotel's Connect API
+(`TELEPHONY_PROVIDER=exotel`), only 09:00–21:00 hospital time. Until the accounts, flows and keys are
+set, no call reaches the AI and the admin screen says "Not connected". Real test calls in English and
+Tamil are required before go-live (latency, Tamil recognition quality, interruptions, transfers).
 
 ## Components
 ```
 Caller ─► Cloud telephony (Exotel / Knowlarity) ─► audio stream
-            └─► Voice bridge  [NOT BUILT — needs provider credentials]
-                  ├─ speech-to-text (en-IN, ta-IN), text-to-speech, barge-in, silence timers
-                  ├─ language model with tool calling, given AGENT_POLICY and the tool schemas
+            └─► Voice bridge  apps/voice-bridge  [BUILT — tested with stand-ins]
+                  ├─ Sarvam speech-to-text / text-to-speech (en-IN, ta-IN), barge-in, silence timers
+                  ├─ Claude with tool calling, given AGENT_POLICY and the tool schemas
+                  ├─ /exotel/after-bot tells the Exotel flow to connect to staff or hang up
                   └─ HTTPS + Bearer VOICE_BRIDGE_TOKEN ─► HMS API /api/v1/voice/bridge/*   [BUILT]
                                                            ├─ POST calls                 start (idempotent per provider call id)
                                                            ├─ POST calls/:id/screen      emergency screen, every caller utterance

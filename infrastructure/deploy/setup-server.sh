@@ -74,7 +74,7 @@ CRON
 chmod 644 /etc/cron.d/lumio-hms-backup
 
 echo "==> systemd services"
-install -m 644 "$HERE/lumio-hms-api.service" "$HERE/lumio-hms-api@.service" "$HERE/lumio-hms-web.service" /etc/systemd/system/
+install -m 644 "$HERE/lumio-hms-api.service" "$HERE/lumio-hms-api@.service" "$HERE/lumio-hms-web.service" "$HERE/lumio-hms-voice-bridge.service" /etc/systemd/system/
 install -m 644 -o root -g root "$HERE/nginx-upstream.sh" /usr/local/lib/lumio-hms-nginx-upstream.sh
 systemctl daemon-reload
 
@@ -89,6 +89,12 @@ if [[ -f "$SITE" ]]; then
   echo "    Kept $SITE (HTTPS settings preserved), API now goes through the lumio_hms_api upstream"
 else
   install -m 644 "$HERE/nginx-hms.lumiodigital.store.conf" "$SITE"
+fi
+# Voice bridge route (harmless while the bridge is not configured: it answers 502).
+install -d /etc/nginx/snippets
+install -m 644 "$HERE/nginx-voice-bridge.conf" /etc/nginx/snippets/lumio-hms-voice-bridge.conf
+if ! grep -q "lumio-hms-voice-bridge.conf" "$SITE"; then
+  sed -i '0,/^  location \/ {/s//  include \/etc\/nginx\/snippets\/lumio-hms-voice-bridge.conf;\n\n  location \/ {/' "$SITE"
 fi
 ln -sf "$SITE" "/etc/nginx/sites-enabled/$DOMAIN"
 nginx -t && systemctl reload nginx

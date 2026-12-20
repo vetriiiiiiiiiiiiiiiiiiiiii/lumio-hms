@@ -31,9 +31,10 @@ and automated tests exist in this repository; the other columns are actions for 
 | Service | Needed for | State |
 |---|---|---|
 | Resend | Emails (invites, password reset, notifications) | Adapter built; needs API key |
-| SMS + WhatsApp (DLT-registered templates) | Text reminders | Adapters "not connected" |
-| Exotel / Knowlarity + speech + AI model | AI telephone receptionist | HMS tools built and tested; voice bridge not built until accounts exist |
-| Payment gateway | Online payments | Not connected; counter payments work |
+| MSG91 (DLT templates) + Meta WhatsApp (approved templates) | Text reminders | Adapters built and tested with stand-ins; need accounts and templates |
+| Exotel + Sarvam AI + Claude API | AI telephone receptionist, reminder calls | Voice bridge built and tested with stand-ins; needs accounts, flows and **real test calls in English and Tamil** |
+| Razorpay | Online payments | Built and tested with a stand-in; needs keys, webhook, and a test payment in test mode |
+| S3-compatible bucket | File storage off the server | Built and tested with a stand-in; optional |
 | Code-signing (Windows OV/EV, Apple Developer ID, Android keystore) | Warning-free installs, silent updates | Pipeline ready; add the GitHub secrets (docs/DEPLOYMENT.md §Installers) |
 
 ## 5. Safety, legal and people
@@ -45,7 +46,8 @@ and automated tests exist in this repository; the other columns are actions for 
 - [ ] Start with one hospital, one or two departments, then widen
 
 ## 6. Known limits to accept or fix first
-See docs/PROGRESS.md "Known issues" for each phase. The main ones now: offline mode is read-only and
-in memory (no working offline through an outage, and nothing survives closing the app); passkeys need a
-browser on the device; the imaging archive and ABDM need their own accounts; file storage is still the
-server's local disk (no S3 driver).
+See docs/PROGRESS.md "Known issues" for each phase. The main ones now: offline mode saves only vitals,
+nursing notes and doses, in memory (closing the window loses unsent entries; it warns first); passkeys
+need a browser on the device; the imaging archive and ABDM need their own accounts; none of the
+provider connections (Razorpay, MSG91, WhatsApp, Exotel, Sarvam, S3) has been tried with a real
+account yet.

@@ -134,6 +134,18 @@ transcripts require consent and have retention limits.
 * **One email for staff and patient**: adding a patient profile to a staff account needs the current
   password; inviting an existing patient's email as staff keeps their patient profile and emails them.
 
+## 6b. Payments, messaging, voice bridge, offline saving (2026-12-20)
+- Online payments trust only the server: Razorpay's HMAC signature (timing-safe) **and** a server
+  fetch of the payment; webhooks are refused without a valid signature over the exact body; the key
+  secret never leaves the server; paid gateway rows are frozen by a trigger.
+- SMS and WhatsApp carry only the safe template placeholders; clinical data cannot reach them.
+- The voice bridge holds no database access; it calls only `/voice/bridge/*` with its token. Exotel
+  cannot sign requests, so its URLs carry a 32+ character key, compared in constant time; nginx does
+  not log `/voice/` (the key is in the query string). Every caller sentence is screened for
+  emergencies by the HMS before the model sees it; any failure hands the caller to a person.
+- Offline nursing entries stay in memory only and are sent only for the person who made them; the
+  server answers a resend only to its author; refusals are shown, never retried silently.
+
 ## 7. Still to do before handling real patient data
 * **Independent penetration test** and a review by someone qualified in Indian data-protection and
   clinical-records requirements. Nothing here is a claim of legal compliance.

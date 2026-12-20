@@ -33,11 +33,11 @@ fi
 
 echo "==> Install dependencies"
 # Server needs only the API, website and their workspace packages (no Electron/Capacitor).
-run corepack pnpm install --frozen-lockfile --filter @lumio/api... --filter @lumio/web...
+run corepack pnpm install --frozen-lockfile --filter @lumio/api... --filter @lumio/web... --filter @lumio/voice-bridge...
 
 echo "==> Build API and website"
 # Rewrites in the website are fixed at build time.
-run env API_INTERNAL_URL=http://127.0.0.1:4100 corepack pnpm turbo run build --filter=@lumio/api... --filter=@lumio/web...
+run env API_INTERNAL_URL=http://127.0.0.1:4100 corepack pnpm turbo run build --filter=@lumio/api... --filter=@lumio/web... --filter=@lumio/voice-bridge...
 
 echo "==> Private storage"
 install -d -m 700 -o lumio -g lumio /var/lib/lumio-hms /var/lib/lumio-hms/storage
@@ -108,6 +108,11 @@ elif (( N > 1 )); then
   echo "NOTE: run setup-server.sh once more so nginx spreads requests over all $N API processes." >&2
 fi
 systemctl restart lumio-hms-web
+# The voice bridge runs only once /etc/lumio-hms/voice-bridge.env exists.
+if [[ -f /etc/systemd/system/lumio-hms-voice-bridge.service && -f /etc/lumio-hms/voice-bridge.env ]]; then
+  systemctl enable lumio-hms-voice-bridge >/dev/null 2>&1 || true
+  systemctl restart lumio-hms-voice-bridge
+fi
 WEB=""
 for _ in $(seq 1 15); do
   WEB=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/ || true)

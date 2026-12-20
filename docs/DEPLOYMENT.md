@@ -184,3 +184,27 @@ Radiology images and other uploads are stored privately in `/var/lib/lumio-hms/s
 `setup-server.sh` and each deploy; owned by the `lumio` user, mode 700). They are not in the database:
 back this folder up together with the nightly database backup, e.g. `tar -czf` it to the same
 encrypted backup location.
+
+## AI receptionist phone line (voice bridge)
+`setup-server.sh` installs the `lumio-hms-voice-bridge` service (port 4200) and the nginx route
+`/voice/` (no access log). It starts only once its settings file exists:
+1. `sudo cp /opt/lumio-hms/infrastructure/deploy/voice-bridge.env.example /etc/lumio-hms/voice-bridge.env`,
+   `sudo chmod 600 /etc/lumio-hms/voice-bridge.env`, fill it in (two `openssl rand -hex 32` values,
+   the Claude API key, the Sarvam key).
+2. In `/etc/lumio-hms/lumio-hms.env` set the same `VOICE_BRIDGE_TOKEN`, and for reminder calls
+   `TELEPHONY_PROVIDER=exotel`, `EXOTEL_*`, `EXOTEL_OUTBOUND_FLOWS`.
+3. `sudo systemctl enable --now lumio-hms-voice-bridge` (later deploys restart it).
+4. Build the Exotel flows (docs/INTEGRATION_GUIDE.md) and turn the receptionist on per hospital in
+   the hospital app (Voice settings: phone number, transfer number).
+Check: `curl -s http://127.0.0.1:4200/health`. If your site file was customised, make sure it has
+`include /etc/nginx/snippets/lumio-hms-voice-bridge.conf;` inside the HTTPS `server` block (setup adds
+it before `location / {`; that step uses GNU sed and has not been run on the real server yet).
+
+## Online payments, SMS, WhatsApp, S3
+Add the variables in docs/ENVIRONMENT_VARIABLES.md to `/etc/lumio-hms/lumio-hms.env` and restart
+(`sudo systemctl restart 'lumio-hms-api*'`). Razorpay: dashboard → Webhooks →
+`https://hms.lumiodigital.store/api/v1/payments/razorpay/webhook` with events `payment.captured`,
+`payment.failed`, `order.paid`, and the same secret as `RAZORPAY_WEBHOOK_SECRET`. S3: run
+`sudo -u lumio bash -c "set -a; . /etc/lumio-hms/lumio-hms.env; set +a; cd /opt/lumio-hms && corepack pnpm --filter @lumio/api storage:copy-to-s3"`
+with the `S3_*` values set, then set `STORAGE_DRIVER=s3` and restart. Backups still copy the local
+folder; with S3, use the bucket's own versioning or replication.

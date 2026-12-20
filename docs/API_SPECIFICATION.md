@@ -385,3 +385,21 @@ Codes: `PERMISSION_NOT_GRANTABLE`, `SUPPORT_REQUEST_OPEN`, `SUPPORT_REQUEST_DECI
 | `GET /hospitals/:id/radiology/orders/:orderId/pacs-studies` | `radiology.order.read` | Studies in the imaging archive; `{ connected: false }` when none; 502 `PACS_UNAVAILABLE` |
 | `GET /platform/interop` | `platform.system.read` | FHIR / imaging / ABDM connection status |
 | `GET /platform/jobs` | `platform.system.read` | Now also `periodicJobs` (lease holder, last run, result per job) |
+
+## Payments, messaging and offline entries (2026-12-20)
+- `GET /patients/me/online-payment` (`self.billing.read`): `{ available, provider }`.
+- `POST /patients/me/invoices/:id/online-payment` (`self.billing.pay`): creates a Razorpay order for
+  what is owed; returns `keyId` (public), `orderId`, `amountPaise`, `currency`, `prefill`. 409
+  `ONLINE_PAYMENT_UNAVAILABLE`, `INVOICE_NOT_PAYABLE`, `INVOICE_ALREADY_PAID`.
+- `POST /patients/me/online-payments/confirm` (`self.billing.pay`) `{ orderId, paymentId, signature }`:
+  `{ status: PAID, receiptNumber, replayed }`, `{ status: PENDING | FAILED }` or `{ status: NEEDS_REVIEW, reason }`.
+  400 `PAYMENT_SIGNATURE_INVALID`, `PAYMENT_MISMATCH`; 502 `PAYMENT_GATEWAY_ERROR`.
+- `POST /payments/razorpay/webhook` (`@Public`, requires `X-Razorpay-Signature` over the raw body).
+- `GET /hospitals/:id/billing/online-payments?status=` (`billing.invoice.read`).
+- Refunds of online payments (`POST …/invoices/:id/refunds`) are sent to Razorpay first; the refund
+  method is the payment's; 502 if Razorpay fails (nothing recorded).
+- Notification templates (`PUT /hospitals/:id/notifications/templates`) accept `providerTemplateId`,
+  `providerLanguage`, `providerParams`.
+- Nursing writes (`…/observations`, `…/notes`, `…/administrations`) accept `clientId` (uuid); a resend
+  by the same person returns the stored entry with `replayed: true`; 409 `CLIENT_ID_REUSED` for an id
+  used on another admission. Notes accept `writtenAt`; the chart shows `syncedLater`.

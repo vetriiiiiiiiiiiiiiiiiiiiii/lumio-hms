@@ -268,5 +268,23 @@ ordinary role (`lumio_test_app`) so every test exercises the policies.
   poll secrets stored only as SHA-256 hashes. Trigger: `usedAt` is set once and never cleared; the
   challenge, user and ceremony cannot be rewritten. CHECK `expiresAt > createdAt`.
 
+## Online payments (migration `20261220120000_payment_gateway`)
+`gateway_payments` (one row per Razorpay order): `providerOrderId` and `providerPaymentId` unique;
+status CREATED → PAID / FAILED / NEEDS_REVIEW. Constraints in the SQL: amount > 0; PAID needs the
+payment id and paid time; a trigger forbids deletes, any change once PAID or NEEDS_REVIEW, and
+rewriting amount, invoice or order id; row-level security like other hospital tables.
+`payments.receivedById` is now optional with CHECK `payments_receiver_chk`: a payment has a cashier
+**or** a gateway payment. `refunds.gatewayRefundId` (unique) records Razorpay refunds.
+
+## Provider templates (migration `20261220130000_provider_templates`)
+`notification_templates` gains `providerTemplateId`, `providerLanguage` and `providerParams` (the safe
+placeholders that fill the template's variables; CHECK at most 10).
+
+## Offline nursing entries (migration `20261220150000_offline_entry_ids`)
+`clientId` (unique, nullable) on `nursing_observations`, `nursing_notes` and
+`medication_administrations`: the hospital app's id for an entry, so a resend stores nothing new.
+`nursing_notes.writtenAt`: when a note saved offline was written; CHECK it is not more than five
+minutes after the row reached the server.
+
 ## Planned (later migrations)
 None outstanding from the original plan; interoperability (FHIR, DICOMweb) reads existing tables.

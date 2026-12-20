@@ -1,0 +1,24 @@
+[Unit]
+Description=Lumio HMS AI receptionist voice bridge (Exotel, speech, Claude)
+After=network-online.target lumio-hms-api.service
+# Runs only once it is configured (see docs/DEPLOYMENT.md, "AI receptionist phone line").
+ConditionPathExists=/etc/lumio-hms/voice-bridge.env
+
+[Service]
+User=lumio
+Group=lumio
+WorkingDirectory=/opt/lumio-hms/apps/voice-bridge
+Environment=NODE_ENV=production PORT=4200 HOST=127.0.0.1
+EnvironmentFile=/etc/lumio-hms/voice-bridge.env
+ExecStart=/usr/bin/node dist/main.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/lumio-hms
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

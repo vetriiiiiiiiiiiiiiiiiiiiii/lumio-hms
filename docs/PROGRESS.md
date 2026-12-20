@@ -10,7 +10,8 @@ released as v0.2.0 (2026-12-19).** **Phase 2 — Patients & Appointments: comple
 **Phase 5 — Pharmacy, inventory & billing: complete (2026-12-19).**
 **Phase 6 — IPD & nursing: complete (2026-12-19).**
 **Phase 7 — Notifications, live updates & AI receptionist (HMS side): complete (2026-12-20).**
-SMS, WhatsApp, telephony and the voice bridge are **not connected** (no provider accounts).
+Provider connections built 2026-12-20 (Razorpay, MSG91, Meta WhatsApp, Exotel + voice bridge, S3); each
+is switched off until its keys are set and none has been tried with a real account yet.
 **Phase 8 — Administration, analytics & desktop app: complete (2026-12-20).**
 **Phase 9 — Hardening & pilot readiness: software complete (2026-12-20).** The pilot itself needs the
 owner and hospital steps in docs/PILOT_READINESS.md (server setup, backups key, credentials, pen test,
@@ -19,11 +20,46 @@ Server deploy is still waiting on the owner's one-time setup (docs/DEPLOYMENT.md
 **Later items (2026-12-20):** saved PDF copies, more than one API server, one email for staff and patient,
 passkeys, offline mode (read-only), FHIR R4 export and the imaging archive connection: built and tested.
 ABDM and a real PACS are **not connected** (need accounts).
-Automated tests after these items: **4,561** (843 unit + 3,718 API e2e against real PostgreSQL), all passing;
-build, typecheck and lint pass for every package.
+**Provider connections and offline saving (2026-12-20):** S3 storage, Razorpay online payments, MSG91
+SMS, Meta WhatsApp, the AI receptionist voice bridge (Exotel + Sarvam + Claude), Exotel reminder calls,
+and limited offline saving (vitals, nursing notes, doses): built and tested against stand-ins.
+Automated tests now: **4,619** (867 unit + 3,752 API e2e against real PostgreSQL), all passing;
+build, typecheck and lint pass for every package (37 turbo tasks).
 Next: **owner steps in PILOT_READINESS.md**, then the pilot-blocking items in its section 6.
 
 Automated tests: **4,413** (799 unit + 3,614 API e2e against real PostgreSQL), plus the CI restore drill.
+
+## Provider connections log (2026-12-20)
+### Delivered
+* **S3 storage** (`STORAGE_DRIVER=s3`): write-once uploads with SHA-256 checksum and AES256 encryption,
+  `storage:copy-to-s3` to move existing files. e2e: `s3-storage.e2e-spec.ts` (5).
+* **Razorpay**: patient "Pay" on the website Bills page; applied only after signature check + server
+  fetch; signed webhook; one payment however often confirmed; NEEDS_REVIEW for money taken after the
+  bill was paid; refunds through Razorpay; staff "Online payments" tab; permission `self.billing.pay`.
+  Migration `20261220120000_payment_gateway`. e2e: `online-payments.e2e-spec.ts` (12).
+* **MSG91 SMS and Meta WhatsApp**: approved provider templates per message type (template id,
+  language, safe values); template editor fields. Migration `20261220130000_provider_templates`.
+  e2e: `messaging-providers.e2e-spec.ts` (5).
+* **Voice bridge** (`apps/voice-bridge`, new): Exotel Voicebot stream, utterance detection with
+  barge-in, Sarvam speech, Claude (`claude-opus-5-5`, low effort, refusal fallbacks) limited to the
+  HMS tools; emergency screen first; any failure → staff; `/exotel/after-bot` for the flow. Unit tests
+  (17) with stand-in HMS, Claude API and a simulated Exotel caller. systemd unit + nginx snippet.
+* **Exotel reminder calls** (`TELEPHONY_PROVIDER=exotel`), 09:00–21:00 hospital time only.
+  e2e: `exotel-outbound.e2e-spec.ts` (5).
+* **Limited offline saving**: vitals, nursing notes and doses queue in memory when offline, sync in
+  order, stored once (`clientId`), clashes shown to the nurse; close/sign-out warn. Migration
+  `20261220150000_offline_entry_ids`. e2e: `offline-sync.e2e-spec.ts` (7); app unit tests (7).
+### Found and fixed by the tests
+* A 90 ms click was taken as speech (minimum length counted silence); now counts voiced audio only.
+* Reordering the nursing checks made writes after discharge answer "not assigned" instead of
+  "admission not active"; original order restored, with replays answered only to the entry's author.
+### Known issues / not verified
+* No provider has been tried with a real account: Razorpay (test mode), MSG91 + DLT, WhatsApp,
+  Exotel (Voicebot message format, `CustomField` → `custom_parameters`), Sarvam (request shapes), S3.
+* The voice bridge needs real calls in English and Tamil (latency, recognition, interruptions).
+* `setup-server.sh` inserts the nginx `/voice/` include with GNU sed; not run on the real server.
+* Offline entries are lost if the window is closed anyway (by design: nothing on disk).
+* With S3, the nightly backup does not copy the bucket; use bucket versioning/replication.
 
 ## Later items log (2026-12-20)
 ### Delivered
