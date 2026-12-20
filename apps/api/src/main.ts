@@ -13,7 +13,7 @@ async function main() {
   if (process.env.NODE_ENV !== 'production' && existsSync(envFile)) process.loadEnvFile(envFile);
 
   const config = loadConfig();
-  const app = await NestFactory.create(AppModule, { logger: createLogger(config), bufferLogs: true });
+  const app = await NestFactory.create(AppModule, { logger: createLogger(config), bufferLogs: true, rawBody: true });
   configureApp(app, config);
   await app.listen(config.PORT, '0.0.0.0');
   new Logger('Bootstrap').log(`Lumio HMS API listening on :${config.PORT} (${config.NODE_ENV}); docs at /api/docs when enabled`);

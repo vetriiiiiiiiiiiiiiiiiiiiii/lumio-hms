@@ -40,6 +40,12 @@ export const passkeyLinkRegisterSchema = z.object({ token: z.string().min(20).ma
 export const passkeyLinkApproveSchema = z.object({ token: z.string().min(20).max(200), response: webauthnResponseSchema });
 export const passkeySignInSchema = z.object({ challengeToken: z.string().min(20) });
 export const passkeySignInVerifySchema = z.object({ challengeToken: z.string().min(20), response: webauthnResponseSchema });
+export const onlinePaymentConfirmSchema = z.object({
+  orderId: z.string().regex(/^order_[A-Za-z0-9]{6,40}$/),
+  paymentId: z.string().regex(/^pay_[A-Za-z0-9]{6,40}$/),
+  signature: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export const onlinePaymentListQuerySchema = z.object({ status: z.enum(['CREATED', 'PAID', 'FAILED', 'NEEDS_REVIEW']).optional() });
 export const passkeyAppPollSchema = z.object({ requestId: z.uuid(), pollSecret: z.string().min(20).max(200) });
 export const mfaDisableSchema = z.object({ code: mfaCodeSchema, password: z.string().min(1).max(128) });
 /** New recovery codes need a current authenticator code (proves the person still has the device). */

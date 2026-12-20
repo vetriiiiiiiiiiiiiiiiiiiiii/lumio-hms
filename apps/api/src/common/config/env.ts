@@ -62,6 +62,11 @@ export const envSchema = z
     THROTTLE_DEFAULT_PER_MINUTE: z.coerce.number().int().min(10).default(300),
     THROTTLE_AUTH_PER_MINUTE: z.coerce.number().int().min(1).default(10),
     LOGIN_LOCK_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+    // Online payments (Razorpay). Unset = online payment is not offered.
+    RAZORPAY_KEY_ID: z.string().optional().transform((v) => (v ? v : undefined)),
+    RAZORPAY_KEY_SECRET: z.string().optional().transform((v) => (v ? v : undefined)),
+    RAZORPAY_WEBHOOK_SECRET: z.string().optional().transform((v) => (v ? v : undefined)),
+    RAZORPAY_API_URL: z.url().default('https://api.razorpay.com'),
     STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
     // S3-compatible object storage (AWS S3, Cloudflare R2, Wasabi, DigitalOcean Spaces, MinIO).
     S3_ENDPOINT: z.string().optional().transform((v) => (v ? v : undefined)),

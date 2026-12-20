@@ -19,12 +19,73 @@ const when = (iso: string | null) => (iso ? new Intl.DateTimeFormat('en-IN', { d
 const METHOD: Record<string, string> = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card', BANK_TRANSFER: 'Bank transfer', OTHER: 'Other' };
 
 /** The patient's finalized bills with payments and refunds. Paying online is not available yet. */
+interface Checkout { keyId: string; orderId: string; amountPaise: number; currency: string; invoiceNumber: string; hospitalName: string; prefill: { name: string; email: string | null; contact: string | null } }
+type CheckoutResult = { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
+declare global {
+  interface Window { Razorpay?: new (o: Record<string, unknown>) => { open: () => void; on: (e: string, f: (r: { error?: { description?: string } }) => void) => void } }
+}
+
+/** Razorpay's own checkout script; card and UPI details are entered there, never on this site. */
+function loadCheckout(): Promise<void> {
+  if (window.Razorpay) return Promise.resolve();
+  return new Promise((ok, fail) => {
+    const s = document.createElement('script');
+    s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    s.onload = () => ok();
+    s.onerror = () => fail(new Error('Could not load the payment window. Check your connection and try again.'));
+    document.head.appendChild(s);
+  });
+}
+
 export default function BillsPage() {
   const { profile } = usePatient();
   const [rows, setRows] = useState<Invoice[] | null>(null);
   const [open, setOpen] = useState<Invoice | null>(null);
   const [error, setError] = useState<unknown>(null);
-  useEffect(() => { if (profile) api<Invoice[]>('/patients/me/invoices').then(setRows).catch(setError); }, [profile]);
+  const [online, setOnline] = useState(false);
+  const [paying, setPaying] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const load = () => api<Invoice[]>('/patients/me/invoices').then(setRows).catch(setError);
+  useEffect(() => {
+    if (!profile) return;
+    void load();
+    api<{ available: boolean }>('/patients/me/online-payment').then((r) => setOnline(r.available)).catch(() => setOnline(false));
+  }, [profile]);
+
+  async function pay(i: Invoice) {
+    setPaying(i.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const co = await api<Checkout>(`/patients/me/invoices/${i.id}/online-payment`, { method: 'POST' });
+      await loadCheckout();
+      const result = await new Promise<CheckoutResult | null>((resolve, reject) => {
+        const rz = new window.Razorpay!({
+          key: co.keyId, order_id: co.orderId, amount: co.amountPaise, currency: co.currency,
+          name: co.hospitalName, description: `Bill ${co.invoiceNumber}`,
+          prefill: { name: co.prefill.name, email: co.prefill.email ?? undefined, contact: co.prefill.contact ?? undefined },
+          handler: (r: CheckoutResult) => resolve(r),
+          modal: { ondismiss: () => resolve(null) },
+          theme: { color: '#087F68' },
+        });
+        rz.on('payment.failed', (r) => reject(new Error(r.error?.description ?? 'The payment failed. No money was taken, or it will be returned by your bank.')));
+        rz.open();
+      });
+      if (!result) return;
+      // The hospital's server checks the payment with Razorpay before marking the bill paid.
+      const done = await api<{ status: string; receiptNumber?: string; reason?: string }>('/patients/me/online-payments/confirm', { body: { orderId: result.razorpay_order_id, paymentId: result.razorpay_payment_id, signature: result.razorpay_signature } });
+      setNotice(
+        done.status === 'PAID' ? `Payment received. Receipt ${done.receiptNumber}.`
+        : done.status === 'NEEDS_REVIEW' ? 'Your payment was received, but the hospital needs to check it before it shows on this bill. They will contact you if anything is needed.'
+        : 'Your payment is being confirmed by the bank. This page will show it once it is confirmed.',
+      );
+      await load();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setPaying(null);
+    }
+  }
   const due = (rows ?? []).filter((i) => i.status === 'FINALIZED').reduce((s, i) => s + i.balance, 0);
   if (open) return <InvoiceView inv={open} onBack={() => setOpen(null)} />;
   return (
@@ -32,8 +93,9 @@ export default function BillsPage() {
       <SiteHeader><Link href="/patient" className="btn-secondary">Home</Link></SiteHeader>
       <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-8">
         <h1 className="text-2xl font-semibold tracking-tight text-navy">Bills & payments</h1>
-        <p className="text-sm text-muted">Pay at the hospital billing counter. Online payment is not available yet.</p>
+        <p className="text-sm text-muted">{online ? 'Pay online with UPI, card or netbanking, or at the hospital billing counter.' : 'Pay at the hospital billing counter. Online payment is not available yet.'}</p>
         <div className="mt-4"><FormError error={error} /></div>
+        {notice ? <p className="mt-4 rounded-md border border-success/30 bg-success/10 p-3 text-sm text-ink" role="status">{notice}</p> : null}
         {rows && rows.length ? <p className="mt-4 text-sm">Balance due across all bills: <b className={due > 0 ? 'text-critical' : 'text-success'}>{rs(due)}</b></p> : null}
         {rows === null ? <div className="card mt-4 h-24 animate-pulse" /> : rows.length === 0 ? <p className="mt-6 text-sm text-muted">No bills yet.</p> : (
           <ul className="mt-4 space-y-2">{rows.map((i) => (
@@ -42,7 +104,10 @@ export default function BillsPage() {
                 <p className="font-medium text-navy">{rs(i.total)} {i.status === 'CANCELLED' ? <span className="badge bg-canvas text-muted">Cancelled</span> : i.balance > 0 ? <span className="badge bg-warning/15 text-ink">{rs(i.balance)} due</span> : <span className="badge bg-success/10 text-success">Paid</span>}</p>
                 <p className="text-xs text-muted">{when(i.finalizedAt)} · {i.hospital.name} · <span className="font-mono">{i.invoiceNumber}</span></p>
               </div>
-              <button className="btn-secondary h-9 px-3 text-sm" onClick={() => setOpen(i)}>View / print</button>
+              <div className="flex gap-2">
+                {online && i.status === 'FINALIZED' && i.balance > 0 ? <button className="btn-primary h-9 px-3 text-sm" disabled={paying !== null} onClick={() => void pay(i)}>{paying === i.id ? 'Opening…' : `Pay ${rs(i.balance)}`}</button> : null}
+                <button className="btn-secondary h-9 px-3 text-sm" onClick={() => setOpen(i)}>View / print</button>
+              </div>
             </li>
           ))}</ul>
         )}

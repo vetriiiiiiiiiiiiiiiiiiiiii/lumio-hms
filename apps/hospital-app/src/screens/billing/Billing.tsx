@@ -10,7 +10,7 @@ import { Empty, ErrorBox, Field, fieldErrors, fmtDateTime, localDay, Modal, Page
 import { PatientSearch } from '../reception/PatientPicker';
 import type { Hospital } from '../Workspace';
 
-type Tab = 'invoices' | 'session' | 'report' | 'services';
+type Tab = 'invoices' | 'session' | 'report' | 'services' | 'online';
 type Row = Invoice;
 const STATUS: Record<string, string> = { DRAFT: 'bg-warning/10 text-warning', FINALIZED: 'bg-primary-subtle text-primary', CANCELLED: 'bg-canvas text-muted' };
 
@@ -22,12 +22,13 @@ export function Billing({ hospital }: { hospital: Hospital }) {
   const tabs: Array<{ id: Tab; label: string }> = [{ id: 'invoices', label: 'Invoices' }];
   if (can('billing.payment.receive')) tabs.push({ id: 'session', label: 'My cash counter' });
   if (can('billing.reconcile')) tabs.push({ id: 'report', label: 'Daily report' });
+  if (can('billing.invoice.read')) tabs.push({ id: 'online', label: 'Online payments' });
   if (can('hospital.settings.manage')) tabs.push({ id: 'services', label: 'Service prices' });
   return (
     <div className="max-w-6xl">
-      <PageHeader title="Billing" subtitle="Prices are copied onto the invoice; a finalized invoice never changes. Card and UPI are recorded by reference — no payment gateway is connected yet." />
+      <PageHeader title="Billing" subtitle="Prices are copied onto the invoice; a finalized invoice never changes. Payments patients make online (Razorpay) are checked with Razorpay before they are applied." />
       <Tabs value={tab} onChange={setTab} tabs={tabs} />
-      {tab === 'invoices' ? <Invoices hospital={hospital} /> : tab === 'session' ? <Session base={`/hospitals/${hospital.hospitalId}`} /> : tab === 'report' ? <Report base={`/hospitals/${hospital.hospitalId}`} /> : <Services base={`/hospitals/${hospital.hospitalId}`} />}
+      {tab === 'online' ? <OnlinePayments base={`/hospitals/${hospital.hospitalId}`} /> : tab === 'invoices' ? <Invoices hospital={hospital} /> : tab === 'session' ? <Session base={`/hospitals/${hospital.hospitalId}`} /> : tab === 'report' ? <Report base={`/hospitals/${hospital.hospitalId}`} /> : <Services base={`/hospitals/${hospital.hospitalId}`} />}
     </div>
   );
 }
@@ -375,5 +376,55 @@ function ServiceModal({ base, s, onClose }: { base: string; s: Service | null; o
         <div className="flex justify-end"><button className="btn-primary" disabled={act.busy}>{act.busy ? 'Saving…' : 'Save'}</button></div>
       </form>
     </Modal>
+  );
+}
+
+interface OnlinePayment { id: string; status: 'CREATED' | 'PAID' | 'FAILED' | 'NEEDS_REVIEW'; amount: number; method: string | null; orderId: string; paymentId: string | null; invoiceNumber: string; patient: { fullName: string; globalPatientId: string }; receiptNumber: string | null; failureReason: string | null; createdAt: string; paidAt: string | null }
+
+const ONLINE_BADGE: Record<OnlinePayment['status'], string> = { CREATED: 'bg-canvas text-muted', PAID: 'bg-success/10 text-success', FAILED: 'bg-canvas text-muted', NEEDS_REVIEW: 'bg-critical/10 text-critical' };
+const ONLINE_LABEL: Record<OnlinePayment['status'], string> = { CREATED: 'Not paid', PAID: 'Paid', FAILED: 'Failed', NEEDS_REVIEW: 'Needs review' };
+
+/** Online payments, with the ones money was taken for but could not be applied at the top. */
+function OnlinePayments({ base }: { base: string }) {
+  const [status, setStatus] = useState<'' | OnlinePayment['status']>('NEEDS_REVIEW');
+  const [rows, setRows] = useState<OnlinePayment[] | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => {
+    setRows(null);
+    api<OnlinePayment[]>(`${base}/billing/online-payments${status ? `?status=${status}` : ''}`).then(setRows, setError);
+  }, [base, status]);
+  return (
+    <div className="mt-4 space-y-3">
+      <div className="flex items-end gap-3">
+        <Select label="Show" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+          <option value="NEEDS_REVIEW">Needs review</option>
+          <option value="PAID">Paid</option>
+          <option value="FAILED">Failed</option>
+          <option value="CREATED">Started, not paid</option>
+          <option value="">All</option>
+        </Select>
+        <p className="pb-2 text-sm text-muted">“Needs review” means the patient paid online but the bill had already been paid or changed. Refund it from the Razorpay dashboard, or apply it to the patient’s account, then note it on the bill.</p>
+      </div>
+      <ErrorBox error={error} />
+      {rows === null ? <div className="card h-24 animate-pulse" /> : rows.length === 0 ? <Empty title={status === 'NEEDS_REVIEW' ? 'Nothing needs review' : 'No online payments'} /> : (
+        <div className="card overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-canvas text-left text-xs uppercase text-muted"><tr><th className="px-3 py-2">When</th><th className="px-3 py-2">Patient</th><th className="px-3 py-2">Bill</th><th className="px-3 py-2 text-right">Amount</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Razorpay</th></tr></thead>
+            <tbody className="divide-y divide-line">
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td className="px-3 py-2">{fmtDateTime(r.paidAt ?? r.createdAt)}</td>
+                  <td className="px-3 py-2">{r.patient.fullName}<div className="font-mono text-xs text-muted">{r.patient.globalPatientId}</div></td>
+                  <td className="px-3 py-2 font-mono text-xs">{r.invoiceNumber}{r.receiptNumber ? <div className="text-muted">{r.receiptNumber}</div> : null}</td>
+                  <td className="px-3 py-2 text-right">{rs(r.amount)}</td>
+                  <td className="px-3 py-2"><span className={`badge ${ONLINE_BADGE[r.status]}`}>{ONLINE_LABEL[r.status]}</span>{r.failureReason ? <div className="mt-1 max-w-xs text-xs text-muted">{r.failureReason}</div> : null}</td>
+                  <td className="px-3 py-2 font-mono text-xs">{r.paymentId ?? r.orderId}{r.method ? <div className="text-muted">{titleCase(r.method)}</div> : null}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }

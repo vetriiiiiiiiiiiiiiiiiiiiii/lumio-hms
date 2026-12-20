@@ -101,6 +101,7 @@
 | `self.profile.manage` — Manage own profile and consents | SELF |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `self.records.read` — Read own released records | SELF |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `self.billing.read` — Read own bills, payments and refunds | SELF |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `self.billing.pay` — Pay own bills online | SELF |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `self.appointments.manage` — Book and manage own appointments | SELF |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 
 ## Resolution rules (enforced in `resolveHospitalPermissions` and the API guards)

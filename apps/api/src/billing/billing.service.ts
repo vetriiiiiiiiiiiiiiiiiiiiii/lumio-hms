@@ -22,6 +22,8 @@ import { has, num, requireAny, requireStaff, type ClinicalCtx, type Db, type Tx 
 import { bedDays } from '../ipd/admissions.service';
 import { hospitalToday, toMedicineView } from '../pharmacy/inventory.service';
 import { lineAmounts, paise, rupees, zonedDayRange } from './money';
+import { RazorpayClient } from '../payments/razorpay.client';
+import { gatewayDown } from '../payments/online-payments.service';
 
 const isUnique = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 const PERSON = { select: { id: true, user: { select: { fullName: true } } } } as const;
@@ -86,7 +88,8 @@ export function toInvoiceView(i: InvoiceRow) {
       refunded: p.refunds.reduce((s, r) => s + Number(r.amount), 0),
       method: p.method,
       reference: p.reference,
-      receivedBy: p.receivedBy.user.fullName,
+      receivedBy: p.receivedBy?.user.fullName ?? 'Online payment',
+      online: Boolean(p.gatewayPaymentId),
       receivedAt: p.receivedAt.toISOString(),
     })),
     refunds: i.refunds.map((r) => ({ id: r.id, refundNumber: r.refundNumber, paymentId: r.paymentId, amount: num(r.amount)!, method: r.method, reason: r.reason, processedBy: r.processedBy.user.fullName, at: r.createdAt.toISOString() })),
@@ -112,6 +115,7 @@ export class BillingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly razorpay: RazorpayClient,
   ) {}
 
   // ───────────── Service catalogue ─────────────
@@ -468,6 +472,19 @@ export class BillingService {
     };
     const first = await replay();
     if (first) return first;
+    // Online payments are refunded through the gateway first, so the money really goes back; the
+    // refund is then recorded with the gateway's refund id. A gateway failure records nothing.
+    let gatewayRefundId: string | null = null;
+    const source = await this.prisma.payment.findFirst({ where: { id: input.paymentId, invoiceId: id, hospitalId }, include: { gatewayPayment: true, refunds: { select: { amount: true } } } });
+    if (source?.gatewayPayment) {
+      const left = paise(Number(source.amount)) - source.refunds.reduce((s, r) => s + paise(Number(r.amount)), 0);
+      if (paise(input.amount) > left) throw Errors.badRequest(`At most ₹${rupees(left).toFixed(2)} of this payment can be refunded`, 'REFUND_EXCEEDS_PAYMENT');
+      try {
+        gatewayRefundId = (await this.razorpay.refund(source.gatewayPayment.providerPaymentId!, paise(input.amount), { invoiceId: id, idempotencyKey: input.idempotencyKey })).id;
+      } catch (e) {
+        throw gatewayDown(e);
+      }
+    }
     try {
       return await this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT 1 FROM "invoices" WHERE "id" = ${id}::uuid AND "hospitalId" = ${hospitalId}::uuid FOR UPDATE`;
@@ -477,19 +494,23 @@ export class BillingService {
         const left = paise(Number(p.amount)) - p.refunds.reduce((s, r) => s + paise(Number(r.amount)), 0);
         if (paise(input.amount) > left) throw Errors.badRequest(`At most ₹${rupees(left).toFixed(2)} of this payment can be refunded`, 'REFUND_EXCEEDS_PAYMENT');
         const session = await this.openSession(tx, hospitalId, staffId);
-        if (input.method === 'CASH' && !session) throw Errors.conflict('Open a cashier session before paying out cash', 'NO_OPEN_SESSION');
+        if (input.method === 'CASH' && !session && !gatewayRefundId) throw Errors.conflict('Open a cashier session before paying out cash', 'NO_OPEN_SESSION');
         const refundNumber = await nextReadableId(tx, 'REFUND');
         const r = await tx.refund.create({
-          data: { refundNumber, hospitalId, invoiceId: id, paymentId: p.id, amount: input.amount, method: input.method, reason: input.reason, idempotencyKey: input.idempotencyKey, cashierSessionId: session?.id ?? null, processedById: staffId },
+          data: { refundNumber, hospitalId, invoiceId: id, paymentId: p.id, amount: input.amount, method: gatewayRefundId ? p.method : input.method, reason: input.reason, idempotencyKey: input.idempotencyKey, cashierSessionId: gatewayRefundId ? null : (session?.id ?? null), processedById: staffId, gatewayRefundId },
         });
         await tx.invoice.update({ where: { id }, data: { amountRefunded: rupees(paise(Number(i.amountRefunded)) + paise(input.amount)) } });
-        await clinicalEvent(this.audit, tx, ctx, 'billing.refund.completed', 'Refund', r.id, { invoiceId: id, paymentId: p.id, refundNumber, amount: input.amount, method: input.method }, { eventType: 'billing.refund.completed', payload: { refundId: r.id, invoiceId: id } });
+        await clinicalEvent(this.audit, tx, ctx, 'billing.refund.completed', 'Refund', r.id, { invoiceId: id, paymentId: p.id, refundNumber, amount: input.amount, method: r.method, gatewayRefundId }, { eventType: 'billing.refund.completed', payload: { refundId: r.id, invoiceId: id } });
         return { replayed: false, refundId: r.id, refundNumber, invoice: toInvoiceView(await this.load(tx, ctx, id)) };
       });
     } catch (e) {
       if (isUnique(e)) {
         const again = await replay();
         if (again) return again;
+      }
+      if (gatewayRefundId) {
+        // The money went back through the gateway but the record failed: make it impossible to miss.
+        await this.audit.record({ actorType: 'USER', actorUserId: ctx.auth.userId, action: 'billing.gateway_refund_unrecorded', entityType: 'Invoice', entityId: id, hospitalId, organizationId: ctx.scope.organizationId, metadata: { paymentId: input.paymentId, amount: input.amount, gatewayRefundId, error: (e as Error).message.slice(0, 200) } }).catch(() => undefined);
       }
       throw e;
     }

@@ -43,7 +43,7 @@ export async function createTestApp(): Promise<TestContext> {
     .overrideProvider(EmailProvider)
     .useValue(email)
     .compile();
-  const app = moduleRef.createNestApplication({ logger: ['error'] });
+  const app = moduleRef.createNestApplication({ logger: ['error'], rawBody: true });
   configureApp(app, loadConfig());
   await app.init();
   const prisma = new PrismaClient();

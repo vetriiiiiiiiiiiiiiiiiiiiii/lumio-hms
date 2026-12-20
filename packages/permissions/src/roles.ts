@@ -213,7 +213,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     scope: 'PATIENT',
     description: 'Patient portal user. Accesses only their own released records.',
     requiresMfa: false,
-    permissions: ['self.profile.manage', 'self.records.read', 'self.appointments.manage', 'self.billing.read'],
+    permissions: ['self.profile.manage', 'self.records.read', 'self.appointments.manage', 'self.billing.read', 'self.billing.pay'],
   },
 ];
 

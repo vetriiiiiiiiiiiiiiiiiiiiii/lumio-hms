@@ -341,6 +341,7 @@ model Hospital {
   @@index([organizationId])
   @@map("hospitals")
   documents Document[]
+  gatewayPayments GatewayPayment[]
 }
 
 model Department {
@@ -752,6 +753,7 @@ model Patient {
   @@index([dateOfBirth])
   @@map("patients")
   documents Document[]
+  gatewayPayments GatewayPayment[]
 }
 
 model PatientContact {
@@ -2552,6 +2554,7 @@ model Invoice {
   @@index([patientId])
   @@index([visitId])
   @@map("invoices")
+  gatewayPayments GatewayPayment[]
 }
 
 model InvoiceItem {
@@ -2614,14 +2617,18 @@ model Payment {
   reference        String?
   idempotencyKey   String
   cashierSessionId String?       @db.Uuid
-  receivedById     String        @db.Uuid
+  /// The cashier; null only for online payments (gatewayPaymentId set), enforced by a CHECK.
+  receivedById     String?       @db.Uuid
+  /// Set when the payment came through the payment gateway (verified on the server).
+  gatewayPaymentId String?       @unique @db.Uuid
   receivedAt       DateTime      @default(now()) @db.Timestamptz(3)
 
   hospital       Hospital        @relation(fields: [hospitalId], references: [id])
   invoice        Invoice         @relation(fields: [invoiceId], references: [id])
   patient        Patient         @relation(fields: [patientId], references: [id])
   cashierSession CashierSession? @relation(fields: [cashierSessionId], references: [id])
-  receivedBy     Staff           @relation("PaymentReceivedBy", fields: [receivedById], references: [id])
+  receivedBy     Staff?          @relation("PaymentReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
+  gatewayPayment GatewayPayment? @relation(fields: [gatewayPaymentId], references: [id], onDelete: Restrict)
   refunds        Refund[]
 
   @@unique([hospitalId, idempotencyKey])
@@ -2643,6 +2650,8 @@ model Refund {
   reason           String
   idempotencyKey   String
   cashierSessionId String?       @db.Uuid
+  /// The gateway's refund id when the money went back through the gateway.
+  gatewayRefundId  String?       @unique
   processedById    String        @db.Uuid
   createdAt        DateTime      @default(now()) @db.Timestamptz(3)
 
@@ -3430,4 +3439,48 @@ model PasskeyChallenge {
 
   @@index([userId, createdAt])
   @@map("passkey_challenges")
+}
+
+// ──────────────────────── Payment gateway (Razorpay) ────────────────────────
+
+enum GatewayPaymentStatus {
+  /// Order created at the gateway; the patient has not paid yet.
+  CREATED
+  /// Paid and verified on the server; a Payment row records it on the invoice.
+  PAID
+  /// The gateway reported a failure.
+  FAILED
+  /// Money was taken but could not be applied (e.g. the invoice was paid at the counter meanwhile). Staff must refund or apply it.
+  NEEDS_REVIEW
+}
+
+/// One online payment attempt for an invoice. The browser's word is never trusted: a payment is
+/// applied only after the server checks the gateway's signature and asks the gateway itself.
+model GatewayPayment {
+  id                String               @id @default(uuid()) @db.Uuid
+  hospitalId        String               @db.Uuid
+  invoiceId         String               @db.Uuid
+  patientId         String               @db.Uuid
+  provider          String               @default("RAZORPAY")
+  providerOrderId   String               @unique
+  providerPaymentId String?              @unique
+  amount            Decimal              @db.Decimal(12, 2)
+  currency          String               @default("INR")
+  status            GatewayPaymentStatus @default(CREATED)
+  /// upi, card, netbanking, wallet … as the gateway reports it.
+  method            String?
+  failureReason     String?
+  createdByUserId   String               @db.Uuid
+  paidAt            DateTime?            @db.Timestamptz(3)
+  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime             @updatedAt @db.Timestamptz(3)
+
+  hospital Hospital @relation(fields: [hospitalId], references: [id])
+  invoice  Invoice  @relation(fields: [invoiceId], references: [id])
+  patient  Patient  @relation(fields: [patientId], references: [id])
+  payment  Payment?
+
+  @@index([invoiceId])
+  @@index([hospitalId, status, createdAt])
+  @@map("gateway_payments")
 }

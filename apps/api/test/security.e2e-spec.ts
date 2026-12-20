@@ -57,6 +57,8 @@ const PUBLIC_ROUTES = [
   'POST /auth/passkeys/sign-in/verify',
   'POST /auth/passkeys/app-sign-in/start',
   'POST /auth/passkeys/app-sign-in/complete',
+  // Razorpay webhook: refused unless X-Razorpay-Signature matches the exact body.
+  'POST /payments/razorpay/webhook',
   'POST /auth/password/forgot',
   'POST /auth/password/reset',
   'POST /auth/refresh',
