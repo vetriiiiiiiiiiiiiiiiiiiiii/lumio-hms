@@ -11,7 +11,7 @@ async function main() {
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
   try {
     const result = await app.get(DocumentsService).backfill((m) => console.error(`  could not save: ${m}`));
-    console.log(`Saved documents backfill: ${JSON.stringify(result)}`);
+    process.stdout.write(`Saved documents backfill: ${JSON.stringify(result)}\n`);
   } finally {
     await app.close();
   }
