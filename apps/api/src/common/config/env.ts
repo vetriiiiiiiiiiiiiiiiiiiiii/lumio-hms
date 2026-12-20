@@ -48,6 +48,11 @@ export const envSchema = z
     SWAGGER_ENABLED: bool.optional(),
     /** Error monitoring (optional). Events are scrubbed of personal data before they are sent. */
     SENTRY_DSN: z.string().optional().transform((v) => (v ? v : undefined)),
+    // Imaging (PACS) over DICOMweb. Unset = not connected.
+    DICOMWEB_URL: z.string().optional().transform((v) => (v ? v.replace(/\/$/, '') : undefined)).pipe(z.url().optional()),
+    DICOMWEB_TOKEN: z.string().optional().transform((v) => (v ? v : undefined)),
+    /** Viewer link for a study; `{studyUid}` is replaced. */
+    DICOMWEB_VIEWER_URL: z.string().optional().transform((v) => (v ? v : undefined)),
     SENTRY_ENVIRONMENT: z.string().optional().transform((v) => (v ? v : undefined)),
     SENTRY_MAX_EVENTS_PER_MINUTE: z.coerce.number().int().min(1).max(1000).default(30),
     /** Release name shown in monitoring and /health (the deploy script sets the git commit). */

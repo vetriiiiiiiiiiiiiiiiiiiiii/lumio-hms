@@ -35,6 +35,10 @@ export default function DocumentsPage() {
       <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-8">
         <h1 className="text-2xl font-semibold tracking-tight text-navy">Documents</h1>
         <p className="text-sm text-muted">PDF copies saved by the hospital when each record was finalized. A corrected report or updated bill gets a new copy; older copies stay available.</p>
+        <div className="mt-3 rounded-md border border-line bg-surface p-3 text-sm">
+          <p className="text-ink"><b>Your health record as data.</b> One file with your visits, vital signs, diagnoses, allergies, medicines and released reports, in the FHIR R4 standard that other hospitals and health apps can read.</p>
+          <button className="btn-secondary mt-2" disabled={busy === 'fhir'} onClick={() => { setBusy('fhir'); setError(null); download('/patients/me/fhir', 'my-health-record.fhir.json').catch(setError).finally(() => setBusy(null)); }}>{busy === 'fhir' ? 'Preparing…' : 'Download my health record (FHIR)'}</button>
+        </div>
         <div className="mt-4"><FormError error={error} /></div>
         {rows && rows.length ? (
           <div className="mt-4 flex flex-wrap items-center gap-2">

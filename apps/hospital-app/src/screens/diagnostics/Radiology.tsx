@@ -135,6 +135,7 @@ function RadModal({ hospital, id, onClose }: { hospital: Hospital; id: string; o
               </>
             ) : null}
           </div>
+          <PacsStudies base={base} orderId={o.id} />
           {o.attachments.length ? <ul className="mt-1 space-y-0.5">{o.attachments.map((a) => <li key={a.id}><button className="text-primary underline" onClick={() => act.run(() => download(`${base}/radiology-attachments/${a.id}/download`, a.fileName))}>{a.fileName}</button> <span className="text-xs text-muted">{Math.ceil(a.sizeBytes / 1024)} KB · {a.uploadedBy}</span></li>)}</ul> : <p className="text-xs text-muted">None. PDF, JPEG, PNG or DICOM.</p>}
         </div>
 
@@ -157,5 +158,37 @@ function RadModal({ hospital, id, onClose }: { hospital: Hospital; id: string; o
         <div className="flex justify-end"><button className="btn-secondary" onClick={onClose}>Close</button></div>
       </div>
     </Modal>
+  );
+}
+
+interface PacsStudy { studyInstanceUid: string; studyDate: string | null; description: string | null; modalities: string[]; instances: number | null; viewerUrl: string | null }
+
+/** Studies the imaging archive (PACS) holds for this order. Says plainly when no archive is connected. */
+function PacsStudies({ base, orderId }: { base: string; orderId: string }) {
+  const [res, setRes] = useState<{ connected: boolean; studies: PacsStudy[] } | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const look = () => {
+    setBusy(true);
+    setError(null);
+    api<{ connected: boolean; studies: PacsStudy[] }>(`${base}/radiology/orders/${orderId}/pacs-studies`).then(setRes, setError).finally(() => setBusy(false));
+  };
+  return (
+    <div className="mt-1 text-xs">
+      {!res ? <button className="text-primary underline" disabled={busy} onClick={look}>{busy ? 'Asking the imaging archive…' : 'Find images in the imaging archive (PACS)'}</button> : null}
+      {res && !res.connected ? <p className="text-muted">No imaging archive is connected. Your administrator can connect one (DICOMweb).</p> : null}
+      {res?.connected && !res.studies.length ? <p className="text-muted">The archive has no studies for this order yet. <button className="text-primary underline" onClick={look}>Check again</button></p> : null}
+      {res?.studies.length ? (
+        <ul className="space-y-0.5">
+          {res.studies.map((s) => (
+            <li key={s.studyInstanceUid}>
+              {s.viewerUrl ? <a className="text-primary underline" href={s.viewerUrl} target="_blank" rel="noreferrer">{s.description ?? 'Study'}</a> : <span className="text-ink">{s.description ?? 'Study'}</span>}
+              <span className="text-muted"> · {[s.modalities.join(', '), s.studyDate, s.instances !== null ? `${s.instances} images` : null].filter(Boolean).join(' · ')}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <ErrorBox error={error} />
+    </div>
   );
 }
