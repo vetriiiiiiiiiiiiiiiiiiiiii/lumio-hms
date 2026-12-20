@@ -15,7 +15,7 @@
     "dist:mac": "electron-builder --config electron-builder.config.cjs --mac --universal --publish never",
     "dist:win": "electron-builder --config electron-builder.config.cjs --win --x64 --publish never",
     "android:sync": "cap sync android",
-    "test": "tsc -p tsconfig.electron.json && node --test test/update.test.mjs test/auto-update.test.mjs test/builder-config.test.mjs"
+    "test": "tsc -p tsconfig.electron.json && node --test test/update.test.mjs test/auto-update.test.mjs test/builder-config.test.mjs test/offline-cache.test.mjs"
   },
   "dependencies": {
     "electron-updater": "6.8.11",

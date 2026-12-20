@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { checkForUpdate, onUpdateReady, type Update } from '../lib/host';
 import { live, useLiveStatus } from '../lib/live';
 import type { MeResponse } from '@lumio/types';
-import { checkServer, getServer } from '../lib/api';
+import { checkServer, getServer, offlineStatus } from '../lib/api';
+import type { OfflineState } from '../../electron/offline-cache';
 import { Logo } from '../components/ui';
 import { Overview } from './Overview';
 import { Departments } from './Departments';
@@ -108,6 +109,8 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
   const firstView = (h: Hospital | null) => !h ? (isPlatform ? (PLATFORM_NAV[0]?.id ?? 'account') : 'account') : h.roles.includes('SUPPORT_ACCESS') ? (h.permissions.includes('reports.read') ? 'dashboard' : 'overview') : h.permissions.includes('reports.read') ? 'dashboard' : h.permissions.includes('hospital.settings.manage') ? 'overview' : h.permissions.includes('prescription.create') ? 'consult' : h.permissions.includes('appointment.read') ? 'appointments' : h.permissions.includes('lab.result.enter') || h.permissions.includes('lab.result.verify') ? 'lab' : h.permissions.includes('radiology.schedule.manage') || h.permissions.includes('radiology.report.write') ? 'radiology' : h.permissions.includes('nursing.observation.write') ? 'wards' : h.permissions.includes('pharmacy.dispense') ? 'pharmacy' : h.permissions.includes('billing.payment.receive') ? 'billing' : h.permissions.includes('inventory.manage') ? 'inventory' : h.permissions.includes('queue.read') ? 'queue' : 'overview';
   const [view, setView] = useState<string>(firstView(hospital));
   const [online, setOnline] = useState(true);
+  const [offline, setOffline] = useState<OfflineState>({ offline: false });
+  useEffect(() => offlineStatus.subscribe(setOffline), []);
   const liveOn = useLiveStatus();
   const [update, setUpdate] = useState<Update | null>(null);
   useEffect(() => {
@@ -125,12 +128,20 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
 
   useEffect(() => {
     let alive = true;
-    const tick = async () => alive && setOnline(await checkServer());
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      const ok = await checkServer();
+      if (!alive) return;
+      setOnline(ok);
+      if (ok) offlineStatus.online();
+      else offlineStatus.failed(null);
+      // Check more often while offline, so work can resume soon after the connection returns.
+      timer = setTimeout(() => void tick(), ok ? 30_000 : 10_000);
+    };
     void tick();
-    const t = setInterval(tick, 30_000);
     return () => {
       alive = false;
-      clearInterval(t);
+      clearTimeout(timer);
     };
   }, []);
 
@@ -202,12 +213,24 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
           <div className="flex items-center gap-4 text-sm">
             {update ? <button className="badge bg-primary-subtle text-primary hover:underline" onClick={update.open} title={`You have version ${__APP_VERSION__}`}>{update.ready ? `Version ${update.version} ready — restart to update` : `Version ${update.version} available — download`}</button> : null}
             <span className="flex items-center gap-1.5 text-xs text-muted" title={getServer()}>
-              <span className={`h-2 w-2 rounded-full ${online ? 'bg-success' : 'bg-critical'}`} />
-              {online ? (liveOn ? 'Online · live' : 'Online') : 'Offline — changes cannot be saved'}
+              <span className={`h-2 w-2 rounded-full ${online && !offline.offline ? 'bg-success' : 'bg-critical'}`} />
+              {online && !offline.offline ? (liveOn ? 'Online · live' : 'Online') : 'Offline — changes cannot be saved'}
             </span>
             <span className="text-ink">{me.fullName}</span>
           </div>
         </header>
+        {offline.offline ? (
+          <div className="flex shrink-0 items-center justify-between gap-4 border-b border-warning/40 bg-warning/10 px-6 py-2 text-sm text-ink" role="status">
+            <span>
+              <b>Offline.</b>{' '}
+              {offline.showingSavedFrom
+                ? `Showing information as it was at ${new Date(offline.showingSavedFrom).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}; it may have changed since.`
+                : 'Screens opened earlier in this session can still be viewed.'}{' '}
+              Nothing can be saved until the connection returns.
+            </span>
+            <button className="btn-ghost shrink-0" onClick={() => void checkServer().then((ok) => (ok ? offlineStatus.online() : undefined))}>Retry</button>
+          </div>
+        ) : null}
         {showKeys ? <Shortcuts onClose={() => setShowKeys(false)} items={flatNav.slice(0, 9).map((id) => [...NAV.flatMap((x) => x.items), ...PLATFORM_NAV].find((i) => i.id === id)?.label ?? id)} /> : null}
         <main className="flex-1 overflow-y-auto p-6">
           {view === 'platform' && pp.has('platform.hospitals.manage') ? <PlatformHospitals /> :

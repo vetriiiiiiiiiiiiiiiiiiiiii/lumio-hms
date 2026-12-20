@@ -1,4 +1,5 @@
 import type { ApiErrorBody, AuthTokens } from '@lumio/types';
+import { OfflineCache, OfflineStatus } from '../../electron/offline-cache';
 
 /**
  * Hospital app API client.
@@ -24,11 +25,16 @@ export class ApiError extends Error {
 }
 
 let tokens: AuthTokens | null = null;
+
+/** Offline mode: read-only copies of screens loaded this session, in memory only (see offline-cache.ts). */
+const cache = new OfflineCache();
+export const offlineStatus = new OfflineStatus();
 let onSessionEnded: (() => void) | null = null;
 
 export const auth = {
   set(t: AuthTokens | null) {
     tokens = t;
+    if (!t) cache.clear();
   },
   get signedIn() {
     return tokens !== null;
@@ -64,6 +70,8 @@ async function refresh(): Promise<boolean> {
 }
 
 export async function api<T>(path: string, init: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
+  const method = init.method ?? (init.body !== undefined ? 'POST' : 'GET');
+  const cacheable = init.auth !== false && OfflineCache.cacheable(method, path);
   const send = () =>
     fetch(`${getServer()}/api/v1${path}`, {
       method: init.method ?? (init.body !== undefined ? 'POST' : 'GET'),
@@ -77,12 +85,23 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   try {
     res = await send();
   } catch {
-    throw new ApiError(0, 'NETWORK_ERROR', `Cannot reach the Lumio HMS server (${getServer()}). Check the connection.`);
+    const saved = cacheable ? cache.get(path) : null;
+    offlineStatus.failed(saved?.at ?? null);
+    if (saved) return saved.body as T;
+    throw new ApiError(
+      0,
+      'NETWORK_ERROR',
+      method === 'GET'
+        ? `Cannot reach the Lumio HMS server (${getServer()}), and this screen was not opened earlier in this session. Check the connection.`
+        : 'You are offline, so this was not saved. Nothing is saved while offline; try again when the connection returns.',
+    );
   }
+  offlineStatus.online();
   if (res.status === 401 && init.auth !== false && tokens) {
     if (await refresh()) res = await send();
     else {
       tokens = null;
+      cache.clear();
       onSessionEnded?.();
     }
   }
@@ -92,6 +111,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     const e = (body as ApiErrorBody | null)?.error;
     throw new ApiError(res.status, e?.code ?? 'ERROR', e?.message ?? `Request failed (${res.status})`, e?.details as never);
   }
+  if (cacheable) cache.put(path, body);
   return body as T;
 }
 
@@ -110,8 +130,10 @@ async function authorized(path: string, init: RequestInit): Promise<Response> {
   try {
     res = await send();
   } catch {
-    throw new ApiError(0, 'NETWORK_ERROR', `Cannot reach the Lumio HMS server (${getServer()}). Check the connection.`);
+    offlineStatus.failed(null);
+    throw new ApiError(0, 'NETWORK_ERROR', `Cannot reach the Lumio HMS server (${getServer()}). Files and uploads need a connection.`);
   }
+  offlineStatus.online();
   if (res.status === 401 && tokens) {
     if (await refresh()) res = await send();
     else {
