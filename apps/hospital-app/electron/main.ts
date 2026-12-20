@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, session, shel
 import { writeFile } from 'node:fs/promises';
 import { join, normalize, sep } from 'node:path';
 import { isNewer, safePdfName } from './update';
+import { autoUpdateEnabled, readSignedFlag, startAutoUpdate, type Updater } from './auto-update';
 import { pathToFileURL } from 'node:url';
 
 /**
@@ -72,6 +73,9 @@ function createWindow() {
 
 const RELEASES_REPO = 'vetriiiiiiiiiiiiiiiiiiiiii/lumio-hms';
 let latest: { version: string; releaseUrl: string } | null = null;
+/** Set when silent updates run (signed builds); then the manual check stays quiet. */
+let updater: Updater | null = null;
+let readyVersion: string | null = null;
 
 /** Only our own page may call the host. */
 function fromOwnPage(e: IpcMainInvokeEvent) {
@@ -100,8 +104,16 @@ function registerIpc() {
     return true;
   });
 
+  ipcMain.handle('lumio:install-update', (e) => {
+    if (!fromOwnPage(e) || !updater || !readyVersion) return false;
+    updater.quitAndInstall();
+    return true;
+  });
+
+  ipcMain.handle('lumio:update-ready', (e) => (fromOwnPage(e) ? readyVersion : null));
+
   ipcMain.handle('lumio:check-update', async (e) => {
-    if (!fromOwnPage(e)) return null;
+    if (!fromOwnPage(e) || updater) return null;
     try {
       const res = await net.fetch(`https://api.github.com/repos/${RELEASES_REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'LumioHMS-Desktop' } });
       if (!res.ok) return null;
@@ -129,6 +141,7 @@ app.whenReady().then(() => {
   serveRenderer();
   if (app.isPackaged) Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate()));
   createWindow();
+  void setUpSilentUpdates();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -154,4 +167,14 @@ function menuTemplate(): Electron.MenuItemConstructorOptions[] {
     { role: 'windowMenu' },
     { role: 'help', submenu: [{ label: 'Lumio HMS website', click: () => void shell.openExternal('https://hms.lumiodigital.store') }] },
   ];
+}
+
+async function setUpSilentUpdates() {
+  if (!autoUpdateEnabled({ isPackaged: app.isPackaged, signed: readSignedFlag(app.getAppPath()), platform: process.platform, disabledByEnv: process.env.LUMIO_DISABLE_AUTO_UPDATE === '1' })) return;
+  const { autoUpdater } = await import('electron-updater');
+  updater = autoUpdater as unknown as Updater;
+  startAutoUpdate(updater, (version) => {
+    readyVersion = version;
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('lumio:update-ready', version);
+  });
 }

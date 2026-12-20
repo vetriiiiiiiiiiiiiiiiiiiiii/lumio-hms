@@ -20,6 +20,7 @@ const HOSPITAL_ADMIN_CORE = [
   'department.manage',
   'staff.read',
   'staff.manage',
+  'staff.mfa.reset',
   'audit.read',
   'reports.read',
   'schedule.manage',

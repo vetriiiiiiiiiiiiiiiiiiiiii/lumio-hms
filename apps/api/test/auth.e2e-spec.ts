@@ -170,7 +170,7 @@ describe('Authentication (e2e)', () => {
 
       await ctx.http().post(`${API}/auth/mfa/enable`).set(bearer(t.accessToken)).send({ code: '000000' }).expect(400);
       const enrolCode = totp(setup.body.secret);
-      await ctx.http().post(`${API}/auth/mfa/enable`).set(bearer(t.accessToken)).send({ code: enrolCode }).expect(204);
+      await ctx.http().post(`${API}/auth/mfa/enable`).set(bearer(t.accessToken)).send({ code: enrolCode }).expect(200);
 
       const step1 = await ctx.http().post(`${API}/auth/login`).send({ email: user.email, password: TEST_PASSWORD }).expect(200);
       expect(step1.body).toEqual({ mfaRequired: true, challengeToken: expect.any(String) });
@@ -199,7 +199,7 @@ describe('Authentication (e2e)', () => {
       await ctx.http().get(`${API}/auth/me`).set(bearer(t.accessToken)).expect(200);
 
       const setup = await ctx.http().post(`${API}/auth/mfa/setup`).set(bearer(t.accessToken)).expect(201);
-      await ctx.http().post(`${API}/auth/mfa/enable`).set(bearer(t.accessToken)).send({ code: totp(setup.body.secret) }).expect(204);
+      await ctx.http().post(`${API}/auth/mfa/enable`).set(bearer(t.accessToken)).send({ code: totp(setup.body.secret) }).expect(200);
       // Same token now works: enforcement is evaluated per request.
       await ctx.http().get(`${API}/hospitals/${hospitalId}/staff`).set(bearer(t.accessToken)).expect(200);
       // And a privileged user cannot switch MFA off.

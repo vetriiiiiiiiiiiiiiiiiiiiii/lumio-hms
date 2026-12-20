@@ -15,6 +15,8 @@ export async function savePdf(name: string) {
 }
 
 export interface Update {
+  /** True when the update is downloaded and installs on restart. */
+  ready?: boolean;
   version: string;
   open: () => void;
 }
@@ -37,4 +39,9 @@ export async function checkForUpdate(): Promise<Update | null> {
   } catch {
     return null;
   }
+}
+
+/** Signed desktop builds update silently; this tells the UI when a restart will install one. */
+export function onUpdateReady(cb: (u: Update) => void): void {
+  window.lumioHost?.onUpdateReady?.((version) => cb({ version, ready: true, open: () => void window.lumioHost?.installUpdate?.() }));
 }

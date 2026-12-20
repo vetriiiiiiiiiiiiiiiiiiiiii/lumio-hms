@@ -10,6 +10,7 @@ import type {
 } from '@lumio/validation';
 import { AuditService } from '../audit/audit.service';
 import { Errors } from '../common/http/app-exception';
+import { dbScope } from '../common/prisma/db-scope';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { BookingEngine } from '../scheduling/booking.engine';
 import { CareAccessService } from './care-access.service';
@@ -60,6 +61,13 @@ export class ConsultationsService {
   async workspace(ctx: ClinicalCtx, visitId: string, breakGlassReason?: string) {
     const visit = await this.loadVisit(ctx, visitId);
     await this.care.assertRead(ctx, visit.patientId, 'consultation_workspace', breakGlassReason);
+    // Consented patients: history recorded at other hospitals is visible (see historyScope).
+    const cross = await this.care.crossHospitalAllowed(visit.patientId);
+    return dbScope.widen(cross ? 'all' : [ctx.scope.hospitalId], () => this.workspaceData(ctx, visit));
+  }
+
+  private async workspaceData(ctx: ClinicalCtx, visit: Awaited<ReturnType<ConsultationsService['loadVisit']>>) {
+    const visitId = visit.id;
     const [patient, consultation, vitals, notes, prescriptions, followUp, referrals] = await Promise.all([
       this.prisma.patient.findUniqueOrThrow({
         where: { id: visit.patientId },

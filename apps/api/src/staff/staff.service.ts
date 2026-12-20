@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { canAssignHospitalRole } from '@lumio/permissions';
+import { ADMINISTRATIVE_PERMISSIONS, canAssignHospitalRole } from '@lumio/permissions';
 import type { CreateStaffInput } from '@lumio/validation';
 import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
+import { MfaService } from '../auth/mfa.service';
 import { Errors } from '../common/http/app-exception';
 import type { AuthContext, ClientInfo, HospitalScope } from '../common/http/request-context';
 import { PrismaService } from '../common/prisma/prisma.service';
@@ -21,7 +22,27 @@ export class StaffService {
     private readonly authService: AuthService,
     private readonly email: EmailProvider,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly mfa: MfaService,
   ) {}
+
+  /**
+   * Resets two-factor sign-in for a staff member of this hospital who lost their phone and codes.
+   * Only for people whose access is limited to this hospital and whose administrative permissions
+   * the admin also holds; anyone else goes to an organization or Lumio administrator.
+   */
+  async resetMfa(scope: HospitalScope, actor: AuthContext, staffId: string, reason: string, client: ClientInfo) {
+    const staff = await this.findStaff(scope, staffId);
+    if (staff.userId === actor.userId) throw Errors.forbidden('You cannot reset your own two-factor sign-in', 'SELF_MFA_RESET');
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: staff.userId },
+      select: { userType: true, roles: { where: { revokedAt: null }, select: { hospitalId: true, organizationId: true, role: { select: { code: true, scope: true, permissions: { select: { permission: { select: { code: true } } } } } } } } },
+    });
+    const elsewhere = user.userType !== 'STAFF' || user.roles.some((r) => r.role.scope !== 'HOSPITAL' || r.hospitalId !== scope.hospitalId);
+    if (elsewhere) throw Errors.forbidden('This person also has access outside this hospital. Ask your organization administrator or Lumio support to reset it.', 'MFA_RESET_OUTSIDE_SCOPE');
+    const stronger = user.roles.flatMap((r) => r.role.permissions.map((p) => p.permission.code)).filter((p) => ADMINISTRATIVE_PERMISSIONS.has(p) && !scope.permissions.has(p));
+    if (stronger.length) throw Errors.forbidden('This person has administrative permissions you do not hold', 'MFA_RESET_DENIED');
+    await this.mfa.adminReset(staff.userId, { actorUserId: actor.userId, reason, hospitalId: scope.hospitalId, organizationId: scope.organizationId, accessVia: scope.via, client });
+  }
 
   async list(scope: HospitalScope, page: number, pageSize: number) {
     const where = { hospitalId: scope.hospitalId };
@@ -35,6 +56,7 @@ export class StaffService {
           user: {
             select: {
               id: true, fullName: true, email: true, phone: true, status: true, lastLoginAt: true,
+              mfa: { select: { enabledAt: true } },
               // Only roles granted in THIS hospital are visible here.
               roles: { where: { hospitalId: scope.hospitalId, revokedAt: null }, select: { role: { select: { code: true, name: true } } } },
             },
@@ -52,6 +74,7 @@ export class StaffService {
       phone: s.user.phone,
       accountStatus: s.user.status,
       staffStatus: s.status,
+      mfaEnabled: Boolean(s.user.mfa?.enabledAt),
       designation: s.designation,
       employeeCode: s.employeeCode,
       lastLoginAt: s.user.lastLoginAt,

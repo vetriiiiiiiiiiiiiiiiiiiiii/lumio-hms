@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import type { MeResponse } from '@lumio/types';
 import { api } from '../lib/api';
 import { ErrorBox, Field, Logo } from '../components/ui';
+import { RecoveryCodes } from '../components/RecoveryCodes';
 
 /** TOTP enrolment. Mandatory for administrator roles before anything else can be used. */
 export function MfaSetup({ me, onDone, onCancel, required }: { me: MeResponse; onDone: () => Promise<void>; onCancel: () => void; required?: boolean }) {
@@ -10,6 +11,7 @@ export function MfaSetup({ me, onDone, onCancel, required }: { me: MeResponse; o
   const [code, setCode] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [codes, setCodes] = useState<string[] | null>(null);
 
   useEffect(() => {
     api<{ secret: string; otpauthUri: string }>('/auth/mfa/setup', { method: 'POST' })
@@ -22,8 +24,8 @@ export function MfaSetup({ me, onDone, onCancel, required }: { me: MeResponse; o
     setBusy(true);
     setError(null);
     try {
-      await api('/auth/mfa/enable', { body: { code } });
-      await onDone();
+      const r = await api<{ recoveryCodes: string[] }>('/auth/mfa/enable', { body: { code } });
+      setCodes(r.recoveryCodes);
     } catch (err) {
       setError(err);
     } finally {
@@ -40,7 +42,9 @@ export function MfaSetup({ me, onDone, onCancel, required }: { me: MeResponse; o
           {required ? 'Your role requires a second sign-in step. ' : ''}Scan the code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…), then enter the 6-digit code.
         </p>
         <ErrorBox error={error} />
-        {setup ? (
+        {codes ? (
+          <div className="mt-6"><RecoveryCodes codes={codes} email={me.email} onDone={() => void onDone()} doneLabel="Continue" /></div>
+        ) : setup ? (
           <div className="mt-6 grid gap-6 sm:grid-cols-[200px_1fr]">
             <img src={setup.qr} alt="QR code for your authenticator app" width={200} height={200} className="rounded-md border border-line" />
             <form onSubmit={submit} className="space-y-4">
@@ -56,7 +60,7 @@ export function MfaSetup({ me, onDone, onCancel, required }: { me: MeResponse; o
         ) : !error ? (
           <div className="mt-6 h-[200px] animate-pulse rounded-md bg-canvas" />
         ) : null}
-        <button className="btn-ghost mt-4" onClick={onCancel}>{required ? 'Sign out' : 'Cancel'}</button>
+        {codes ? null : <button className="btn-ghost mt-4" onClick={onCancel}>{required ? 'Sign out' : 'Cancel'}</button>}
       </div>
     </div>
   );

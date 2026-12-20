@@ -48,3 +48,13 @@ export function emailVerificationEmail(to: string, name: string, url: string): E
     text: `Hello ${name}, verify your email for Lumio HMS: ${url}`,
   };
 }
+
+export function mfaResetEmail(to: string, name: string, url: string): EmailMessage {
+  return {
+    to,
+    template: 'mfa_reset',
+    subject: 'Your Lumio HMS two-factor sign-in was reset',
+    html: layout('Two-factor sign-in was reset', `Hello ${escape(name)}, an administrator reset two-factor sign-in on your account and signed you out everywhere. Next time you sign in you will be asked to set it up again with your authenticator app. If you did not ask for this, tell your administrator straight away.`, url, 'Open Lumio HMS'),
+    text: `Hello ${name}, an administrator reset two-factor sign-in on your Lumio HMS account and signed you out everywhere. You will set it up again at your next sign-in. If you did not ask for this, tell your administrator straight away. ${url}`,
+  };
+}

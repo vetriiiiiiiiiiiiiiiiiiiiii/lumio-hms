@@ -5,7 +5,7 @@ import { Empty, ErrorBox, Field, fieldErrors, fmtDateTime, Modal, PageHeader } f
 import type { Hospital } from './Workspace';
 
 interface StaffRow {
-  id: string; userId: string; fullName: string; email: string; phone: string | null; accountStatus: string; staffStatus: string;
+  id: string; userId: string; fullName: string; email: string; phone: string | null; accountStatus: string; staffStatus: string; mfaEnabled: boolean;
   designation: string | null; employeeCode: string | null; lastLoginAt: string | null;
   roles: Array<{ code: string; name: string }>; departments: Array<{ id: string; name: string }>;
 }
@@ -167,7 +167,10 @@ function ManageStaff({ hospital, staff, onClose, onChanged }: { hospital: Hospit
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [reason, setReason] = useState('');
   const base = `/hospitals/${hospital.hospitalId}/staff/${staff.id}`;
+  const canResetMfa = hospital.permissions.includes('staff.mfa.reset');
   const held = new Set(staff.roles.map((r) => r.code));
 
   async function run(fn: () => Promise<unknown>) {
@@ -200,6 +203,22 @@ function ManageStaff({ hospital, staff, onClose, onChanged }: { hospital: Hospit
           </li>
         ))}
       </ul>
+      {canResetMfa && staff.mfaEnabled ? (
+        <div className="mt-5 rounded-md border border-line p-3">
+          <p className="text-sm font-medium text-navy">Reset two-factor sign-in</p>
+          <p className="mt-0.5 text-xs text-muted">Only when {staff.fullName} has lost their phone and their recovery codes, and you have confirmed it is really them (in person or by a call you placed). They are signed out everywhere and set two-factor up again at their next sign-in.</p>
+          {resetting ? (
+            <div className="mt-2 space-y-2">
+              <label className="block text-sm"><span className="mb-1 block font-medium">How you confirmed it was them (kept in the audit log)</span>
+                <input className="field-input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Lost phone; identity checked in person at the front desk" /></label>
+              <div className="flex gap-2">
+                <button className="btn-primary h-8" disabled={busy || reason.trim().length < 10} onClick={() => run(() => api(`${base}/mfa-reset`, { body: { reason } }))}>Reset two-factor</button>
+                <button className="btn-secondary h-8" onClick={() => setResetting(false)}>Cancel</button>
+              </div>
+            </div>
+          ) : <button className="btn-secondary mt-2 h-8" onClick={() => { setReason(''); setResetting(true); }}>Reset two-factor…</button>}
+        </div>
+      ) : null}
       <div className="mt-5 rounded-md border border-critical/30 p-3">
         <p className="text-sm font-medium text-navy">Deactivate</p>
         <p className="mt-0.5 text-xs text-muted">{staff.fullName} immediately loses access to this hospital. Their history is kept.</p>

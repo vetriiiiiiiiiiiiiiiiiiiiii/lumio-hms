@@ -6,7 +6,7 @@ export interface UpdateInfo {
 }
 
 /**
- * Everything the renderer can ask of the desktop host. No Node APIs; three fixed IPC calls, each
+ * Everything the renderer can ask of the desktop host. No Node APIs; a few fixed IPC calls, each
  * validated in the main process (sender origin, argument shape).
  */
 contextBridge.exposeInMainWorld('lumioHost', {
@@ -20,4 +20,11 @@ contextBridge.exposeInMainWorld('lumioHost', {
   checkForUpdate: (): Promise<UpdateInfo | null> => ipcRenderer.invoke('lumio:check-update'),
   /** Opens the release page of a newer version in the system browser. */
   openRelease: (): Promise<void> => ipcRenderer.invoke('lumio:open-release'),
+  /** Signed builds: calls back once a newer version has downloaded (also if it already has). */
+  onUpdateReady: (cb: (version: string) => void): void => {
+    void ipcRenderer.invoke('lumio:update-ready').then((v: unknown) => typeof v === 'string' && cb(v));
+    ipcRenderer.on('lumio:update-ready', (_e, v: unknown) => typeof v === 'string' && cb(v));
+  },
+  /** Restarts into the downloaded version. */
+  installUpdate: (): Promise<boolean> => ipcRenderer.invoke('lumio:install-update'),
 });

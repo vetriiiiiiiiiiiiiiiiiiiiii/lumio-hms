@@ -1,6 +1,7 @@
-import { Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  mfaResetSchema,
   platformErrorsSchema,
   platformUserStatusSchema,
   reportRangeSchema,
@@ -139,6 +140,15 @@ export class PlatformAdminController {
   @ApiZodBody(platformUserStatusSchema)
   setUserStatus(@CurrentAuth() a: AuthContext, @Param('userId', uuidPipe) id: string, @ZodBody(platformUserStatusSchema) body: z.output<typeof platformUserStatusSchema>, @ReqCtx() req: AppRequest) {
     return this.platform.setUserStatus(a, id, body, clientInfo(req));
+  }
+
+  @Post('users/:userId/mfa-reset')
+  @PlatformAccess('platform.users.manage')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Reset two-factor sign-in for a staff or platform account (lost phone and codes)' })
+  @ApiZodBody(mfaResetSchema)
+  resetMfa(@CurrentAuth() a: AuthContext, @Param('userId', uuidPipe) id: string, @ZodBody(mfaResetSchema) body: z.output<typeof mfaResetSchema>, @ReqCtx() req: AppRequest) {
+    return this.platform.resetMfa(a, id, body.reason, clientInfo(req));
   }
 
   @Get('support-access')

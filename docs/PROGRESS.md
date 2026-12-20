@@ -20,6 +20,38 @@ Next: **owner steps in PILOT_READINESS.md**, then the pilot-blocking items in it
 
 Automated tests: **4,413** (799 unit + 3,614 API e2e against real PostgreSQL), plus the CI restore drill.
 
+## Remaining items log (2026-12-20)
+### Delivered
+* **Two-factor recovery**: 10 one-time recovery codes at setup (keyed hashes, DB trigger), sign-in with a
+  code, new set on demand; admin-assisted reset (`staff.mfa.reset` for hospital admins within their
+  hospital; platform admins for everyone else, never patients) with reason, session end, email, audit.
+  Hospital app: codes after setup, "use a recovery code" at sign-in, My account codes left, Reset buttons
+  in Staff & roles and Platform accounts. Website sign-in accepts recovery codes too.
+* **Fix found by the new tests**: a correct password reset the failed-attempt counter before the second
+  step, so two-factor codes could be guessed without ever locking the account. Now cleared only after
+  the second step succeeds.
+* **Patient website sessions**: refresh token in an HttpOnly, SameSite=Strict cookie scoped to
+  /api/v1/auth; access token in memory only; nothing in browser storage; Origin and header checks;
+  tabs refresh one at a time. Checked in the browser (reload, second tab, parallel refreshes, sign-out).
+* **PostgreSQL row-level security** on 49 hospital tables (ENABLE + FORCE), set per query/transaction by
+  the Prisma client; explicit widening for consented records, transfers and merges; readiness check
+  reports whether RLS is enforced. The e2e suite now runs as an ordinary database role so every test
+  exercises the policies. Load test unchanged (1,154 req/s, p95 51 ms).
+* **Signing-ready installers**: release workflow signs/notarizes when secrets exist (Windows, macOS,
+  Android release keystore), publishes updater metadata; signed desktop builds update silently
+  (electron-updater), unsigned builds keep notify-and-download. Unsigned Mac build verified locally.
+* semver pinned to a patched version (pulled in by electron-updater).
+
+### Verification
+* `pnpm turbo run build typecheck lint test --force`: 33/33. Unit: api 459, validation 341,
+  permissions 12, shared-utils 7, hospital-app 9 (828).
+* New e2e suites: mfa-recovery 18, session-cookie 14, rls 9. Earlier full run with RLS: 3,651/3,652; the
+  one failure (consented vitals/history) is fixed and its suite passes. Final full run: see CI for this push.
+
+### Still needs the owner
+* Code-signing certificates and the GitHub secrets (docs/DEPLOYMENT.md §Installers).
+* Provider accounts: SMS/WhatsApp (DLT), telephony + speech + AI for the voice receptionist, payment gateway.
+
 ## Phase 9 log (2026-12-20)
 ### Delivered
 * **Security tests** (`security.e2e-spec.ts`, 37): route inventory from the running app (every route has an

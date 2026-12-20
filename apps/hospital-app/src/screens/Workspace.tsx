@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { checkForUpdate, type Update } from '../lib/host';
+import { checkForUpdate, onUpdateReady, type Update } from '../lib/host';
 import { live, useLiveStatus } from '../lib/live';
 import type { MeResponse } from '@lumio/types';
 import { checkServer, getServer } from '../lib/api';
@@ -112,7 +112,8 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
   const [update, setUpdate] = useState<Update | null>(null);
   useEffect(() => {
     // Check for a newer release at start and every 6 hours; nothing happens if offline.
-    const check = () => void checkForUpdate().then(setUpdate);
+    onUpdateReady(setUpdate);
+    const check = () => void checkForUpdate().then((u) => u && setUpdate((cur) => (cur?.ready ? cur : u)));
     check();
     const t = setInterval(check, 6 * 60 * 60_000);
     return () => clearInterval(t);
@@ -199,7 +200,7 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-surface px-6">
           <p className="truncate text-sm text-muted">{hospital ? hospital.name : isPlatform ? 'Lumio platform administration' : 'Lumio HMS'}</p>
           <div className="flex items-center gap-4 text-sm">
-            {update ? <button className="badge bg-primary-subtle text-primary hover:underline" onClick={update.open} title={`You have version ${__APP_VERSION__}`}>Version {update.version} available — download</button> : null}
+            {update ? <button className="badge bg-primary-subtle text-primary hover:underline" onClick={update.open} title={`You have version ${__APP_VERSION__}`}>{update.ready ? `Version ${update.version} ready — restart to update` : `Version ${update.version} available — download`}</button> : null}
             <span className="flex items-center gap-1.5 text-xs text-muted" title={getServer()}>
               <span className={`h-2 w-2 rounded-full ${online ? 'bg-success' : 'bg-critical'}`} />
               {online ? (liveOn ? 'Online · live' : 'Online') : 'Offline — changes cannot be saved'}

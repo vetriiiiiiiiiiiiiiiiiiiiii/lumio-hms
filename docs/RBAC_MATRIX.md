@@ -42,6 +42,7 @@
 | `department.manage` — Create and edit departments | HOSPITAL |  |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |
 | `staff.read` — View staff directory | HOSPITAL |  |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |
 | `staff.manage` — Onboard staff and assign roles | HOSPITAL | ● |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |
+| `staff.mfa.reset` — Reset a staff member's two-factor sign-in (lost phone) | HOSPITAL | ● |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |
 | `audit.read` — Read hospital audit logs | HOSPITAL | ● |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |
 | `reports.read` — View operational and financial reports | HOSPITAL |  |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |
 | `patient.register` — Register new patients | HOSPITAL |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |

@@ -8,6 +8,7 @@ interface PUser { id: string; name: string; email: string; status: string; mfaEn
 export function PlatformUsers({ myId }: { myId: string }) {
   const [rows, setRows] = useState<PUser[] | null>(null);
   const [changing, setChanging] = useState<PUser | null>(null);
+  const [resetting, setResetting] = useState<PUser | null>(null);
   const [reason, setReason] = useState('');
   const act = useAction();
   const load = useCallback(() => api<PUser[]>('/platform/users').then(setRows).catch(act.setError), []);
@@ -23,7 +24,7 @@ export function PlatformUsers({ myId }: { myId: string }) {
               <tr key={u.id}>
                 <td><b>{u.name}</b><span className="block text-xs text-muted">{u.email}</span></td>
                 <td className="text-sm">{u.roles.map((r) => r.name).join(', ') || '—'}</td>
-                <td className="text-sm">{u.mfaEnabled ? 'On' : <span className="text-warning">Not set up</span>}</td>
+                <td className="text-sm">{u.mfaEnabled ? <>On{u.id !== myId ? <button className="ml-2 text-xs text-primary hover:underline" onClick={() => { setReason(''); setResetting(u); }}>Reset…</button> : null}</> : <span className="text-warning">Not set up</span>}</td>
                 <td className="text-xs">{u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : 'Never'}</td>
                 <td><span className={`badge ${u.status === 'ACTIVE' ? 'bg-success/10 text-success' : 'bg-critical/10 text-critical'}`}>{u.status}</span></td>
                 <td className="text-right">{u.id !== myId && u.status !== 'PENDING' ? <button className="btn-secondary h-8 px-3 text-xs" onClick={() => { setReason(''); setChanging(u); }}>{u.status === 'ACTIVE' ? 'Disable' : 'Enable'}</button> : null}</td>
@@ -31,6 +32,14 @@ export function PlatformUsers({ myId }: { myId: string }) {
             ))}</tbody></table>
         )}
       </div>
+      {resetting ? (
+        <Modal title={`Reset two-factor for ${resetting.name}`} onClose={() => setResetting(null)}>
+          <ErrorBox error={act.error} />
+          <p className="mb-2 text-sm">Only after confirming it is really them. They are signed out everywhere, emailed, and set up two-factor again at their next sign-in.</p>
+          <label className="block text-sm"><span className="mb-1 block font-medium">How you confirmed their identity (kept in the audit log)</span><input className="field-input" value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+          <div className="mt-3 flex justify-end gap-2"><button className="btn-ghost" onClick={() => setResetting(null)}>Cancel</button><button className="btn-primary" disabled={act.busy || reason.trim().length < 10} onClick={() => void act.run(async () => { await api(`/platform/users/${resetting.id}/mfa-reset`, { body: { reason } }); setResetting(null); await load(); })}>Reset two-factor</button></div>
+        </Modal>
+      ) : null}
       {changing ? (
         <Modal title={`${changing.status === 'ACTIVE' ? 'Disable' : 'Enable'} ${changing.name}`} onClose={() => setChanging(null)}>
           <ErrorBox error={act.error} />

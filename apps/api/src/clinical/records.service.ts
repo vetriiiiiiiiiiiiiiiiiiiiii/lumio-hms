@@ -3,6 +3,7 @@ import { Prisma } from '@lumio/db';
 import type { AllergyInput, EnteredInErrorInput, MedicalHistoryInput, RecordStatusInput, VitalInput } from '@lumio/validation';
 import { AuditService } from '../audit/audit.service';
 import { Errors } from '../common/http/app-exception';
+import { dbScope } from '../common/prisma/db-scope';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { CareAccessService } from './care-access.service';
 import { has, requireStaff, type ClinicalCtx } from './context';
@@ -79,12 +80,14 @@ export class RecordsService {
   async listVitals(ctx: ClinicalCtx, patientId: string, breakGlassReason?: string) {
     await this.care.assertRead(ctx, patientId, 'vitals', breakGlassReason);
     const cross = await this.care.crossHospitalAllowed(patientId);
-    const rows = await this.prisma.vital.findMany({
-      where: { patientId, ...(cross ? {} : { hospitalId: ctx.scope.hospitalId }) },
-      orderBy: { recordedAt: 'desc' },
-      take: 200,
-      include: { recordedBy: { select: { user: { select: { fullName: true } } } } },
-    });
+    const rows = await dbScope.widen(cross ? 'all' : [ctx.scope.hospitalId], () =>
+      this.prisma.vital.findMany({
+        where: { patientId, ...(cross ? {} : { hospitalId: ctx.scope.hospitalId }) },
+        orderBy: { recordedAt: 'desc' },
+        take: 200,
+        include: { recordedBy: { select: { user: { select: { fullName: true } } } } },
+      }),
+    );
     return rows.map(toVitalView);
   }
 
@@ -166,11 +169,13 @@ export class RecordsService {
   async listHistory(ctx: ClinicalCtx, patientId: string, breakGlassReason?: string) {
     await this.care.assertRead(ctx, patientId, 'medical_history', breakGlassReason);
     const cross = await this.care.crossHospitalAllowed(patientId);
-    const rows = await this.prisma.medicalHistoryEntry.findMany({
-      where: { patientId, ...(cross ? {} : { hospitalId: ctx.scope.hospitalId }) },
-      orderBy: [{ type: 'asc' }, { createdAt: 'asc' }],
-      include: { hospital: { select: { name: true } }, recordedBy: { select: { user: { select: { fullName: true } } } } },
-    });
+    const rows = await dbScope.widen(cross ? 'all' : [ctx.scope.hospitalId], () =>
+      this.prisma.medicalHistoryEntry.findMany({
+        where: { patientId, ...(cross ? {} : { hospitalId: ctx.scope.hospitalId }) },
+        orderBy: [{ type: 'asc' }, { createdAt: 'asc' }],
+        include: { hospital: { select: { name: true } }, recordedBy: { select: { user: { select: { fullName: true } } } } },
+      }),
+    );
     return rows.map((h) => ({
       id: h.id,
       type: h.type,

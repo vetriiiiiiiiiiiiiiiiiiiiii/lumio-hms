@@ -129,6 +129,7 @@ export const SUPPORT_GRANTABLE_PERMISSIONS: ReadonlySet<string> = new Set([
  */
 export const ADMINISTRATIVE_PERMISSIONS: ReadonlySet<string> = new Set([
   'staff.manage',
+  'staff.mfa.reset',
   'hospital.settings.manage',
   'hospital.support_access.approve',
   'audit.read',

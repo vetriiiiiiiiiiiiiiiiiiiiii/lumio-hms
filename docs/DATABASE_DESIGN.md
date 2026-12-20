@@ -231,5 +231,18 @@ and trigger `support_access_grants_guard` (no delete; the request is never rewri
 change; an approved grant can only end). Dashboard figures are computed live from the transactional tables;
 no analytics copies exist.
 
+## Two-factor recovery codes (migration `20261220044427_mfa_recovery_codes`)
+`mfa_recovery_codes(userId, codeHash UNIQUE, usedAt)`: HMAC-SHA256 hex only (CHECK `^[0-9a-f]{64}$`);
+trigger `mfa_recovery_codes_guard` refuses un-using a used code and rewriting a hash or owner.
+
+## Row-level security (migrations `20261220045916_hospital_row_level_security`, `20261220050107_rls_suppliers`)
+Function `lumio_hospital_visible(uuid)` reads `current_setting('lumio.hospital_ids', true)`: empty or
+`*` → visible; otherwise the row's hospital must be in the comma list (a malformed list fails the
+uuid cast, so it can never widen access). Policy `hospital_isolation` (USING and WITH CHECK) with
+ENABLE + FORCE on every table with a `hospitalId` except the shared-by-design list in SECURITY.md.
+`test/rls.e2e-spec.ts` fails if a new table with `hospitalId` is neither protected nor listed. The API
+sets the value per query/transaction (`common/prisma/prisma.service.ts`); the e2e suite runs as an
+ordinary role (`lumio_test_app`) so every test exercises the policies.
+
 ## Planned (later migrations)
 Documents (stored generated PDFs) if hospitals need archived copies.

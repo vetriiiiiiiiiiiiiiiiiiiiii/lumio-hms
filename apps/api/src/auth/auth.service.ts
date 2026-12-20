@@ -62,25 +62,27 @@ export class AuthService {
       throw Errors.forbidden('This account is disabled. Contact your administrator.', 'AUTH_ACCOUNT_DISABLED');
     }
 
+    // With two-factor on, failures are cleared only once the second step succeeds; otherwise
+    // someone who knows the password could keep guessing codes without ever being locked out.
+    const mfaOn = Boolean(user.mfa?.enabledAt);
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
-        failedLoginCount: 0,
-        lockedUntil: null,
+        ...(mfaOn ? {} : { failedLoginCount: 0, lockedUntil: null }),
         ...(user.passwordHash && this.crypto.passwordNeedsRehash(user.passwordHash)
           ? { passwordHash: await this.crypto.hashPassword(input.password) }
           : {}),
       },
     });
 
-    if (user.mfa?.enabledAt) {
+    if (mfaOn) {
       await logAttempt('MFA_REQUIRED');
       return { mfaRequired: true, challengeToken: await this.mfa.issueChallenge(user.id) };
     }
     return this.completeLogin(user.id, client, 'SUCCESS');
   }
 
-  async completeMfaLogin(challengeToken: string, code: string, client: ClientInfo): Promise<LoginResponse> {
+  async completeMfaLogin(challengeToken: string, code: string | undefined, client: ClientInfo, recoveryCode?: string): Promise<LoginResponse> {
     const userId = await this.mfa.readChallenge(challengeToken);
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     if (user.lockedUntil && user.lockedUntil > new Date()) {
@@ -88,7 +90,8 @@ export class AuthService {
       throw accountLocked();
     }
     if (user.status === 'DISABLED') throw Errors.forbidden('This account is disabled', 'AUTH_ACCOUNT_DISABLED');
-    if (!(await this.mfa.checkCode(user.id, code))) {
+    const ok = recoveryCode ? await this.mfa.useRecoveryCode(user.id, recoveryCode, client) : code ? await this.mfa.checkCode(user.id, code) : false;
+    if (!ok) {
       await this.registerFailure(user);
       await this.loginAudit(user.id, user.email, 'MFA_FAILED', client);
       throw Errors.unauthorized('The code is incorrect or expired', 'MFA_CODE_INVALID');
@@ -312,6 +315,7 @@ export class AuthService {
       userType: user.userType,
       emailVerified: Boolean(user.emailVerifiedAt),
       mfaEnabled: Boolean(user.mfa?.enabledAt),
+      mfaRecoveryCodesRemaining: user.mfa?.enabledAt ? await this.mfa.recoveryCodesRemaining(user.id) : 0,
       mfaEnrollmentRequired: auth.mfaEnrollmentRequired,
       platformPermissions,
       hospitals: hospitals.map((h) => ({

@@ -1,6 +1,6 @@
 import { Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { createStaffSchema, paginationSchema } from '@lumio/validation';
+import { createStaffSchema, mfaResetSchema, paginationSchema, type MfaResetInput } from '@lumio/validation';
 import { z } from 'zod';
 import { Authenticated, CurrentAuth, CurrentHospital, HospitalAccess, ReqCtx } from '../common/auth/decorators';
 import { Errors } from '../common/http/app-exception';
@@ -64,6 +64,21 @@ export class StaffController {
     @ReqCtx() req: AppRequest,
   ) {
     return this.staff.revokeRole(scope, auth, staffId, roleCode, clientInfo(req));
+  }
+
+  @Post(':staffId/mfa-reset')
+  @HospitalAccess('staff.mfa.reset')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiZodBody(mfaResetSchema)
+  resetMfa(
+    @Param('hospitalId') _h: string,
+    @Param('staffId', ParseUUIDPipe) staffId: string,
+    @CurrentHospital() scope: HospitalScope,
+    @CurrentAuth() auth: AuthContext,
+    @ZodBody(mfaResetSchema) body: MfaResetInput,
+    @ReqCtx() req: AppRequest,
+  ) {
+    return this.staff.resetMfa(scope, auth, staffId, body.reason, clientInfo(req));
   }
 
   @Post(':staffId/deactivate')

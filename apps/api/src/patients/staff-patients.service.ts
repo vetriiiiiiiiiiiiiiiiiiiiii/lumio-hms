@@ -6,6 +6,7 @@ import { AuditService } from '../audit/audit.service';
 import { APP_CONFIG, type AppConfig } from '../common/config/env';
 import { AppException, Errors } from '../common/http/app-exception';
 import type { AuthContext, ClientInfo, HospitalScope } from '../common/http/request-context';
+import { dbScope } from '../common/prisma/db-scope';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { DUPLICATE_THRESHOLD, normalizeName, scoreCandidate, type DuplicateReason } from './duplicates';
 
@@ -298,48 +299,50 @@ export class StaffPatientsService {
   }
 
   async decideMerge(scope: HospitalScope, auth: AuthContext, requestId: string, input: MergeDecisionInput, client: ClientInfo) {
-    return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM patient_merge_requests WHERE id = ${requestId}::uuid FOR UPDATE`;
-      const r = await tx.patientMergeRequest.findFirst({ where: { id: requestId, hospitalId: scope.hospitalId } });
-      if (!r) throw Errors.notFound('Merge request');
-      if (r.status !== 'REQUESTED') throw Errors.conflict('This merge request was already decided', 'ALREADY_DECIDED');
-      if (r.requestedById === auth.userId) throw Errors.forbidden('A different person must approve a merge you requested', 'SAME_PERSON_APPROVAL');
+    return dbScope.widen('all', async () => {
+      return this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM patient_merge_requests WHERE id = ${requestId}::uuid FOR UPDATE`;
+        const r = await tx.patientMergeRequest.findFirst({ where: { id: requestId, hospitalId: scope.hospitalId } });
+        if (!r) throw Errors.notFound('Merge request');
+        if (r.status !== 'REQUESTED') throw Errors.conflict('This merge request was already decided', 'ALREADY_DECIDED');
+        if (r.requestedById === auth.userId) throw Errors.forbidden('A different person must approve a merge you requested', 'SAME_PERSON_APPROVAL');
 
-      if (input.decision === 'REJECT') {
-        await tx.patientMergeRequest.update({ where: { id: r.id }, data: { status: 'REJECTED', decidedById: auth.userId, decidedAt: new Date(), decisionNote: input.note ?? null } });
-        await this.audit.record(this.auditEntry(scope, auth, client, 'patient.merge_rejected', r.mergedPatientId, { mergeRequestId: r.id }), tx);
-        return { status: 'REJECTED' as const };
-      }
+        if (input.decision === 'REJECT') {
+          await tx.patientMergeRequest.update({ where: { id: r.id }, data: { status: 'REJECTED', decidedById: auth.userId, decidedAt: new Date(), decisionNote: input.note ?? null } });
+          await this.audit.record(this.auditEntry(scope, auth, client, 'patient.merge_rejected', r.mergedPatientId, { mergeRequestId: r.id }), tx);
+          return { status: 'REJECTED' as const };
+        }
 
-      await tx.$queryRaw`SELECT id FROM patients WHERE id IN (${r.survivingPatientId}::uuid, ${r.mergedPatientId}::uuid) ORDER BY id FOR UPDATE`;
-      const survivor = await tx.patient.findUniqueOrThrow({ where: { id: r.survivingPatientId }, include: { portalAccount: true } });
-      const merged = await tx.patient.findUniqueOrThrow({ where: { id: r.mergedPatientId }, include: { portalAccount: true, contacts: true, identifiers: true, consents: true } });
-      if (survivor.status === 'MERGED' || merged.status === 'MERGED') throw Errors.conflict('One of these records is already merged', 'PATIENT_MERGED');
-      if (survivor.portalAccount && merged.portalAccount) {
-        throw Errors.conflict('Both records have a patient portal login. One login must be closed before they can be merged.', 'PORTAL_ACCOUNT_CONFLICT');
-      }
-      const clash = await tx.$queryRaw<{ n: number }[]>`
-        SELECT count(*)::int AS n FROM appointments a JOIN appointments b ON a."slotId" = b."slotId"
-        WHERE a."patientId" = ${survivor.id}::uuid AND b."patientId" = ${merged.id}::uuid
-          AND a.status IN ('PENDING','CONFIRMED','CHECKED_IN','IN_CONSULTATION','COMPLETED')
-          AND b.status IN ('PENDING','CONFIRMED','CHECKED_IN','IN_CONSULTATION','COMPLETED')`;
-      if ((clash[0]?.n ?? 0) > 0) throw Errors.conflict('Both records are booked into the same slot. Cancel one booking first.', 'APPOINTMENT_CONFLICT');
+        await tx.$queryRaw`SELECT id FROM patients WHERE id IN (${r.survivingPatientId}::uuid, ${r.mergedPatientId}::uuid) ORDER BY id FOR UPDATE`;
+        const survivor = await tx.patient.findUniqueOrThrow({ where: { id: r.survivingPatientId }, include: { portalAccount: true } });
+        const merged = await tx.patient.findUniqueOrThrow({ where: { id: r.mergedPatientId }, include: { portalAccount: true, contacts: true, identifiers: true, consents: true } });
+        if (survivor.status === 'MERGED' || merged.status === 'MERGED') throw Errors.conflict('One of these records is already merged', 'PATIENT_MERGED');
+        if (survivor.portalAccount && merged.portalAccount) {
+          throw Errors.conflict('Both records have a patient portal login. One login must be closed before they can be merged.', 'PORTAL_ACCOUNT_CONFLICT');
+        }
+        const clash = await tx.$queryRaw<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM appointments a JOIN appointments b ON a."slotId" = b."slotId"
+          WHERE a."patientId" = ${survivor.id}::uuid AND b."patientId" = ${merged.id}::uuid
+            AND a.status IN ('PENDING','CONFIRMED','CHECKED_IN','IN_CONSULTATION','COMPLETED')
+            AND b.status IN ('PENDING','CONFIRMED','CHECKED_IN','IN_CONSULTATION','COMPLETED')`;
+        if ((clash[0]?.n ?? 0) > 0) throw Errors.conflict('Both records are booked into the same slot. Cancel one booking first.', 'APPOINTMENT_CONFLICT');
 
-      const snapshot = JSON.parse(JSON.stringify({ patient: { ...merged, portalAccount: undefined }, portalAccountId: merged.portalAccount?.id ?? null })) as Prisma.InputJsonValue;
-      const moved = {
-        contacts: (await tx.patientContact.updateMany({ where: { patientId: merged.id }, data: { patientId: survivor.id, isPrimary: false } })).count,
-        identifiers: (await tx.patientIdentifier.updateMany({ where: { patientId: merged.id }, data: { patientId: survivor.id } })).count,
-        consents: (await tx.patientConsent.updateMany({ where: { patientId: merged.id }, data: { patientId: survivor.id } })).count,
-        appointments: (await tx.appointment.updateMany({ where: { patientId: merged.id }, data: { patientId: survivor.id } })).count,
-        visits: (await tx.visit.updateMany({ where: { patientId: merged.id }, data: { patientId: survivor.id } })).count,
-      };
-      await tx.appointmentSlotHold.updateMany({ where: { patientId: merged.id, status: 'ACTIVE' }, data: { status: 'RELEASED' } });
-      if (merged.portalAccount) await tx.patientPortalAccount.update({ where: { id: merged.portalAccount.id }, data: { patientId: survivor.id } });
-      await tx.patient.update({ where: { id: merged.id }, data: { status: 'MERGED', mergedIntoId: survivor.id } });
-      await tx.patientMergeHistory.create({ data: { survivingPatientId: survivor.id, mergedPatientId: merged.id, reason: r.reason, requestedById: r.requestedById, approvedById: auth.userId, snapshot } });
-      await tx.patientMergeRequest.update({ where: { id: r.id }, data: { status: 'APPROVED', decidedById: auth.userId, decidedAt: new Date(), decisionNote: input.note ?? null } });
-      await this.audit.record(this.auditEntry(scope, auth, client, 'patient.merged', merged.id, { mergeRequestId: r.id, survivingPatientId: survivor.id, moved }), tx);
-      return { status: 'APPROVED' as const, survivingPatientId: survivor.id, moved };
+        const snapshot = JSON.parse(JSON.stringify({ patient: { ...merged, portalAccount: undefined }, portalAccountId: merged.portalAccount?.id ?? null })) as Prisma.InputJsonValue;
+        const moved = {
+          contacts: (await tx.patientContact.updateMany({ where: { patientId: merged.id }, data: { patientId: survivor.id, isPrimary: false } })).count,
+          identifiers: (await tx.patientIdentifier.updateMany({ where: { patientId: merged.id }, data: { patientId: survivor.id } })).count,
+          consents: (await tx.patientConsent.updateMany({ where: { patientId: merged.id }, data: { patientId: survivor.id } })).count,
+          appointments: (await tx.appointment.updateMany({ where: { patientId: merged.id }, data: { patientId: survivor.id } })).count,
+          visits: (await tx.visit.updateMany({ where: { patientId: merged.id }, data: { patientId: survivor.id } })).count,
+        };
+        await tx.appointmentSlotHold.updateMany({ where: { patientId: merged.id, status: 'ACTIVE' }, data: { status: 'RELEASED' } });
+        if (merged.portalAccount) await tx.patientPortalAccount.update({ where: { id: merged.portalAccount.id }, data: { patientId: survivor.id } });
+        await tx.patient.update({ where: { id: merged.id }, data: { status: 'MERGED', mergedIntoId: survivor.id } });
+        await tx.patientMergeHistory.create({ data: { survivingPatientId: survivor.id, mergedPatientId: merged.id, reason: r.reason, requestedById: r.requestedById, approvedById: auth.userId, snapshot } });
+        await tx.patientMergeRequest.update({ where: { id: r.id }, data: { status: 'APPROVED', decidedById: auth.userId, decidedAt: new Date(), decisionNote: input.note ?? null } });
+        await this.audit.record(this.auditEntry(scope, auth, client, 'patient.merged', merged.id, { mergeRequestId: r.id, survivingPatientId: survivor.id, moved }), tx);
+        return { status: 'APPROVED' as const, survivingPatientId: survivor.id, moved };
+      });
     });
   }
 }

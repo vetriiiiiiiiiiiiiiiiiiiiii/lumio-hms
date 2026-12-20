@@ -7,7 +7,8 @@ and automated tests exist in this repository; the other columns are actions for 
 | Area | State |
 |---|---|
 | Phases 1–8: patients, appointments (web, phone, walk-in, AI-ready), OPD, lab, radiology, pharmacy, billing, IPD, nursing, notifications, live updates, dashboards, admin, desktop/Android apps | Built; ~4,400 automated tests, all passing |
-| Hospital isolation, permission checks on every route, audit log, support-access workflow | Built and tested |
+| Hospital isolation (API checks + PostgreSQL row-level security), permission checks on every route, audit log, support-access workflow | Built and tested |
+| Two-factor recovery codes and admin-assisted reset; patient website sessions in HttpOnly cookies | Built and tested |
 | Backups, restore drill, monitoring, readiness check, hardened deploy | Built; restore drill runs in CI |
 
 ## 2. Server and operations (owner)
@@ -33,7 +34,7 @@ and automated tests exist in this repository; the other columns are actions for 
 | SMS + WhatsApp (DLT-registered templates) | Text reminders | Adapters "not connected" |
 | Exotel / Knowlarity + speech + AI model | AI telephone receptionist | HMS tools built and tested; voice bridge not built until accounts exist |
 | Payment gateway | Online payments | Not connected; counter payments work |
-| Code-signing (Windows EV/OV, Apple Developer ID, Android keystore) | Warning-free installs, silent updates | Not set up |
+| Code-signing (Windows OV/EV, Apple Developer ID, Android keystore) | Warning-free installs, silent updates | Pipeline ready; add the GitHub secrets (docs/DEPLOYMENT.md §Installers) |
 
 ## 5. Safety, legal and people
 - [ ] Independent penetration test; fix findings
@@ -44,6 +45,6 @@ and automated tests exist in this repository; the other columns are actions for 
 - [ ] Start with one hospital, one or two departments, then widen
 
 ## 6. Known limits to accept or fix first
-See docs/PROGRESS.md "Known issues" for each phase. The main ones: patient portal session in browser
-storage (move to HttpOnly cookies), no MFA recovery codes yet, printed PDFs are browser prints (no
-archived server copy), single API instance (realtime needs an adapter to scale out), no offline mode.
+See docs/PROGRESS.md "Known issues" for each phase. The main ones: printed PDFs are browser prints (no
+archived server copy), single API instance (realtime needs an adapter to scale out), no offline mode,
+no passkeys/WebAuthn yet.

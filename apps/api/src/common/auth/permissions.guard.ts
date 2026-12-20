@@ -1,4 +1,5 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import { dbScope } from '../prisma/db-scope';
 import { Reflector } from '@nestjs/core';
 import { z } from 'zod';
 import { AuditService } from '../../audit/audit.service';
@@ -93,6 +94,8 @@ export class PermissionsGuard implements CanActivate {
             metadata: { route: req.route?.path ?? null, method: req.method },
           });
         }
+        // Database-level isolation for the rest of this request (row-level security).
+        dbScope.restrict(result.hospital.id);
         req.hospitalScope = {
           hospitalId: result.hospital.id,
           organizationId: result.hospital.organizationId,

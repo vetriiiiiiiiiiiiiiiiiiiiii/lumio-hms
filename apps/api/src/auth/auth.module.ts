@@ -13,6 +13,6 @@ import { SessionService } from './session.service';
   imports: [JwtModule.register({})],
   controllers: [AuthController],
   providers: [AuthService, SessionService, MfaService, CryptoService, AccessControlService],
-  exports: [AuthService, SessionService, CryptoService, AccessControlService, JwtModule],
+  exports: [AuthService, SessionService, MfaService, CryptoService, AccessControlService, JwtModule],
 })
 export class AuthModule {}

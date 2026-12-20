@@ -49,6 +49,7 @@ export const PERMISSION_DEFINITIONS = [
   def('department.manage', 'HOSPITAL', 'Create and edit departments'),
   def('staff.read', 'HOSPITAL', 'View staff directory'),
   def('staff.manage', 'HOSPITAL', 'Onboard staff and assign roles', true),
+  def('staff.mfa.reset', 'HOSPITAL', 'Reset a staff member\'s two-factor sign-in (lost phone)', true),
   def('audit.read', 'HOSPITAL', 'Read hospital audit logs', true),
   def('reports.read', 'HOSPITAL', 'View operational and financial reports'),
 

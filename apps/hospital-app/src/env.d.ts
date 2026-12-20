@@ -8,5 +8,7 @@ interface Window {
     savePdf?: (suggestedName: string) => Promise<boolean>;
     checkForUpdate?: () => Promise<{ version: string; releaseUrl: string } | null>;
     openRelease?: () => Promise<void>;
+    onUpdateReady?: (cb: (version: string) => void) => void;
+    installUpdate?: () => Promise<boolean>;
   };
 }

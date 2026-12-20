@@ -121,4 +121,4 @@ re-query REST on reconnect.
 * Email: a Resend adapter is implemented. Without `RESEND_API_KEY` the API logs that the email
   was **not sent** and does not claim delivery.
 * PostgreSQL Row-Level Security is not enabled. Isolation is enforced in the API layer and covered
-  by tests. RLS is planned as defence in depth (Phase 9).
+  by tests, and PostgreSQL row-level security enforces it again in the database (defence in depth).

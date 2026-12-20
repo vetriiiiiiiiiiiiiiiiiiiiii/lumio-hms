@@ -455,6 +455,7 @@ model User {
   updatedAt         DateTime   @updatedAt @db.Timestamptz(3)
 
   mfa              MfaConfiguration?
+  mfaRecoveryCodes MfaRecoveryCode[]
   roles            UserRole[]            @relation("UserRoleUser")
   rolesGranted     UserRole[]            @relation("UserRoleGrantedBy")
   hospitalAccess   UserHospitalAccess[]  @relation("MembershipUser")
@@ -485,6 +486,20 @@ model MfaConfiguration {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("mfa_configurations")
+}
+
+/// One-time recovery codes for two-factor sign-in (10 per set). Only a SHA-256 hash is stored.
+model MfaRecoveryCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  codeHash  String    @unique
+  usedAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("mfa_recovery_codes")
 }
 
 model Role {
@@ -640,20 +655,20 @@ model LoginAudit {
 
 /// Time-boxed, hospital-approved support access for Lumio platform staff.
 model SupportAccessGrant {
-  id            String              @id @default(uuid()) @db.Uuid
-  hospitalId    String              @db.Uuid
-  requestedById String              @db.Uuid
-  approvedById  String?             @db.Uuid
-  status        SupportAccessStatus @default(REQUESTED)
-  reason        String
+  id               String              @id @default(uuid()) @db.Uuid
+  hospitalId       String              @db.Uuid
+  requestedById    String              @db.Uuid
+  approvedById     String?             @db.Uuid
+  status           SupportAccessStatus @default(REQUESTED)
+  reason           String
   /// Hospital-scoped permission codes granted for the support window.
-  permissions   String[]
+  permissions      String[]
   /// How long the requester asked for; the approver may shorten it. 15–480 minutes.
-  requestedMinutes Int              @default(60)
-  requestedAt   DateTime            @default(now()) @db.Timestamptz(3)
-  decidedAt     DateTime?           @db.Timestamptz(3)
-  expiresAt     DateTime?           @db.Timestamptz(3)
-  revokedAt     DateTime?           @db.Timestamptz(3)
+  requestedMinutes Int                 @default(60)
+  requestedAt      DateTime            @default(now()) @db.Timestamptz(3)
+  decidedAt        DateTime?           @db.Timestamptz(3)
+  expiresAt        DateTime?           @db.Timestamptz(3)
+  revokedAt        DateTime?           @db.Timestamptz(3)
 
   hospital    Hospital @relation(fields: [hospitalId], references: [id])
   requestedBy User     @relation("SupportRequestedBy", fields: [requestedById], references: [id])

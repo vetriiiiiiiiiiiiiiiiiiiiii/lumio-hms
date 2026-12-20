@@ -1,4 +1,5 @@
-import { Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, HttpStatus, Inject, Param, ParseUUIDPipe, Post, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   changePasswordSchema,
@@ -7,6 +8,7 @@ import {
   mfaDisableSchema,
   mfaEnableSchema,
   mfaLoginSchema,
+  mfaRecoveryRegenerateSchema,
   patientRegistrationSchema,
   refreshSchema,
   resetPasswordSchema,
@@ -14,7 +16,9 @@ import {
 } from '@lumio/validation';
 import type { z } from 'zod';
 import { AllowMfaPending, Authenticated, AuthRateLimit, CurrentAuth, Public, ReqCtx } from '../common/auth/decorators';
+import { APP_CONFIG, type AppConfig } from '../common/config/env';
 import { Errors } from '../common/http/app-exception';
+import { assertWebsiteOrigin, clearSessionCookie, deliverTokens, readSessionCookie, wantsCookie } from '../common/http/session-cookie';
 import { clientInfo, type AppRequest, type AuthContext } from '../common/http/request-context';
 import { ApiZodBody, ZodBody } from '../common/http/zod';
 import { AuditService } from '../audit/audit.service';
@@ -30,6 +34,7 @@ export class AuthController {
     private readonly sessions: SessionService,
     private readonly mfa: MfaService,
     private readonly audit: AuditService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   @Post('login')
@@ -38,28 +43,41 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Sign in with email and password. Returns tokens or an MFA challenge.' })
   @ApiZodBody(loginSchema)
-  login(@ZodBody(loginSchema) body: z.output<typeof loginSchema>, @ReqCtx() req: AppRequest) {
-    return this.auth.login(body, clientInfo(req));
+  async login(@ZodBody(loginSchema) body: z.output<typeof loginSchema>, @ReqCtx() req: AppRequest, @Res({ passthrough: true }) res: Response) {
+    return deliverTokens(req, res, this.config, await this.auth.login(body, clientInfo(req)));
   }
 
   @Post('mfa/verify')
   @Public()
   @AuthRateLimit()
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Complete sign-in with a TOTP code' })
+  @ApiOperation({ summary: 'Complete sign-in with a TOTP code or a one-time recovery code' })
   @ApiZodBody(mfaLoginSchema)
-  mfaVerify(@ZodBody(mfaLoginSchema) body: z.output<typeof mfaLoginSchema>, @ReqCtx() req: AppRequest) {
-    return this.auth.completeMfaLogin(body.challengeToken, body.code, clientInfo(req));
+  async mfaVerify(@ZodBody(mfaLoginSchema) body: z.output<typeof mfaLoginSchema>, @ReqCtx() req: AppRequest, @Res({ passthrough: true }) res: Response) {
+    return deliverTokens(req, res, this.config, await this.auth.completeMfaLogin(body.challengeToken, body.code, clientInfo(req), body.recoveryCode));
   }
 
   @Post('refresh')
   @Public()
-  @AuthRateLimit()
+  // Default rate limit, not the sign-in one: the website refreshes on each page load, and a
+  // refresh token is a 256-bit random value that cannot be guessed.
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Rotate the refresh token and get a new access token' })
+  @ApiOperation({ summary: 'Rotate the refresh token and get a new access token (body token, or the website cookie with X-Lumio-Session: cookie)' })
   @ApiZodBody(refreshSchema)
-  refresh(@ZodBody(refreshSchema) body: z.output<typeof refreshSchema>, @ReqCtx() req: AppRequest) {
-    return this.sessions.refresh(body.refreshToken, clientInfo(req));
+  async refresh(@ZodBody(refreshSchema) body: z.output<typeof refreshSchema>, @ReqCtx() req: AppRequest, @Res({ passthrough: true }) res: Response) {
+    if (wantsCookie(req) && !body.refreshToken) {
+      assertWebsiteOrigin(req, this.config);
+      const token = readSessionCookie(req);
+      if (!token) throw Errors.unauthorized('Your session has ended. Please sign in again.', 'AUTH_REFRESH_INVALID');
+      try {
+        return deliverTokens(req, res, this.config, await this.sessions.refresh(token, clientInfo(req)));
+      } catch (e) {
+        clearSessionCookie(res, this.config);
+        throw e;
+      }
+    }
+    if (!body.refreshToken) throw Errors.badRequest('refreshToken is required', 'VALIDATION_FAILED');
+    return deliverTokens(req, res, this.config, await this.sessions.refresh(body.refreshToken, clientInfo(req)));
   }
 
   @Post('register')
@@ -138,7 +156,8 @@ export class AuthController {
   @AllowMfaPending()
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiBearerAuth()
-  async logout(@CurrentAuth() auth: AuthContext, @ReqCtx() req: AppRequest) {
+  async logout(@CurrentAuth() auth: AuthContext, @ReqCtx() req: AppRequest, @Res({ passthrough: true }) res: Response) {
+    clearSessionCookie(res, this.config);
     await this.sessions.revokeSession(auth.sessionId, 'LOGOUT');
     await this.audit.record({ actorType: 'USER', actorUserId: auth.userId, action: 'auth.logout', entityType: 'Session', entityId: auth.sessionId, ...clientInfo(req) });
   }
@@ -148,7 +167,8 @@ export class AuthController {
   @AllowMfaPending()
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
-  async logoutAll(@CurrentAuth() auth: AuthContext, @ReqCtx() req: AppRequest) {
+  async logoutAll(@CurrentAuth() auth: AuthContext, @ReqCtx() req: AppRequest, @Res({ passthrough: true }) res: Response) {
+    clearSessionCookie(res, this.config);
     const revoked = await this.sessions.revokeAllForUser(auth.userId, 'LOGOUT_ALL');
     await this.audit.record({ actorType: 'USER', actorUserId: auth.userId, action: 'auth.logout_all', entityType: 'User', entityId: auth.userId, metadata: { revoked }, ...clientInfo(req) });
     return { revoked };
@@ -195,11 +215,23 @@ export class AuthController {
   @Authenticated()
   @AllowMfaPending()
   @AuthRateLimit()
-  @HttpCode(HttpStatus.NO_CONTENT)
+  @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
+  @ApiOperation({ summary: 'Confirm two-factor setup; returns 10 one-time recovery codes, shown only this once' })
   @ApiZodBody(mfaEnableSchema)
-  async mfaEnable(@CurrentAuth() auth: AuthContext, @ZodBody(mfaEnableSchema) body: z.output<typeof mfaEnableSchema>, @ReqCtx() req: AppRequest) {
-    await this.mfa.confirmEnrollment(auth.userId, body.code, clientInfo(req));
+  mfaEnable(@CurrentAuth() auth: AuthContext, @ZodBody(mfaEnableSchema) body: z.output<typeof mfaEnableSchema>, @ReqCtx() req: AppRequest) {
+    return this.mfa.confirmEnrollment(auth.userId, body.code, clientInfo(req));
+  }
+
+  @Post('mfa/recovery-codes')
+  @Authenticated()
+  @AuthRateLimit()
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Replace the recovery codes (needs a current authenticator code); old codes stop working' })
+  @ApiZodBody(mfaRecoveryRegenerateSchema)
+  mfaRecoveryCodes(@CurrentAuth() auth: AuthContext, @ZodBody(mfaRecoveryRegenerateSchema) body: z.output<typeof mfaRecoveryRegenerateSchema>, @ReqCtx() req: AppRequest) {
+    return this.mfa.regenerateRecoveryCodes(auth.userId, body.code, clientInfo(req));
   }
 
   @Post('mfa/disable')

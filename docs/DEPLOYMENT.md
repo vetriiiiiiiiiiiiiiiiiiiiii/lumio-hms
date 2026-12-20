@@ -74,19 +74,29 @@ Publish a new version:
 ```bash
 git tag v0.2.1 && git push origin v0.2.1     # or run "Release hospital app" from the Actions tab
 ```
-Installed apps check for a newer release at start and every 6 hours and show
-"Version X available — download" in the header (desktop: the release page; Android: the APK).
+Installed apps check for a newer release at start and every 6 hours. Signed desktop builds
+download it silently; unsigned builds and Android show "Version X available — download".
 Bump `apps/hospital-app/package.json` `version` before tagging so the check compares correctly.
 
-Prototype builds are **not code-signed**:
-* **Windows:** SmartScreen asks you to click "More info → Run anyway".
-* **macOS:** on first launch, right-click → Open (or System Settings → Privacy & Security → Open Anyway).
-* **Android:** allow installing from the browser.
+Builds are **unsigned until you add signing secrets**; the release workflow then signs on its own
+(GitHub → Settings → Secrets and variables → Actions):
 
-For a pilot you need:
-* Windows: an EV/OV code-signing certificate.
-* macOS: an Apple Developer ID plus notarization (`CSC_LINK`, `APPLE_ID`... secrets).
-* Android: a release keystore.
+| Platform | Secrets | What you need first |
+|---|---|---|
+| Windows | `WIN_CSC_LINK` (base64 of the .pfx), `WIN_CSC_KEY_PASSWORD` | An OV or EV code-signing certificate (EV certificates on a USB token or cloud HSM need a cloud signing service instead of a .pfx) |
+| macOS | `MAC_CSC_LINK` (base64 of the Developer ID Application .p12), `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | Apple Developer Program membership |
+| Android | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | A release keystore (`keytool -genkeypair -v -keystore lumio-release.keystore -alias lumio -keyalg RSA -keysize 4096 -validity 10000`). **Keep it forever**: Android only installs updates signed with the same key |
+
+Make the base64 values with `base64 -i file.p12 | pbcopy` (macOS) or `base64 -w0 file.pfx` (Linux).
+
+* **Signed desktop builds update silently**: they download the new version in the background
+  (`electron-updater`, reading `latest.yml` / `latest-mac.yml` from the release) and show
+  "Version X ready — restart to update". macOS also gets the hardened runtime and notarization.
+* **Unsigned builds** (no secrets) behave as before: SmartScreen "More info → Run anyway",
+  macOS right-click → Open, and new versions are offered as a download.
+* **Switching Android from debug to release signing** changes the signature: devices with the
+  prototype APK must uninstall it once before installing the signed one.
+* The release notes show which platforms were signed.
 
 ## Backups
 Backups are encrypted to a GPG public key; keep the private key **off the server** (for example on

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { MeResponse } from '@lumio/types';
-import { api, ApiError, getSession, setSession } from './api';
+import { api, ApiError, ensureSession, setAccessToken } from './api';
 
 export interface PatientProfile {
   id: string;
@@ -35,7 +35,7 @@ export function usePatient() {
   const [error, setError] = useState<unknown>(null);
 
   const load = useCallback(async () => {
-    if (!getSession()) {
+    if (!(await ensureSession())) {
       window.location.replace('/patient/login');
       return;
     }
@@ -45,7 +45,7 @@ export function usePatient() {
       setProfile(p);
     } catch (e) {
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
-        setSession(null);
+        setAccessToken(null);
         window.location.replace('/patient/login');
         return;
       }
@@ -64,7 +64,7 @@ export async function signOut(everywhere = false) {
   try {
     await api(everywhere ? '/auth/logout-all' : '/auth/logout', { method: 'POST' });
   } finally {
-    setSession(null);
+    setAccessToken(null);
     window.location.replace('/patient/login');
   }
 }

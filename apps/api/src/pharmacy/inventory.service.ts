@@ -15,6 +15,7 @@ import type {
 import { AuditService } from '../audit/audit.service';
 import { Errors } from '../common/http/app-exception';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { acrossOrganization } from '../common/prisma/scope-helpers';
 import { clinicalEvent } from '../clinical/events';
 import { has, num, requireAny, requireStaff, type ClinicalCtx, type Db, type Tx } from '../clinical/context';
 import { localDate } from '../scheduling/time';
@@ -144,13 +145,15 @@ export class InventoryService {
 
   /** This hospital's warehouses, plus (for transfers) the other hospitals' warehouses in the organization. */
   async warehouses(ctx: ClinicalCtx) {
-    requireAny(ctx, 'inventory.read', 'inventory.manage', 'pharmacy.prescription.read');
-    const rows = await this.prisma.warehouse.findMany({
-      where: { isActive: true, hospital: { organizationId: ctx.scope.organizationId, status: 'ACTIVE' } },
-      include: { hospital: { select: { id: true, name: true } } },
-      orderBy: [{ hospital: { name: 'asc' } }, { name: 'asc' }],
+    return acrossOrganization(this.prisma, ctx.scope.organizationId, async () => {
+      requireAny(ctx, 'inventory.read', 'inventory.manage', 'pharmacy.prescription.read');
+      const rows = await this.prisma.warehouse.findMany({
+        where: { isActive: true, hospital: { organizationId: ctx.scope.organizationId, status: 'ACTIVE' } },
+        include: { hospital: { select: { id: true, name: true } } },
+        orderBy: [{ hospital: { name: 'asc' } }, { name: 'asc' }],
+      });
+      return rows.map((w) => ({ id: w.id, code: w.code, name: w.name, type: w.type, hospital: w.hospital, mine: w.hospitalId === ctx.scope.hospitalId }));
     });
-    return rows.map((w) => ({ id: w.id, code: w.code, name: w.name, type: w.type, hospital: w.hospital, mine: w.hospitalId === ctx.scope.hospitalId }));
   }
 
   private async ownWarehouse(db: Db, ctx: ClinicalCtx, id: string) {
@@ -400,139 +403,153 @@ export class InventoryService {
   }
 
   async listTransfers(ctx: ClinicalCtx, q: TransferQuery) {
-    requireAny(ctx, 'inventory.read', 'inventory.manage');
-    const h = ctx.scope.hospitalId;
-    const dir = q.direction === 'out' ? { fromHospitalId: h } : q.direction === 'in' ? { toHospitalId: h } : { OR: [{ fromHospitalId: h }, { toHospitalId: h }] };
-    const status = q.status === 'open' ? { status: { in: ['REQUESTED', 'APPROVED', 'DISPATCHED'] as const } } : q.status === 'all' ? {} : { status: q.status };
-    const rows = await this.prisma.stockTransfer.findMany({ where: { ...dir, ...(status as object) }, include: TRANSFER_INCLUDE, orderBy: { requestedAt: 'desc' }, take: 100 });
-    return rows.map((t) => this.transferView(t, h));
+    return acrossOrganization(this.prisma, ctx.scope.organizationId, async () => {
+      requireAny(ctx, 'inventory.read', 'inventory.manage');
+      const h = ctx.scope.hospitalId;
+      const dir = q.direction === 'out' ? { fromHospitalId: h } : q.direction === 'in' ? { toHospitalId: h } : { OR: [{ fromHospitalId: h }, { toHospitalId: h }] };
+      const status = q.status === 'open' ? { status: { in: ['REQUESTED', 'APPROVED', 'DISPATCHED'] as const } } : q.status === 'all' ? {} : { status: q.status };
+      const rows = await this.prisma.stockTransfer.findMany({ where: { ...dir, ...(status as object) }, include: TRANSFER_INCLUDE, orderBy: { requestedAt: 'desc' }, take: 100 });
+      return rows.map((t) => this.transferView(t, h));
+    });
   }
 
   async getTransfer(ctx: ClinicalCtx, id: string) {
-    requireAny(ctx, 'inventory.read', 'inventory.manage');
-    return this.transferView(await this.loadTransfer(this.prisma, ctx, id), ctx.scope.hospitalId);
+    return acrossOrganization(this.prisma, ctx.scope.organizationId, async () => {
+      requireAny(ctx, 'inventory.read', 'inventory.manage');
+      return this.transferView(await this.loadTransfer(this.prisma, ctx, id), ctx.scope.hospitalId);
+    });
   }
 
   async createTransfer(ctx: ClinicalCtx, input: StockTransferInput) {
-    requireAny(ctx, 'inventory.manage');
-    const staffId = requireStaff(ctx);
-    const hospitalId = ctx.scope.hospitalId;
-    if (input.fromWarehouseId === input.toWarehouseId) throw Errors.badRequest('Choose a different destination warehouse', 'SAME_WAREHOUSE');
-    const today = await hospitalToday(this.prisma, hospitalId);
-    return this.prisma.$transaction(async (tx) => {
-      const from = await this.ownWarehouse(tx, ctx, input.fromWarehouseId);
-      const to = await tx.warehouse.findFirst({ where: { id: input.toWarehouseId, isActive: true, hospital: { organizationId: ctx.scope.organizationId, status: 'ACTIVE' } } });
-      if (!to) throw Errors.badRequest('The destination must be an active warehouse of this organization', 'WAREHOUSE_NOT_FOUND');
-      const balances = await tx.stockBalance.findMany({ where: { warehouseId: from.id, batchId: { in: input.items.map((i) => i.batchId) } }, include: { batch: true } });
-      for (const [n, item] of input.items.entries()) {
-        const b = balances.find((x) => x.batchId === item.batchId);
-        if (!b || b.batch.hospitalId !== hospitalId) throw Errors.badRequest('This batch is not in the source warehouse', 'BATCH_NOT_IN_WAREHOUSE', [{ path: `items.${n}.batchId`, message: 'Not in warehouse' }]);
-        if (isExpired(b.batch.expiryDate, today)) throw Errors.conflict('Expired stock cannot be transferred; write it off instead', 'BATCH_EXPIRED');
-        if (b.quantity - b.reserved < item.quantity) throw Errors.conflict(`Only ${b.quantity - b.reserved} free units of batch ${b.batch.batchNumber}`, 'INSUFFICIENT_STOCK');
-      }
-      const transferNumber = await nextReadableId(tx, 'STOCK_TRANSFER');
-      const t = await tx.stockTransfer.create({
-        data: {
-          transferNumber,
-          fromHospitalId: hospitalId,
-          fromWarehouseId: from.id,
-          toHospitalId: to.hospitalId,
-          toWarehouseId: to.id,
-          reason: input.reason ?? null,
-          requestedById: staffId,
-          items: { create: input.items.map((i) => ({ sourceBatchId: i.batchId, quantity: i.quantity, medicineId: balances.find((b) => b.batchId === i.batchId)!.batch.medicineId })) },
-        },
+    return acrossOrganization(this.prisma, ctx.scope.organizationId, async () => {
+      requireAny(ctx, 'inventory.manage');
+      const staffId = requireStaff(ctx);
+      const hospitalId = ctx.scope.hospitalId;
+      if (input.fromWarehouseId === input.toWarehouseId) throw Errors.badRequest('Choose a different destination warehouse', 'SAME_WAREHOUSE');
+      const today = await hospitalToday(this.prisma, hospitalId);
+      return this.prisma.$transaction(async (tx) => {
+        const from = await this.ownWarehouse(tx, ctx, input.fromWarehouseId);
+        const to = await tx.warehouse.findFirst({ where: { id: input.toWarehouseId, isActive: true, hospital: { organizationId: ctx.scope.organizationId, status: 'ACTIVE' } } });
+        if (!to) throw Errors.badRequest('The destination must be an active warehouse of this organization', 'WAREHOUSE_NOT_FOUND');
+        const balances = await tx.stockBalance.findMany({ where: { warehouseId: from.id, batchId: { in: input.items.map((i) => i.batchId) } }, include: { batch: true } });
+        for (const [n, item] of input.items.entries()) {
+          const b = balances.find((x) => x.batchId === item.batchId);
+          if (!b || b.batch.hospitalId !== hospitalId) throw Errors.badRequest('This batch is not in the source warehouse', 'BATCH_NOT_IN_WAREHOUSE', [{ path: `items.${n}.batchId`, message: 'Not in warehouse' }]);
+          if (isExpired(b.batch.expiryDate, today)) throw Errors.conflict('Expired stock cannot be transferred; write it off instead', 'BATCH_EXPIRED');
+          if (b.quantity - b.reserved < item.quantity) throw Errors.conflict(`Only ${b.quantity - b.reserved} free units of batch ${b.batch.batchNumber}`, 'INSUFFICIENT_STOCK');
+        }
+        const transferNumber = await nextReadableId(tx, 'STOCK_TRANSFER');
+        const t = await tx.stockTransfer.create({
+          data: {
+            transferNumber,
+            fromHospitalId: hospitalId,
+            fromWarehouseId: from.id,
+            toHospitalId: to.hospitalId,
+            toWarehouseId: to.id,
+            reason: input.reason ?? null,
+            requestedById: staffId,
+            items: { create: input.items.map((i) => ({ sourceBatchId: i.batchId, quantity: i.quantity, medicineId: balances.find((b) => b.batchId === i.batchId)!.batch.medicineId })) },
+          },
+        });
+        await clinicalEvent(this.audit, tx, ctx, 'inventory.transfer.requested', 'StockTransfer', t.id, { transferNumber, toHospitalId: to.hospitalId, lines: input.items.length });
+        return this.transferView(await this.loadTransfer(tx, ctx, t.id), hospitalId);
       });
-      await clinicalEvent(this.audit, tx, ctx, 'inventory.transfer.requested', 'StockTransfer', t.id, { transferNumber, toHospitalId: to.hospitalId, lines: input.items.length });
-      return this.transferView(await this.loadTransfer(tx, ctx, t.id), hospitalId);
     });
   }
 
   async approveTransfer(ctx: ClinicalCtx, id: string) {
-    requireAny(ctx, 'inventory.transfer.approve');
-    const staffId = requireStaff(ctx);
-    return this.prisma.$transaction(async (tx) => {
-      const t = await this.loadTransfer(tx, ctx, id);
-      if (t.fromHospitalId !== ctx.scope.hospitalId) throw Errors.forbidden('Only the sending hospital approves a transfer', 'NOT_SENDING_HOSPITAL');
-      if (t.requestedById === staffId) throw Errors.forbidden('Someone other than the requester must approve', 'SELF_APPROVAL');
-      const n = await tx.stockTransfer.updateMany({ where: { id, status: 'REQUESTED' }, data: { status: 'APPROVED', approvedById: staffId, approvedAt: new Date() } });
-      if (n.count !== 1) throw Errors.conflict('Only a requested transfer can be approved', 'INVALID_STATUS_TRANSITION');
-      await clinicalEvent(this.audit, tx, ctx, 'inventory.transfer.approved', 'StockTransfer', id, { transferNumber: t.transferNumber });
-      return this.transferView(await this.loadTransfer(tx, ctx, id), ctx.scope.hospitalId);
+    return acrossOrganization(this.prisma, ctx.scope.organizationId, async () => {
+      requireAny(ctx, 'inventory.transfer.approve');
+      const staffId = requireStaff(ctx);
+      return this.prisma.$transaction(async (tx) => {
+        const t = await this.loadTransfer(tx, ctx, id);
+        if (t.fromHospitalId !== ctx.scope.hospitalId) throw Errors.forbidden('Only the sending hospital approves a transfer', 'NOT_SENDING_HOSPITAL');
+        if (t.requestedById === staffId) throw Errors.forbidden('Someone other than the requester must approve', 'SELF_APPROVAL');
+        const n = await tx.stockTransfer.updateMany({ where: { id, status: 'REQUESTED' }, data: { status: 'APPROVED', approvedById: staffId, approvedAt: new Date() } });
+        if (n.count !== 1) throw Errors.conflict('Only a requested transfer can be approved', 'INVALID_STATUS_TRANSITION');
+        await clinicalEvent(this.audit, tx, ctx, 'inventory.transfer.approved', 'StockTransfer', id, { transferNumber: t.transferNumber });
+        return this.transferView(await this.loadTransfer(tx, ctx, id), ctx.scope.hospitalId);
+      });
     });
   }
 
   async dispatchTransfer(ctx: ClinicalCtx, id: string) {
-    requireAny(ctx, 'inventory.manage');
-    const staffId = requireStaff(ctx);
-    const today = await hospitalToday(this.prisma, ctx.scope.hospitalId);
-    return this.prisma.$transaction(async (tx) => {
-      const t = await this.loadTransfer(tx, ctx, id);
-      if (t.fromHospitalId !== ctx.scope.hospitalId) throw Errors.forbidden('Only the sending hospital dispatches a transfer', 'NOT_SENDING_HOSPITAL');
-      const n = await tx.stockTransfer.updateMany({ where: { id, status: 'APPROVED' }, data: { status: 'DISPATCHED', dispatchedById: staffId, dispatchedAt: new Date() } });
-      if (n.count !== 1) throw Errors.conflict('Only an approved transfer can be dispatched', 'INVALID_STATUS_TRANSITION');
-      for (const i of t.items) {
-        if (isExpired(i.sourceBatch.expiryDate, today)) throw Errors.conflict(`Batch ${i.sourceBatch.batchNumber} has expired; cancel the transfer`, 'BATCH_EXPIRED');
-        await moveStock(tx, { hospitalId: t.fromHospitalId, warehouseId: t.fromWarehouseId, batchId: i.sourceBatchId, medicineId: i.medicineId, type: 'TRANSFER_OUT', quantity: -i.quantity, referenceType: 'StockTransfer', referenceId: t.id, staffId });
-      }
-      await clinicalEvent(this.audit, tx, ctx, 'inventory.transfer.dispatched', 'StockTransfer', id, { transferNumber: t.transferNumber });
-      return this.transferView(await this.loadTransfer(tx, ctx, id), ctx.scope.hospitalId);
+    return acrossOrganization(this.prisma, ctx.scope.organizationId, async () => {
+      requireAny(ctx, 'inventory.manage');
+      const staffId = requireStaff(ctx);
+      const today = await hospitalToday(this.prisma, ctx.scope.hospitalId);
+      return this.prisma.$transaction(async (tx) => {
+        const t = await this.loadTransfer(tx, ctx, id);
+        if (t.fromHospitalId !== ctx.scope.hospitalId) throw Errors.forbidden('Only the sending hospital dispatches a transfer', 'NOT_SENDING_HOSPITAL');
+        const n = await tx.stockTransfer.updateMany({ where: { id, status: 'APPROVED' }, data: { status: 'DISPATCHED', dispatchedById: staffId, dispatchedAt: new Date() } });
+        if (n.count !== 1) throw Errors.conflict('Only an approved transfer can be dispatched', 'INVALID_STATUS_TRANSITION');
+        for (const i of t.items) {
+          if (isExpired(i.sourceBatch.expiryDate, today)) throw Errors.conflict(`Batch ${i.sourceBatch.batchNumber} has expired; cancel the transfer`, 'BATCH_EXPIRED');
+          await moveStock(tx, { hospitalId: t.fromHospitalId, warehouseId: t.fromWarehouseId, batchId: i.sourceBatchId, medicineId: i.medicineId, type: 'TRANSFER_OUT', quantity: -i.quantity, referenceType: 'StockTransfer', referenceId: t.id, staffId });
+        }
+        await clinicalEvent(this.audit, tx, ctx, 'inventory.transfer.dispatched', 'StockTransfer', id, { transferNumber: t.transferNumber });
+        return this.transferView(await this.loadTransfer(tx, ctx, id), ctx.scope.hospitalId);
+      });
     });
   }
 
   /** Received by the destination hospital. Medicines are matched by catalogue code there. */
   async receiveTransfer(ctx: ClinicalCtx, id: string) {
-    requireAny(ctx, 'inventory.manage');
-    const staffId = requireStaff(ctx);
-    return this.prisma.$transaction(async (tx) => {
-      const t = await this.loadTransfer(tx, ctx, id);
-      if (t.toHospitalId !== ctx.scope.hospitalId) throw Errors.forbidden('Only the receiving hospital can receive this transfer', 'NOT_RECEIVING_HOSPITAL');
-      const n = await tx.stockTransfer.updateMany({ where: { id, status: 'DISPATCHED' }, data: { status: 'RECEIVED', receivedById: staffId, receivedAt: new Date() } });
-      if (n.count !== 1) throw Errors.conflict('Only a dispatched transfer can be received', 'INVALID_STATUS_TRANSITION');
-      const sameHospital = t.fromHospitalId === t.toHospitalId;
-      const missing: string[] = [];
-      const targets = new Map<string, string>();
-      if (!sameHospital) {
-        const codes = [...new Set(t.items.map((i) => i.medicine.code))];
-        const local = await tx.medicine.findMany({ where: { hospitalId: t.toHospitalId, code: { in: codes } } });
-        for (const c of codes) {
-          const m = local.find((x) => x.code === c);
-          if (m) targets.set(c, m.id);
-          else missing.push(c);
+    return acrossOrganization(this.prisma, ctx.scope.organizationId, async () => {
+      requireAny(ctx, 'inventory.manage');
+      const staffId = requireStaff(ctx);
+      return this.prisma.$transaction(async (tx) => {
+        const t = await this.loadTransfer(tx, ctx, id);
+        if (t.toHospitalId !== ctx.scope.hospitalId) throw Errors.forbidden('Only the receiving hospital can receive this transfer', 'NOT_RECEIVING_HOSPITAL');
+        const n = await tx.stockTransfer.updateMany({ where: { id, status: 'DISPATCHED' }, data: { status: 'RECEIVED', receivedById: staffId, receivedAt: new Date() } });
+        if (n.count !== 1) throw Errors.conflict('Only a dispatched transfer can be received', 'INVALID_STATUS_TRANSITION');
+        const sameHospital = t.fromHospitalId === t.toHospitalId;
+        const missing: string[] = [];
+        const targets = new Map<string, string>();
+        if (!sameHospital) {
+          const codes = [...new Set(t.items.map((i) => i.medicine.code))];
+          const local = await tx.medicine.findMany({ where: { hospitalId: t.toHospitalId, code: { in: codes } } });
+          for (const c of codes) {
+            const m = local.find((x) => x.code === c);
+            if (m) targets.set(c, m.id);
+            else missing.push(c);
+          }
+          if (missing.length) throw Errors.conflict(`Add these medicines to this hospital's catalogue first: ${missing.join(', ')}`, 'MEDICINE_NOT_IN_CATALOGUE');
         }
-        if (missing.length) throw Errors.conflict(`Add these medicines to this hospital's catalogue first: ${missing.join(', ')}`, 'MEDICINE_NOT_IN_CATALOGUE');
-      }
-      for (const i of t.items) {
-        const batch = sameHospital
-          ? i.sourceBatch
-          : await this.findOrCreateBatch(tx, {
-              hospitalId: t.toHospitalId,
-              medicineId: targets.get(i.medicine.code)!,
-              batchNumber: i.sourceBatch.batchNumber,
-              expiryDate: dateStr(i.sourceBatch.expiryDate),
-              purchasePrice: Number(i.sourceBatch.purchasePrice),
-              sellingPrice: Number(i.sourceBatch.sellingPrice),
-              supplierId: null,
-              path: 'items',
-            });
-        await moveStock(tx, { hospitalId: t.toHospitalId, warehouseId: t.toWarehouseId, batchId: batch.id, medicineId: batch.medicineId, type: 'TRANSFER_IN', quantity: i.quantity, referenceType: 'StockTransfer', referenceId: t.id, staffId });
-        await tx.stockTransferItem.update({ where: { id: i.id }, data: { receivedBatchId: batch.id } });
-      }
-      await clinicalEvent(this.audit, tx, ctx, 'inventory.transfer.received', 'StockTransfer', id, { transferNumber: t.transferNumber, fromHospitalId: t.fromHospitalId });
-      return this.transferView(await this.loadTransfer(tx, ctx, id), ctx.scope.hospitalId);
+        for (const i of t.items) {
+          const batch = sameHospital
+            ? i.sourceBatch
+            : await this.findOrCreateBatch(tx, {
+                hospitalId: t.toHospitalId,
+                medicineId: targets.get(i.medicine.code)!,
+                batchNumber: i.sourceBatch.batchNumber,
+                expiryDate: dateStr(i.sourceBatch.expiryDate),
+                purchasePrice: Number(i.sourceBatch.purchasePrice),
+                sellingPrice: Number(i.sourceBatch.sellingPrice),
+                supplierId: null,
+                path: 'items',
+              });
+          await moveStock(tx, { hospitalId: t.toHospitalId, warehouseId: t.toWarehouseId, batchId: batch.id, medicineId: batch.medicineId, type: 'TRANSFER_IN', quantity: i.quantity, referenceType: 'StockTransfer', referenceId: t.id, staffId });
+          await tx.stockTransferItem.update({ where: { id: i.id }, data: { receivedBatchId: batch.id } });
+        }
+        await clinicalEvent(this.audit, tx, ctx, 'inventory.transfer.received', 'StockTransfer', id, { transferNumber: t.transferNumber, fromHospitalId: t.fromHospitalId });
+        return this.transferView(await this.loadTransfer(tx, ctx, id), ctx.scope.hospitalId);
+      });
     });
   }
 
   async cancelTransfer(ctx: ClinicalCtx, id: string, reason: string) {
-    requireAny(ctx, 'inventory.manage');
-    const staffId = requireStaff(ctx);
-    return this.prisma.$transaction(async (tx) => {
-      const t = await this.loadTransfer(tx, ctx, id);
-      if (t.fromHospitalId !== ctx.scope.hospitalId) throw Errors.forbidden('Only the sending hospital can cancel a transfer', 'NOT_SENDING_HOSPITAL');
-      const n = await tx.stockTransfer.updateMany({ where: { id, status: { in: ['REQUESTED', 'APPROVED'] } }, data: { status: 'CANCELLED', cancelledById: staffId, cancelledAt: new Date(), cancelReason: reason } });
-      if (n.count !== 1) throw Errors.conflict('A dispatched transfer cannot be cancelled', 'INVALID_STATUS_TRANSITION');
-      await clinicalEvent(this.audit, tx, ctx, 'inventory.transfer.cancelled', 'StockTransfer', id, { transferNumber: t.transferNumber });
-      return this.transferView(await this.loadTransfer(tx, ctx, id), ctx.scope.hospitalId);
+    return acrossOrganization(this.prisma, ctx.scope.organizationId, async () => {
+      requireAny(ctx, 'inventory.manage');
+      const staffId = requireStaff(ctx);
+      return this.prisma.$transaction(async (tx) => {
+        const t = await this.loadTransfer(tx, ctx, id);
+        if (t.fromHospitalId !== ctx.scope.hospitalId) throw Errors.forbidden('Only the sending hospital can cancel a transfer', 'NOT_SENDING_HOSPITAL');
+        const n = await tx.stockTransfer.updateMany({ where: { id, status: { in: ['REQUESTED', 'APPROVED'] } }, data: { status: 'CANCELLED', cancelledById: staffId, cancelledAt: new Date(), cancelReason: reason } });
+        if (n.count !== 1) throw Errors.conflict('A dispatched transfer cannot be cancelled', 'INVALID_STATUS_TRANSITION');
+        await clinicalEvent(this.audit, tx, ctx, 'inventory.transfer.cancelled', 'StockTransfer', id, { transferNumber: t.transferNumber });
+        return this.transferView(await this.loadTransfer(tx, ctx, id), ctx.scope.hospitalId);
+      });
     });
   }
 }

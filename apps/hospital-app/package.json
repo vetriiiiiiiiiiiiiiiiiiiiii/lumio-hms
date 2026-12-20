@@ -12,12 +12,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "lint": "eslint src electron",
     "electron": "electron .",
-    "dist:mac": "electron-builder --mac --universal --publish never",
-    "dist:win": "electron-builder --win --x64 --publish never",
+    "dist:mac": "electron-builder --config electron-builder.config.cjs --mac --universal --publish never",
+    "dist:win": "electron-builder --config electron-builder.config.cjs --win --x64 --publish never",
     "android:sync": "cap sync android",
-    "test": "tsc -p tsconfig.electron.json && node --test test/update.test.mjs"
+    "test": "tsc -p tsconfig.electron.json && node --test test/update.test.mjs test/auto-update.test.mjs test/builder-config.test.mjs"
   },
   "dependencies": {
+    "electron-updater": "6.8.11",
     "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
@@ -42,54 +43,5 @@
     "typescript": "5.9.3",
     "vite": "7.3.8",
     "zod": "^4.1.12"
-  },
-  "build": {
-    "appId": "store.lumiodigital.hms",
-    "productName": "Lumio HMS",
-    "copyright": "\u00a9 Lumio Digital Enterprises",
-    "directories": {
-      "output": "release",
-      "buildResources": "build"
-    },
-    "files": [
-      "dist/**",
-      "dist-electron/**",
-      "package.json"
-    ],
-    "asar": true,
-    "mac": {
-      "category": "public.app-category.medical",
-      "target": [
-        {
-          "target": "dmg"
-        }
-      ],
-      "artifactName": "Lumio-HMS.${ext}",
-      "identity": "-",
-      "hardenedRuntime": false,
-      "notarize": false
-    },
-    "dmg": {
-      "title": "Lumio HMS"
-    },
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
-      "artifactName": "Lumio-HMS-Setup.${ext}",
-      "signAndEditExecutable": true
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "shortcutName": "Lumio HMS"
-    }
   }
 }

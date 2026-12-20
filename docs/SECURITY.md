@@ -18,6 +18,22 @@
 | Account enumeration | `forgot-password` always returns 202. Login errors are generic. |
 | Tokens by email | Password-reset/verification tokens are random, stored hashed, single-use, expire (30 min / 24 h). Password reset revokes all sessions. |
 
+* **Two-factor recovery**: 10 one-time recovery codes (50 bits each, shown once, stored as HMAC-SHA256
+  keyed with the field-encryption key; a database trigger stops a used code being reused or
+  rewritten). New codes need a current authenticator code. Wrong codes count towards the account
+  lock, and failures are cleared only after the second step succeeds (previously a correct password
+  reset the counter, allowing unlimited code guesses one sign-in at a time — fixed).
+* **Admin-assisted two-factor reset** (`staff.mfa.reset`, hospital admins): only for people whose
+  access is limited to that hospital and whose administrative permissions the admin holds; needs a
+  reason (how identity was checked), ends all sessions, emails the person, audited. Everyone else
+  (multi-hospital, organization or platform accounts) is reset by a Lumio platform admin. Patients
+  are never reset this way. Privileged roles must set two-factor up again at the next sign-in.
+* **Patient website sessions**: the refresh token is in an HttpOnly, SameSite=Strict, Secure cookie
+  scoped to `/api/v1/auth`; the 15-minute access token lives only in page memory; nothing is in browser
+  storage. Cookie refresh requires the `X-Lumio-Session: cookie` header (forces a CORS preflight) and
+  the website's own Origin. Tabs refresh one at a time (Web Locks) because refresh tokens are
+  single-use with theft detection.
+
 ## 2. Authorization
 * Permissions are granular (`patient.register`, `lab.result.verify` …). Roles are bundles of permissions.
   The source of truth is `@lumio/permissions` → seeded to the DB.
@@ -43,6 +59,16 @@
     can only end. Access stops at `expiresAt`; a job marks the row EXPIRED each minute.
 * Platform accounts can be disabled by `platform.users.manage` (not your own; the last active super
   admin cannot be disabled). Disabling ends every session at once.
+* **Row-level security (defence in depth)**: 49 hospital tables have a PostgreSQL policy. Every
+  query of a hospital-scoped request runs with `lumio.hospital_ids` set (transaction-local) to that
+  hospital, so even a query that forgets its `hospitalId` filter cannot read or write another
+  hospital's rows. Deliberate cross-hospital work widens the scope explicitly (`dbScope.widen`):
+  consented records and timeline, inter-hospital stock transfers (organization's hospitals), patient
+  merges. Shared by design: allergies (safety), staff and role tables, audit log, outbox,
+  notifications, consents, merge requests. The database role must not be a superuser or BYPASSRLS
+  (production uses the ordinary owner role with FORCE; `/health/ready` reports
+  `rowLevelSecurity: enforced|bypassed` and is `degraded` in production if bypassed). Requests that
+  are not hospital-scoped (patient self-service, platform, jobs) are not restricted by RLS.
 * Frontend hiding of buttons is cosmetic only. Every endpoint enforces authentication, permission
   and hospital scope on the server.
 
@@ -59,13 +85,15 @@
 * Encryption at rest: disk/volume encryption on the VPS and storage provider. Field-level AES-GCM
   for high-risk secrets (MFA). Further field encryption is reviewed per module.
 
-## 4. Desktop (Phase 8)
+## 4. Desktop (Phase 8, signing-ready)
 `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, content from a private `app://`
 origin, navigation and new windows locked to it, all device permissions denied, CSP, no secrets or
 DB credentials in the bundle. The preload exposes four calls only — print, save as PDF, check for an
 update, open the release page — and the main process answers them only for its own page.
-Updates: the app checks the GitHub latest release and offers a download; it does not install code
-silently. Silent auto-install (electron-updater) needs code-signed builds and is a pilot task.
+Updates: signed builds install updates silently through electron-updater (macOS checks the Apple
+signature; on Windows the updater checks the new installer has the same publisher). Unsigned builds
+only offer a download. The packaged app knows it is signed from `lumioSigned` in its package.json,
+set by the release workflow.
 
 ## 5. AI voice
 The AI uses only allow-listed backend tools with Zod-validated input. It has no database access.
@@ -93,8 +121,6 @@ transcripts require consent and have retention limits.
 ## 7. Still to do before handling real patient data
 * **Independent penetration test** and a review by someone qualified in Indian data-protection and
   clinical-records requirements. Nothing here is a claim of legal compliance.
-* Code-signed installers and silent auto-update.
-* Patient portal session in HttpOnly cookies instead of browser storage.
-* MFA recovery codes and an admin-assisted MFA reset; WebAuthn for privileged users.
-* Row-level security in PostgreSQL as defence in depth.
+* Buy the code-signing certificates and add the secrets (the pipeline is ready).
+* WebAuthn / passkeys for privileged users.
 * Off-site backup copies and a key-custody procedure for the backup private key.

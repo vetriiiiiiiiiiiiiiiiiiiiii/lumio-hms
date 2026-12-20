@@ -8,6 +8,7 @@ export function SignIn({ onSignedIn, sessionEnded }: { onSignedIn: () => Promise
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
+  const [useRecovery, setUseRecovery] = useState(false);
   const [challenge, setChallenge] = useState('');
   const [server, setServerInput] = useState(getServer());
   const [online, setOnline] = useState<boolean | null>(null);
@@ -22,6 +23,7 @@ export function SignIn({ onSignedIn, sessionEnded }: { onSignedIn: () => Promise
     if (res.mfaRequired) {
       setChallenge(res.challengeToken);
       setCode('');
+      setUseRecovery(false);
       setStep('mfa');
       return;
     }
@@ -41,7 +43,7 @@ export function SignIn({ onSignedIn, sessionEnded }: { onSignedIn: () => Promise
     setError(null);
     try {
       if (step === 'credentials') await complete(await api<LoginResponse>('/auth/login', { body: { email, password }, auth: false }));
-      else if (step === 'mfa') await complete(await api<LoginResponse>('/auth/mfa/verify', { body: { challengeToken: challenge, code }, auth: false }));
+      else if (step === 'mfa') await complete(await api<LoginResponse>('/auth/mfa/verify', { body: useRecovery ? { challengeToken: challenge, recoveryCode: code } : { challengeToken: challenge, code }, auth: false }));
       else {
         const url = server.trim();
         if (!/^https?:\/\/[^\s/]+/.test(url)) throw new Error('Enter a full address, for example https://hms.lumiodigital.store');
@@ -72,7 +74,7 @@ export function SignIn({ onSignedIn, sessionEnded }: { onSignedIn: () => Promise
             {step === 'mfa' ? 'Two-factor authentication' : step === 'server' ? 'Server address' : 'Sign in'}
           </h2>
           <p className="mt-1 text-sm text-muted">
-            {step === 'mfa' ? 'Enter the 6-digit code from your authenticator app.' : step === 'server' ? 'Only change this if your administrator asks you to.' : 'Use the work account your hospital created for you.'}
+            {step === 'mfa' ? (useRecovery ? 'Enter one of the recovery codes you saved when you set up two-factor sign-in. Each works once.' : 'Enter the 6-digit code from your authenticator app.') : step === 'server' ? 'Only change this if your administrator asks you to.' : 'Use the work account your hospital created for you.'}
           </p>
           {sessionEnded && step === 'credentials' ? <p className="mt-4 rounded-md bg-warning/10 px-3 py-2 text-sm text-navy">Your session ended. Please sign in again.</p> : null}
           <form className="mt-6 space-y-4" onSubmit={submit} noValidate>
@@ -83,7 +85,17 @@ export function SignIn({ onSignedIn, sessionEnded }: { onSignedIn: () => Promise
                 <Field label="Password" name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
               </>
             ) : step === 'mfa' ? (
-              <Field label="Authentication code" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} autoFocus required />
+              <>
+                {useRecovery ? (
+                  <Field key="recovery" label="Recovery code" name="recoveryCode" autoComplete="off" spellCheck={false} maxLength={14} placeholder="abcde-12345" value={code} onChange={(e) => setCode(e.target.value)} autoFocus required />
+                ) : (
+                  <Field key="totp" label="Authentication code" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} autoFocus required />
+                )}
+                <button type="button" className="text-sm text-primary hover:underline" onClick={() => { setUseRecovery(!useRecovery); setCode(''); setError(null); }}>
+                  {useRecovery ? 'Use the authenticator app instead' : 'Lost your phone? Use a recovery code'}
+                </button>
+                {useRecovery ? <p className="text-xs text-muted">No codes either? Ask your hospital administrator to reset two-factor sign-in for you.</p> : null}
+              </>
             ) : (
               <Field label="Server" name="server" value={server} onChange={(e) => setServerInput(e.target.value)} hint={`Default: ${defaultServer}`} autoFocus />
             )}

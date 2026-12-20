@@ -4,13 +4,14 @@ import { useState } from 'react';
 import type { LoginResponse, MeResponse } from '@lumio/types';
 import { AuthShell } from '@/components/auth-shell';
 import { Field, FormError } from '@/components/form';
-import { api, ApiError, setSession } from '@/lib/api';
+import { api, ApiError, setAccessToken } from '@/lib/api';
 
 export default function PatientLoginPage() {
   const [step, setStep] = useState<'credentials' | 'mfa' | 'forgot' | 'forgot-sent'>('credentials');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
+  const [useRecovery, setUseRecovery] = useState(false);
   const [challenge, setChallenge] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -21,11 +22,11 @@ export default function PatientLoginPage() {
       setStep('mfa');
       return;
     }
-    setSession({ accessToken: res.accessToken, refreshToken: res.refreshToken, expiresIn: res.expiresIn, tokenType: 'Bearer' });
+    setAccessToken(res.accessToken);
     const me = await api<MeResponse>('/auth/me');
     if (me.userType !== 'PATIENT') {
       await api('/auth/logout', { method: 'POST' }).catch(() => undefined);
-      setSession(null);
+      setAccessToken(null);
       throw new ApiError(403, 'STAFF_ACCOUNT', 'This is a hospital staff account. Please use the Lumio HMS hospital app.');
     }
     window.location.replace('/patient');
@@ -37,7 +38,7 @@ export default function PatientLoginPage() {
     setError(null);
     try {
       if (step === 'credentials') await finish(await api<LoginResponse>('/auth/login', { body: { email, password }, auth: false }));
-      else if (step === 'mfa') await finish(await api<LoginResponse>('/auth/mfa/verify', { body: { challengeToken: challenge, code }, auth: false }));
+      else if (step === 'mfa') await finish(await api<LoginResponse>('/auth/mfa/verify', { body: useRecovery ? { challengeToken: challenge, recoveryCode: code } : { challengeToken: challenge, code }, auth: false }));
       else if (step === 'forgot') {
         await api('/auth/password/forgot', { body: { email }, auth: false });
         setStep('forgot-sent');
@@ -60,13 +61,22 @@ export default function PatientLoginPage() {
   return (
     <AuthShell
       title={step === 'mfa' ? 'Two-factor authentication' : step === 'forgot' ? 'Reset your password' : 'Sign in to the patient portal'}
-      subtitle={step === 'mfa' ? 'Enter the 6-digit code from your authenticator app.' : step === 'forgot' ? 'We will email you a reset link.' : undefined}
+      subtitle={step === 'mfa' ? (useRecovery ? 'Enter one of your saved recovery codes. Each works once.' : 'Enter the 6-digit code from your authenticator app.') : step === 'forgot' ? 'We will email you a reset link.' : undefined}
       aside={step === 'credentials' ? <>New to Lumio? <a href="/patient/register" className="font-semibold text-primary hover:underline">Create an account</a></> : null}
     >
       <form method="post" onSubmit={submit} className="space-y-4" noValidate>
         <FormError error={error} />
         {step === 'mfa' ? (
-          <Field label="Authentication code" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} autoFocus required />
+          <>
+            {useRecovery ? (
+              <Field key="recovery" label="Recovery code" name="recoveryCode" autoComplete="off" maxLength={14} placeholder="abcde-12345" value={code} onChange={(e) => setCode(e.target.value)} autoFocus required />
+            ) : (
+              <Field key="totp" label="Authentication code" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} autoFocus required />
+            )}
+            <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => { setUseRecovery(!useRecovery); setCode(''); setError(null); }}>
+              {useRecovery ? 'Use the authenticator app instead' : 'Lost your phone? Use a recovery code'}
+            </button>
+          </>
         ) : (
           <Field label="Email" name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required />
         )}

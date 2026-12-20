@@ -10,6 +10,7 @@ import { ConfigModule } from './common/config/config.module';
 import { APP_CONFIG, type AppConfig } from './common/config/env';
 import { HttpExceptionFilter } from './common/http/http-exception.filter';
 import { MonitoringModule } from './common/monitoring/error-reporter.service';
+import { DbScopeMiddleware } from './common/prisma/db-scope.middleware';
 import { RequestIdMiddleware } from './common/http/request-id.middleware';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { DepartmentsModule } from './departments/departments.module';
@@ -80,6 +81,6 @@ const reflector = new Reflector();
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(RequestIdMiddleware).forRoutes('*');
+    consumer.apply(RequestIdMiddleware, DbScopeMiddleware).forRoutes('*');
   }
 }

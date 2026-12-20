@@ -330,6 +330,26 @@ Codes: `VOICE_AGENT_DISABLED`, `VOICE_BRIDGE_NOT_CONFIGURED`, `CALLER_NOT_IDENTI
 `AMBIGUOUS_PATIENT`, `POSSIBLE_DUPLICATE`, `ALREADY_IDENTIFIED`, `CALL_ENDED`, `EMERGENCY_ESCALATED`,
 `TRANSFER_NUMBER_REQUIRED`, `CONSENT_REQUIRED`, `TEMPLATE_PLACEHOLDER`.
 
+### Two-factor recovery and website sessions
+| Method | Path | Access |
+|---|---|---|
+| POST | `/auth/mfa/enable` | authenticated; now **200** `{ recoveryCodes: string[10] }` (shown once) |
+| POST | `/auth/mfa/verify` | public; body `{ challengeToken, code }` **or** `{ challengeToken, recoveryCode }` |
+| POST | `/auth/mfa/recovery-codes` | authenticated; `{ code }` (current authenticator code) → new 10 codes, old ones stop working |
+| POST | `/hospitals/:id/staff/:staffId/mfa-reset` | `staff.mfa.reset`; `{ reason ≥ 10 }` → 204 |
+| POST | `/platform/users/:userId/mfa-reset` | platform `platform.users.manage`; `{ reason }` → 204 (staff and platform accounts, never patients) |
+
+`/auth/me` adds `mfaRecoveryCodesRemaining`. Codes: `SELF_MFA_RESET`, `MFA_RESET_OUTSIDE_SCOPE`,
+`MFA_RESET_DENIED`, `MFA_NOT_ENABLED`.
+
+**Cookie sessions (patient website)**: send `X-Lumio-Session: cookie` on `/auth/login`, `/auth/mfa/verify`,
+`/auth/refresh`, `/auth/logout`, `/auth/logout-all`. The refresh token is then set as cookie `lumio_rt`
+(HttpOnly, SameSite=Strict, Secure in production, Path=/api/v1/auth) and left out of the JSON
+(`sessionCookie: true` instead). `/auth/refresh` with an empty body uses the cookie and requires
+`Origin` = the website (`ORIGIN_NOT_ALLOWED` otherwise); a reused cookie ends the session and clears
+it. Without the header everything works as before (apps keep tokens in the body). `/auth/refresh` now
+uses the default rate limit, not the sign-in one.
+
 ### Administration and analytics (Phase 8)
 | Method | Path | Access |
 |---|---|---|

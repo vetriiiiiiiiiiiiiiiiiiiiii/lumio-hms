@@ -41,16 +41,38 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo run build --filter=@lumio/hospital-app
-      - name: Package
+      - name: Package (signed when the signing secrets exist)
         working-directory: apps/hospital-app
-        run: pnpm run ${{ matrix.script }}
+        shell: bash
         env:
-          # Prototype builds are not code-signed (see docs/DEPLOYMENT.md §Installers).
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          # macOS: Developer ID Application certificate (.p12, base64) + notarization account.
+          # Windows: OV/EV code-signing certificate (.pfx, base64). See docs/DEPLOYMENT.md §Installers.
+          CSC_LINK: ${{ runner.os == 'macOS' && secrets.MAC_CSC_LINK || secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.MAC_CSC_KEY_PASSWORD || secrets.WIN_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          mkdir -p release
+          if [[ -n "$CSC_LINK" && ( "$RUNNER_OS" == Windows || -n "$APPLE_ID" ) ]]; then
+            [[ "$RUNNER_OS" == macOS ]] && export LUMIO_SIGN_MAC=1 || export LUMIO_SIGN_WIN=1
+            echo "signed" > "release/signing-$RUNNER_OS.txt"
+          else
+            unset CSC_LINK CSC_KEY_PASSWORD
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            echo "unsigned" > "release/signing-$RUNNER_OS.txt"
+          fi
+          pnpm run ${{ matrix.script }}
       - uses: actions/upload-artifact@v4
         with:
           name: installer-${{ matrix.os }}
-          path: apps/hospital-app/${{ matrix.artifact }}
+          # Installer, plus what the in-app updater reads (latest*.yml, blockmaps, the macOS zip).
+          path: |
+            apps/hospital-app/${{ matrix.artifact }}
+            apps/hospital-app/release/latest*.yml
+            apps/hospital-app/release/*.blockmap
+            apps/hospital-app/release/Lumio-HMS.zip
+            apps/hospital-app/release/signing-*.txt
           if-no-files-found: error
 
   android:
@@ -71,15 +93,36 @@ jobs:
         run: |
           pnpm exec cap add android
           pnpm exec cap sync android
-      - name: Build APK
+      - name: Build APK (release-signed when the keystore secrets exist)
         working-directory: apps/hospital-app/android
-        # Debug-signed so it installs directly on devices. Release signing needs a keystore (docs/DEPLOYMENT.md).
-        run: ./gradlew assembleDebug --no-daemon
-      - run: cp apps/hospital-app/android/app/build/outputs/apk/debug/app-debug.apk Lumio-HMS.apk
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            ./gradlew assembleRelease --no-daemon \
+              -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.keystore" \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
+            rm -f "$RUNNER_TEMP/release.keystore"
+            cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Lumio-HMS.apk"
+            echo "signed" > "$GITHUB_WORKSPACE/signing-Android.txt"
+          else
+            # Debug-signed so it installs directly on devices. Release signing needs a keystore.
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/Lumio-HMS.apk"
+            echo "unsigned" > "$GITHUB_WORKSPACE/signing-Android.txt"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: installer-android
-          path: Lumio-HMS.apk
+          path: |
+            Lumio-HMS.apk
+            signing-Android.txt
           if-no-files-found: error
 
   publish:
@@ -91,26 +134,38 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { path: out, pattern: installer-*, merge-multiple: true }
-      - name: Checksums
+      - name: Checksums and signing summary
         working-directory: out
-        run: sha256sum Lumio-HMS-Setup.exe Lumio-HMS.dmg Lumio-HMS.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: |
+          sha256sum Lumio-HMS-Setup.exe Lumio-HMS.dmg Lumio-HMS.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
+          state() { cat "signing-$1.txt" 2>/dev/null || echo unsigned; }
+          {
+            echo "SIGN_WIN=$(state Windows)"
+            echo "SIGN_MAC=$(state macOS)"
+            echo "SIGN_ANDROID=$(state Android)"
+          } >> "$GITHUB_ENV"
+          ls -la
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          name: Lumio HMS ${{ github.event.inputs.tag || github.ref_name }} (prototype)
+          name: Lumio HMS ${{ github.event.inputs.tag || github.ref_name }}
           make_latest: true
           body: |
-            Lumio HMS hospital app — prototype build.
+            Lumio HMS hospital app.
 
-            | Platform | File |
-            |---|---|
-            | Windows 10/11 (64-bit) | `Lumio-HMS-Setup.exe` |
-            | macOS 12+ (Apple silicon & Intel) | `Lumio-HMS.dmg` |
-            | Android 8+ | `Lumio-HMS.apk` |
+            | Platform | File | Code signing |
+            |---|---|---|
+            | Windows 10/11 (64-bit) | `Lumio-HMS-Setup.exe` | ${{ env.SIGN_WIN }} |
+            | macOS 12+ (Apple silicon & Intel) | `Lumio-HMS.dmg` | ${{ env.SIGN_MAC }} |
+            | Android 8+ | `Lumio-HMS.apk` | ${{ env.SIGN_ANDROID }} |
 
-            These builds are **not code-signed** yet: Windows SmartScreen and macOS Gatekeeper will warn on first launch, and Android asks to allow installing from your browser. Verify downloads with `SHA256SUMS.txt`.
+            Signed desktop builds update themselves in the background. Unsigned builds show a security warning on first launch (Windows SmartScreen, macOS Gatekeeper; Android asks to allow installing from your browser) and offer new versions as a download. Verify downloads with `SHA256SUMS.txt`.
           files: |
             out/Lumio-HMS-Setup.exe
             out/Lumio-HMS.dmg
             out/Lumio-HMS.apk
             out/SHA256SUMS.txt
+            out/latest*.yml
+            out/*.blockmap
+            out/Lumio-HMS.zip
+          fail_on_unmatched_files: false

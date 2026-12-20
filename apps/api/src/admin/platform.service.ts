@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
+import { MfaService } from '../auth/mfa.service';
 import { SessionService } from '../auth/session.service';
 import { Errors } from '../common/http/app-exception';
 import type { AuthContext, ClientInfo } from '../common/http/request-context';
@@ -17,7 +18,15 @@ export class PlatformService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly sessions: SessionService,
+    private readonly mfa: MfaService,
   ) {}
+
+  /** Platform-level two-factor reset (platform accounts, and staff a hospital admin cannot reset). Never patients. */
+  async resetMfa(actor: AuthContext, userId: string, reason: string, client: ClientInfo) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { userType: true } });
+    if (!user || user.userType === 'PATIENT') throw Errors.notFound('Staff or platform user');
+    await this.mfa.adminReset(userId, { actorUserId: actor.userId, reason, accessVia: 'platform', client });
+  }
 
   async overview(now = new Date()) {
     const since30 = new Date(now.getTime() - 30 * 86_400_000);

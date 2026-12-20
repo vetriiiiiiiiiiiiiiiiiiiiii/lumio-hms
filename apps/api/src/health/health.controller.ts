@@ -15,6 +15,8 @@ const WORKER_STALL_MS = 5 * 60_000;
 @Controller('health')
 export class HealthController {
   private readonly startedAt = new Date();
+  /** Whether PostgreSQL enforces row-level security for our role (superusers and BYPASSRLS skip it). */
+  private rls: 'enforced' | 'bypassed' | undefined;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -44,6 +46,11 @@ export class HealthController {
     try {
       await this.prisma.$queryRaw`SELECT 1`;
       checks.database = 'ok';
+      if (!this.rls) {
+        const [r] = await this.prisma.$queryRaw<Array<{ bypass: boolean }>>`SELECT (rolsuper OR rolbypassrls) AS bypass FROM pg_roles WHERE rolname = current_user`;
+        this.rls = r?.bypass ? 'bypassed' : 'enforced';
+      }
+      checks.rowLevelSecurity = this.rls;
       const [row] = await this.prisma.$queryRaw<Array<{ pending: bigint; failed: bigint; oldest: Date | null }>>`
         SELECT count(*) FILTER (WHERE status IN ('PENDING','PROCESSING')) AS pending,
                count(*) FILTER (WHERE status = 'FAILED' AND "createdAt" > now() - interval '24 hours') AS failed,
@@ -67,7 +74,9 @@ export class HealthController {
     if (backlog) checks.outbox = backlog.oldestPendingSeconds !== null && backlog.oldestPendingSeconds > 600 ? 'backlog' : 'ok';
     const jobs = Object.fromEntries([...this.worker.lastRun].map(([name, r]) => [name, { lastRunAt: r.at.toISOString(), ok: r.ok }]));
 
-    const status = !database ? 'unavailable' : Object.values(checks).some((v) => v === 'stalled' || v === 'backlog') ? 'degraded' : 'ok';
+    // In production the database role must not skip row-level security.
+    const rlsProblem = this.config.NODE_ENV === 'production' && checks.rowLevelSecurity === 'bypassed';
+    const status = !database ? 'unavailable' : rlsProblem || Object.values(checks).some((v) => v === 'stalled' || v === 'backlog') ? 'degraded' : 'ok';
     if (!database) res.status(HttpStatus.SERVICE_UNAVAILABLE);
     return {
       status,

@@ -5,7 +5,7 @@ import type { LoginResponse } from '@lumio/types';
 import { patientRegistrationSchema } from '@lumio/validation';
 import { AuthShell } from '@/components/auth-shell';
 import { Field, fieldErrors, FormError } from '@/components/form';
-import { api, setSession } from '@/lib/api';
+import { api, setAccessToken } from '@/lib/api';
 
 export default function RegisterPage() {
   const [form, setForm] = useState({ fullName: '', email: '', phone: '', dateOfBirth: '', password: '', acceptTerms: false });
@@ -30,7 +30,7 @@ export default function RegisterPage() {
     try {
       const res = await api<{ globalPatientId: string; verificationEmailSent: boolean }>('/auth/register', { body: form, auth: false });
       const login = await api<LoginResponse>('/auth/login', { body: { email: parsed.data.email, password: form.password }, auth: false });
-      if (!login.mfaRequired) setSession({ accessToken: login.accessToken, refreshToken: login.refreshToken, expiresIn: login.expiresIn, tokenType: 'Bearer' });
+      if (!login.mfaRequired) setAccessToken(login.accessToken);
       setDone(res);
     } catch (err) {
       setErrors(fieldErrors(err));

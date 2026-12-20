@@ -15,10 +15,11 @@ Live status is tracked in [`PROGRESS.md`](PROGRESS.md).
 | **8 Admin & Desktop** | Hospital admin, platform admin, support-access workflow UI, analytics from real queries, Electron app, Windows installer, printing, auto-update | Signed installer builds, Electron security tests |
 | **9 Hardening & Pilot** | E2E, security testing, RLS, performance, backup/restore drills, monitoring (Sentry), deployment automation, pilot | Release candidate |
 
-**Status (2026-12-20):** the software for phases 1–9 is built and tested. Not done from the original
-plan: PostgreSQL row-level security (deferred; isolation is enforced and tested in the API), signed
-installers (needs certificates), BullMQ (replaced by a PostgreSQL outbox, ADR-013), and the pilot itself,
-which needs the owner and hospital steps in [`PILOT_READINESS.md`](PILOT_READINESS.md).
+**Status (2026-12-20):** the software for phases 1–9 is built and tested, including PostgreSQL
+row-level security and a signing-ready release pipeline. Not done from the original plan: signed
+installers themselves (need certificates bought by the owner), BullMQ (replaced by a PostgreSQL
+outbox, ADR-013), and the pilot itself, which needs the owner and hospital steps in
+[`PILOT_READINESS.md`](PILOT_READINESS.md).
 
 ## Planned dependency upgrades
 * NestJS 11 → 12, Prisma 6 → 7 (driver adapters, `prisma.config.ts`), TypeScript 5.9 → 7:

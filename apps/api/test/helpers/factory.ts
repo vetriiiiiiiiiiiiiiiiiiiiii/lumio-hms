@@ -9,7 +9,7 @@ import { API, type TestContext } from './app';
 export const TEST_PASSWORD = 'correct-horse-battery-staple';
 let cachedHash: string | undefined;
 const passwordHash = async () => (cachedHash ??= await hash(TEST_PASSWORD, { type: 2, memoryCost: 19456, timeCost: 2, parallelism: 1 }));
-const uniq = () => randomUUID().slice(0, 8).toUpperCase();
+export const uniq = () => randomUUID().slice(0, 8).toUpperCase();
 
 export async function createOrgWithHospitals(prisma: PrismaClient, count = 2) {
   const org = await prisma.organization.create({ data: { code: `ORG-${uniq()}`, name: 'Test Org' } });

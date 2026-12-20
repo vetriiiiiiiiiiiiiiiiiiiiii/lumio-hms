@@ -7,19 +7,35 @@ export const loginSchema = z.object({
 });
 export type LoginInput = z.infer<typeof loginSchema>;
 
-export const refreshSchema = z.object({ refreshToken: z.string().min(20).max(200) });
+/** Apps send the token in the body; the website sends none and uses its HttpOnly cookie. */
+export const refreshSchema = z.object({ refreshToken: z.string().min(20).max(200).optional() });
 export type RefreshInput = z.infer<typeof refreshSchema>;
 
 export const mfaCodeSchema = z.string().regex(/^\d{6}$/, 'Enter the 6-digit code');
 
-export const mfaLoginSchema = z.object({
-  challengeToken: z.string().min(20),
-  code: mfaCodeSchema,
-});
+/** Recovery codes are shown as xxxxx-xxxxx; spaces, dashes and case are ignored when typed. */
+export const recoveryCodeSchema = z
+  .string()
+  .max(40)
+  .transform((v) => v.replace(/[\s-]/g, '').toLowerCase())
+  .pipe(z.string().regex(/^[0-9a-hjkmnp-tv-z]{10}$/, 'Enter a recovery code like abcde-12345'));
+
+export const mfaLoginSchema = z
+  .object({
+    challengeToken: z.string().min(20),
+    code: mfaCodeSchema.optional(),
+    recoveryCode: recoveryCodeSchema.optional(),
+  })
+  .refine((v) => Boolean(v.code) !== Boolean(v.recoveryCode), { message: 'Enter the 6-digit code or a recovery code', path: ['code'] });
 export type MfaLoginInput = z.infer<typeof mfaLoginSchema>;
 
 export const mfaEnableSchema = z.object({ code: mfaCodeSchema });
 export const mfaDisableSchema = z.object({ code: mfaCodeSchema, password: z.string().min(1).max(128) });
+/** New recovery codes need a current authenticator code (proves the person still has the device). */
+export const mfaRecoveryRegenerateSchema = z.object({ code: mfaCodeSchema });
+/** Admin-assisted reset when someone lost their phone and their recovery codes. */
+export const mfaResetSchema = z.object({ reason: z.string().trim().min(10, 'Say why (at least 10 characters), for the audit log').max(500) });
+export type MfaResetInput = z.output<typeof mfaResetSchema>;
 
 export const forgotPasswordSchema = z.object({ email: emailSchema });
 export const resetPasswordSchema = z.object({

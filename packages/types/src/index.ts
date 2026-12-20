@@ -39,6 +39,8 @@ export interface MeResponse {
   userType: UserType;
   emailVerified: boolean;
   mfaEnabled: boolean;
+  /** Unused two-factor recovery codes (0 when two-factor is off). */
+  mfaRecoveryCodesRemaining: number;
   mfaEnrollmentRequired: boolean;
   platformPermissions: string[];
   hospitals: Array<{
