@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { ErrorBox, Field, fieldErrors, fmtDateTime, PageHeader } from '../components/ui';
 import { MfaSetup } from './MfaSetup';
 import { RecoveryCodes } from '../components/RecoveryCodes';
+import { openInBrowser } from '../lib/host';
 
 interface SessionRow { id: string; createdAt: string; lastUsedAt: string; ipAddress: string | null; userAgent: string | null; current: boolean }
 
@@ -25,6 +26,7 @@ export function Account({ me, onReload, onSignOut }: { me: MeResponse; onReload:
         <p className="mt-1 text-sm text-muted">{me.mfaEnabled ? 'On. You are asked for a code from your authenticator app at every sign-in.' : 'Off. Turn it on to protect patient data if your password is ever exposed.'}</p>
         {!me.mfaEnabled ? <button className="btn-primary mt-3" onClick={() => setSettingUpMfa(true)}>Set up</button> : <span className="badge mt-3 bg-success/10 text-success">Enabled</span>}
         {me.mfaEnabled ? <RecoverySection me={me} onReload={onReload} /> : null}
+        {me.mfaEnabled ? <PasskeySection /> : null}
       </section>
       <ChangePassword />
       <section className="card">
@@ -125,6 +127,88 @@ function RecoverySection({ me, onReload }: { me: MeResponse; onReload: () => Pro
       )}
       <ErrorBox error={error} />
       {asking ? <p className="mt-2 text-xs text-muted">Your old codes stop working as soon as the new ones are made.</p> : null}
+    </div>
+  );
+}
+
+interface PasskeyRow { id: string; name: string; createdAt: string; lastUsedAt: string | null; backedUp: boolean }
+
+/**
+ * Passkeys as a faster second step. Adding one happens in the browser (a passkey belongs to the
+ * website's address), after confirming with a current authenticator code.
+ */
+function PasskeySection() {
+  const [rows, setRows] = useState<PasskeyRow[] | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [code, setCode] = useState('');
+  const [opened, setOpened] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const load = () => api<PasskeyRow[]>('/auth/passkeys').then(setRows).catch(setError);
+  useEffect(() => {
+    void load();
+  }, []);
+
+  async function start(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const { url } = await api<{ url: string }>('/auth/passkeys/register/start', { body: { code } });
+      openInBrowser(url);
+      setOpened(true);
+      setAsking(false);
+      setCode('');
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(r: PasskeyRow) {
+    if (!window.confirm(`Remove the passkey "${r.name}"? You can still sign in with your authenticator app.`)) return;
+    setError(null);
+    try {
+      await api(`/auth/passkeys/${r.id}`, { method: 'DELETE' });
+      await load();
+    } catch (err) {
+      setError(err);
+    }
+  }
+
+  return (
+    <div className="mt-5 border-t border-line pt-5">
+      <h3 className="text-sm font-semibold text-navy">Passkeys</h3>
+      <p className="mt-1 text-sm text-muted">Use your phone, fingerprint, face sign-in or a security key instead of typing a code. Approving a sign-in opens your browser.</p>
+      {rows && rows.length ? (
+        <ul className="mt-3 divide-y divide-line rounded-md border border-line">
+          {rows.map((r) => (
+            <li key={r.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+              <span>
+                <span className="font-medium text-ink">{r.name}</span>
+                <span className="ml-2 text-muted">added {fmtDateTime(r.createdAt)}{r.lastUsedAt ? ` · last used ${fmtDateTime(r.lastUsedAt)}` : ' · not used yet'}</span>
+              </span>
+              <button className="btn-ghost text-critical" onClick={() => void remove(r)}>Remove</button>
+            </li>
+          ))}
+        </ul>
+      ) : rows ? <p className="mt-2 text-sm text-muted">No passkeys yet.</p> : null}
+      {opened ? (
+        <p className="mt-3 text-sm text-ink" role="status">
+          Finish adding the passkey in your browser, then <button className="text-primary hover:underline" onClick={() => { setOpened(false); void load(); }}>refresh this list</button>.
+        </p>
+      ) : null}
+      {asking ? (
+        <form className="mt-3 flex items-end gap-2" onSubmit={start}>
+          <Field label="Current authenticator code" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} autoFocus required />
+          <button className="btn-primary" disabled={busy}>{busy ? 'Opening…' : 'Continue in browser'}</button>
+          <button type="button" className="btn-ghost" onClick={() => { setAsking(false); setCode(''); }}>Cancel</button>
+        </form>
+      ) : (
+        <button className="btn-secondary mt-3" onClick={() => setAsking(true)}>Add a passkey</button>
+      )}
+      <ErrorBox error={error} />
     </div>
   );
 }

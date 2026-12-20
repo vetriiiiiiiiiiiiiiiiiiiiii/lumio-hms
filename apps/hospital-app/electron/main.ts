@@ -60,7 +60,7 @@ function createWindow() {
   win.webContents.on('will-navigate', (e, url) => {
     if (!isOwn(url)) {
       e.preventDefault();
-      if (/^https:\/\//.test(url)) void shell.openExternal(url);
+      if (/^https:\/\//.test(url) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(url)) void shell.openExternal(url);
     }
   });
   win.webContents.setWindowOpenHandler(({ url }) => {

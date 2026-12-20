@@ -41,6 +41,11 @@ export async function checkForUpdate(): Promise<Update | null> {
   }
 }
 
+/** Opens a page in the system browser (desktop: through the window-open handler; Android: the system browser). */
+export function openInBrowser(url: string) {
+  window.open(url, '_blank', 'noopener');
+}
+
 /** Signed desktop builds update silently; this tells the UI when a restart will install one. */
 export function onUpdateReady(cb: (u: Update) => void): void {
   window.lumioHost?.onUpdateReady?.((version) => cb({ version, ready: true, open: () => void window.lumioHost?.installUpdate?.() }));

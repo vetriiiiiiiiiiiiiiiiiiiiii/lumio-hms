@@ -471,6 +471,8 @@ model User {
   @@index([userType, status])
   @@map("users")
   documentAccessLogs DocumentAccessLog[]
+  passkeys          PasskeyCredential[]
+  passkeyChallenges PasskeyChallenge[]
 }
 
 model MfaConfiguration {
@@ -3368,4 +3370,64 @@ model DocumentAccessLog {
   @@index([documentId, at])
   @@index([userId, at])
   @@map("document_access_logs")
+}
+
+// ──────────────────────── Passkeys (WebAuthn) ────────────────────────
+
+/// A passkey registered as a second sign-in step (alongside the authenticator app and recovery codes).
+model PasskeyCredential {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @db.Uuid
+  /// WebAuthn credential id (base64url).
+  credentialId String    @unique
+  publicKey    Bytes
+  /// Signature counter reported by the authenticator (0 for most synced passkeys).
+  counter      BigInt    @default(0)
+  transports   String[]
+  /// singleDevice | multiDevice
+  deviceType   String
+  backedUp     Boolean
+  name         String
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  lastUsedAt   DateTime? @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("passkey_credentials")
+}
+
+enum PasskeyCeremony {
+  /// Add a passkey (on the website, or in the browser from a hospital-app link).
+  REGISTER
+  /// Second sign-in step on the website.
+  AUTHENTICATE
+  /// Second sign-in step for the hospital app, approved in the system browser.
+  APP_SIGN_IN
+}
+
+/// A one-time WebAuthn challenge. APP_SIGN_IN requests are approved in a browser and then
+/// collected by the app that holds `pollSecretHash`.
+model PasskeyChallenge {
+  id             String          @id @default(uuid()) @db.Uuid
+  userId         String          @db.Uuid
+  ceremony       PasskeyCeremony
+  challenge      String
+  /// Hash of the sign-in challenge token this belongs to (sign-in ceremonies).
+  mfaTokenHash   String?
+  /// Short code shown in the app and in the browser, so the person can see they match.
+  userCode       String?
+  /// Hash of the secret only the app that started an APP_SIGN_IN knows.
+  pollSecretHash String?
+  /// Hash of the browser link token (APP_SIGN_IN and app-started REGISTER).
+  linkTokenHash  String?         @unique
+  approvedAt     DateTime?       @db.Timestamptz(3)
+  usedAt         DateTime?       @db.Timestamptz(3)
+  expiresAt      DateTime        @db.Timestamptz(3)
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
+  @@map("passkey_challenges")
 }

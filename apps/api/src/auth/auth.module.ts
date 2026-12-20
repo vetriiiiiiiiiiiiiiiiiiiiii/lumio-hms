@@ -1,3 +1,5 @@
+import { PasskeyController } from './passkey.controller';
+import { PasskeyService } from './passkey.service';
 import { Global, Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { AccessControlService } from '../common/auth/access-control.service';
@@ -11,8 +13,8 @@ import { SessionService } from './session.service';
 @Module({
   // Secrets are passed per call (access vs MFA-challenge keys), never a module-wide default.
   imports: [JwtModule.register({})],
-  controllers: [AuthController],
-  providers: [AuthService, SessionService, MfaService, CryptoService, AccessControlService],
+  controllers: [AuthController, PasskeyController],
+  providers: [AuthService, SessionService, MfaService, CryptoService, AccessControlService, PasskeyService],
   exports: [AuthService, SessionService, MfaService, CryptoService, AccessControlService, JwtModule],
 })
 export class AuthModule {}

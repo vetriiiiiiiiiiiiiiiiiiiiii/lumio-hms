@@ -30,6 +30,17 @@ export const mfaLoginSchema = z
 export type MfaLoginInput = z.infer<typeof mfaLoginSchema>;
 
 export const mfaEnableSchema = z.object({ code: mfaCodeSchema });
+
+// ── Passkeys (WebAuthn), a second sign-in step next to the authenticator app ──
+/** A WebAuthn credential response from the browser; checked in full by the server's WebAuthn library. */
+const webauthnResponseSchema = z.object({ id: z.string().min(1).max(1024), rawId: z.string().min(1).max(1024), type: z.literal('public-key') }).passthrough();
+export const passkeyRegisterStartSchema = z.object({ code: mfaCodeSchema });
+export const passkeyLinkSchema = z.object({ token: z.string().min(20).max(200) });
+export const passkeyLinkRegisterSchema = z.object({ token: z.string().min(20).max(200), name: z.string().trim().min(1).max(60), response: webauthnResponseSchema });
+export const passkeyLinkApproveSchema = z.object({ token: z.string().min(20).max(200), response: webauthnResponseSchema });
+export const passkeySignInSchema = z.object({ challengeToken: z.string().min(20) });
+export const passkeySignInVerifySchema = z.object({ challengeToken: z.string().min(20), response: webauthnResponseSchema });
+export const passkeyAppPollSchema = z.object({ requestId: z.uuid(), pollSecret: z.string().min(20).max(200) });
 export const mfaDisableSchema = z.object({ code: mfaCodeSchema, password: z.string().min(1).max(128) });
 /** New recovery codes need a current authenticator code (proves the person still has the device). */
 export const mfaRecoveryRegenerateSchema = z.object({ code: mfaCodeSchema });

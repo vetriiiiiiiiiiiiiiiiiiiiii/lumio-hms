@@ -77,20 +77,29 @@ export class AuthService {
 
     if (mfaOn) {
       await logAttempt('MFA_REQUIRED');
-      return { mfaRequired: true, challengeToken: await this.mfa.issueChallenge(user.id) };
+      const passkeys = await this.prisma.passkeyCredential.count({ where: { userId: user.id } });
+      return { mfaRequired: true, challengeToken: await this.mfa.issueChallenge(user.id), ...(passkeys ? { passkeyAvailable: true } : {}) };
     }
     return this.completeLogin(user.id, client, 'SUCCESS');
   }
 
   async completeMfaLogin(challengeToken: string, code: string | undefined, client: ClientInfo, recoveryCode?: string): Promise<LoginResponse> {
     const userId = await this.mfa.readChallenge(challengeToken);
+    return this.completeSecondStep(userId, client, () => (recoveryCode ? this.mfa.useRecoveryCode(userId, recoveryCode, client) : code ? this.mfa.checkCode(userId, code) : Promise.resolve(false)));
+  }
+
+  /**
+   * The second sign-in step, shared by authenticator codes, recovery codes and passkeys: lock and
+   * disabled checks first, then `check`; a failure counts towards the lock.
+   */
+  async completeSecondStep(userId: string, client: ClientInfo, check: () => Promise<boolean>): Promise<LoginResponse> {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     if (user.lockedUntil && user.lockedUntil > new Date()) {
       await this.loginAudit(user.id, user.email, 'LOCKED', client);
       throw accountLocked();
     }
     if (user.status === 'DISABLED') throw Errors.forbidden('This account is disabled', 'AUTH_ACCOUNT_DISABLED');
-    const ok = recoveryCode ? await this.mfa.useRecoveryCode(user.id, recoveryCode, client) : code ? await this.mfa.checkCode(user.id, code) : false;
+    const ok = await check();
     if (!ok) {
       await this.registerFailure(user);
       await this.loginAudit(user.id, user.email, 'MFA_FAILED', client);

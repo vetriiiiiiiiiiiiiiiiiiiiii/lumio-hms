@@ -103,6 +103,8 @@ export class MfaService {
     await this.prisma.$transaction(async (tx) => {
       await tx.mfaRecoveryCode.deleteMany({ where: { userId: targetUserId } });
       await tx.mfaConfiguration.delete({ where: { userId: targetUserId } });
+      // Passkeys go too: the reset is for a lost device, which may be the one holding them.
+      const passkeys = await tx.passkeyCredential.deleteMany({ where: { userId: targetUserId } });
       const sessions = await tx.session.updateMany({ where: { userId: targetUserId, revokedAt: null }, data: { revokedAt: new Date(), revokedReason: 'mfa_reset' } });
       await this.audit.record(
         {
@@ -114,7 +116,7 @@ export class MfaService {
           hospitalId: ctx.hospitalId,
           organizationId: ctx.organizationId,
           accessVia: ctx.accessVia,
-          metadata: { reason: ctx.reason, sessionsEnded: sessions.count },
+          metadata: { reason: ctx.reason, sessionsEnded: sessions.count, passkeysRemoved: passkeys.count },
           ...ctx.client,
         },
         tx,
@@ -168,6 +170,7 @@ export class MfaService {
     await this.prisma.$transaction(async (tx) => {
       await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
       await tx.mfaConfiguration.delete({ where: { userId } });
+      await tx.passkeyCredential.deleteMany({ where: { userId } });
       await this.audit.record({ actorType: 'USER', actorUserId: userId, action: 'auth.mfa_disabled', entityType: 'User', entityId: userId, ...client }, tx);
     });
   }

@@ -48,6 +48,15 @@ const PUBLIC_ROUTES = [
   'GET /health/ready',
   'POST /auth/login',
   'POST /auth/mfa/verify',
+  // Passkeys: link routes need a one-time link token and the website's Origin; sign-in routes need
+  // the password step's challenge token; the app poll needs a 256-bit secret.
+  'POST /auth/passkeys/link/options',
+  'POST /auth/passkeys/link/register',
+  'POST /auth/passkeys/link/approve',
+  'POST /auth/passkeys/sign-in/options',
+  'POST /auth/passkeys/sign-in/verify',
+  'POST /auth/passkeys/app-sign-in/start',
+  'POST /auth/passkeys/app-sign-in/complete',
   'POST /auth/password/forgot',
   'POST /auth/password/reset',
   'POST /auth/refresh',

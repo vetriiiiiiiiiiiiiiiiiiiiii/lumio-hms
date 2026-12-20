@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { LoginResponse } from '@lumio/types';
 import { api, ApiError, auth, checkServer, defaultServer, getServer, setServer } from '../lib/api';
 import { ErrorBox, Field, Logo } from '../components/ui';
+import { openInBrowser } from '../lib/host';
 
 export function SignIn({ onSignedIn, sessionEnded }: { onSignedIn: () => Promise<void>; sessionEnded: boolean }) {
   const [step, setStep] = useState<'credentials' | 'mfa' | 'server'>('credentials');
@@ -10,6 +11,9 @@ export function SignIn({ onSignedIn, sessionEnded }: { onSignedIn: () => Promise
   const [code, setCode] = useState('');
   const [useRecovery, setUseRecovery] = useState(false);
   const [challenge, setChallenge] = useState('');
+  const [passkeyAvailable, setPasskeyAvailable] = useState(false);
+  const [waiting, setWaiting] = useState<{ userCode: string; url: string } | null>(null);
+  const stopWaiting = useRef<() => void>(() => undefined);
   const [server, setServerInput] = useState(getServer());
   const [online, setOnline] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -22,6 +26,7 @@ export function SignIn({ onSignedIn, sessionEnded }: { onSignedIn: () => Promise
   async function complete(res: LoginResponse) {
     if (res.mfaRequired) {
       setChallenge(res.challengeToken);
+      setPasskeyAvailable(Boolean(res.passkeyAvailable));
       setCode('');
       setUseRecovery(false);
       setStep('mfa');
@@ -35,6 +40,39 @@ export function SignIn({ onSignedIn, sessionEnded }: { onSignedIn: () => Promise
       throw new ApiError(403, 'PATIENT_ACCOUNT', 'This is a patient account. Patients use the website hms.lumiodigital.store.');
     }
     await onSignedIn();
+  }
+
+  useEffect(() => () => stopWaiting.current(), []);
+
+  /**
+   * Passkeys belong to the website's address, so the app opens a one-time link in the system browser,
+   * shows a short code, and waits for the person to approve there. Only this app holds the secret that
+   * collects the session.
+   */
+  async function usePasskey() {
+    setError(null);
+    try {
+      const start = await api<{ requestId: string; pollSecret: string; userCode: string; url: string; expiresAt: string }>('/auth/passkeys/app-sign-in/start', { body: { challengeToken: challenge }, auth: false });
+      setWaiting({ userCode: start.userCode, url: start.url });
+      openInBrowser(start.url);
+      let stopped = false;
+      stopWaiting.current = () => { stopped = true; };
+      const until = new Date(start.expiresAt).getTime();
+      while (!stopped && Date.now() < until) {
+        await new Promise((r) => setTimeout(r, 2000));
+        if (stopped) return;
+        const res = await api<LoginResponse | { pending: true }>('/auth/passkeys/app-sign-in/complete', { body: { requestId: start.requestId, pollSecret: start.pollSecret }, auth: false });
+        if (!('pending' in res)) {
+          setWaiting(null);
+          await complete(res);
+          return;
+        }
+      }
+      if (!stopped) throw new ApiError(401, 'MFA_CHALLENGE_INVALID', 'The passkey sign-in timed out. Please try again.');
+    } catch (err) {
+      setWaiting(null);
+      setError(err);
+    }
   }
 
   async function submit(e: React.FormEvent) {
@@ -95,6 +133,19 @@ export function SignIn({ onSignedIn, sessionEnded }: { onSignedIn: () => Promise
                   {useRecovery ? 'Use the authenticator app instead' : 'Lost your phone? Use a recovery code'}
                 </button>
                 {useRecovery ? <p className="text-xs text-muted">No codes either? Ask your hospital administrator to reset two-factor sign-in for you.</p> : null}
+                {passkeyAvailable && !waiting ? (
+                  <button type="button" className="btn-secondary w-full" onClick={() => void usePasskey()}>Use a passkey (opens your browser)</button>
+                ) : null}
+                {waiting ? (
+                  <div className="rounded-md border border-line bg-canvas p-3 text-center" role="status">
+                    <p className="text-sm text-muted">Approve the sign-in in your browser. Check it shows this code:</p>
+                    <p className="mt-1 font-mono text-xl font-semibold tracking-widest text-ink">{waiting.userCode}</p>
+                    <div className="mt-2 flex justify-center gap-3 text-sm">
+                      <button type="button" className="text-primary hover:underline" onClick={() => openInBrowser(waiting.url)}>Open the browser again</button>
+                      <button type="button" className="text-muted hover:underline" onClick={() => { stopWaiting.current(); setWaiting(null); }}>Cancel</button>
+                    </div>
+                  </div>
+                ) : null}
               </>
             ) : (
               <Field label="Server" name="server" value={server} onChange={(e) => setServerInput(e.target.value)} hint={`Default: ${defaultServer}`} autoFocus />

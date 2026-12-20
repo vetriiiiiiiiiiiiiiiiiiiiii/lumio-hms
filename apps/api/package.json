@@ -2,7 +2,7 @@
   "name": "@lumio/api",
   "version": "0.1.0",
   "private": true,
-  "description": "Lumio HMS backend \u2014 NestJS modular monolith",
+  "description": "Lumio HMS backend — NestJS modular monolith",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "dev": "nest start --watch",
@@ -29,6 +29,7 @@
     "@nestjs/swagger": "11.4.8",
     "@nestjs/throttler": "^6.5.0",
     "@nestjs/websockets": "11.2.14",
+    "@simplewebauthn/server": "14.2.1",
     "@socket.io/postgres-adapter": "0.5.0",
     "argon2": "^0.45.0",
     "helmet": "^8.1.0",

@@ -28,7 +28,7 @@ export interface AuthTokens {
 
 export type LoginResponse =
   | ({ mfaRequired: false } & AuthTokens & { mfaEnrollmentRequired: boolean })
-  | { mfaRequired: true; challengeToken: string };
+  | { mfaRequired: true; challengeToken: string; /** The account has a passkey it can use for this step. */ passkeyAvailable?: boolean };
 
 export type UserType = 'STAFF' | 'PATIENT' | 'PLATFORM';
 

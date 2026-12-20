@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { startAuthentication } from '@simplewebauthn/browser';
 import type { LoginResponse, MeResponse } from '@lumio/types';
 import { AuthShell } from '@/components/auth-shell';
 import { Field, FormError } from '@/components/form';
@@ -13,12 +14,14 @@ export default function PatientLoginPage() {
   const [code, setCode] = useState('');
   const [useRecovery, setUseRecovery] = useState(false);
   const [challenge, setChallenge] = useState('');
+  const [passkey, setPasskey] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
   async function finish(res: LoginResponse) {
     if (res.mfaRequired) {
       setChallenge(res.challengeToken);
+      setPasskey(Boolean(res.passkeyAvailable));
       setStep('mfa');
       return;
     }
@@ -26,6 +29,20 @@ export default function PatientLoginPage() {
     const me = await api<MeResponse>('/auth/me');
     // Staff accounts without a patient profile can add one (one email for both).
     window.location.replace(me.patient ? '/patient' : '/patient/add-profile');
+  }
+
+  async function usePasskey() {
+    setBusy(true);
+    setError(null);
+    try {
+      const optionsJSON = await api<Parameters<typeof startAuthentication>[0]['optionsJSON']>('/auth/passkeys/sign-in/options', { body: { challengeToken: challenge }, auth: false });
+      const response = await startAuthentication({ optionsJSON });
+      await finish(await api<LoginResponse>('/auth/passkeys/sign-in/verify', { body: { challengeToken: challenge, response }, auth: false }));
+    } catch (e) {
+      setError(e instanceof Error && e.name === 'NotAllowedError' ? new Error('The passkey request was cancelled or timed out.') : e);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function submit(e: React.FormEvent) {
@@ -72,6 +89,9 @@ export default function PatientLoginPage() {
             <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => { setUseRecovery(!useRecovery); setCode(''); setError(null); }}>
               {useRecovery ? 'Use the authenticator app instead' : 'Lost your phone? Use a recovery code'}
             </button>
+            {passkey ? (
+              <button type="button" className="btn-secondary w-full" disabled={busy} onClick={() => void usePasskey()}>Use a passkey instead</button>
+            ) : null}
           </>
         ) : (
           <Field label="Email" name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required />
