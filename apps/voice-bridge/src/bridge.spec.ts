@@ -35,6 +35,7 @@ describe('voice bridge (Exotel stream → speech → Claude → HMS tools)', () 
   const emergencyWords = 'chest pain';
   let hms: Server, claude: Server, bridge: Server;
   let bridgeUrl: string;
+  let activeCalls: () => number = () => 0;
   const heard: string[] = [];
   const spoken: string[] = [];
   let utterances: string[] = [];
@@ -66,7 +67,7 @@ describe('voice bridge (Exotel stream → speech → Claude → HMS tools)', () 
     const claudeUrl = await listen(claude);
     const hmsClient = new HmsBridge(`${hmsUrl}/api/v1`, 't'.repeat(40));
     const client = new Anthropic({ apiKey: 'test-key', baseURL: claudeUrl, maxRetries: 0 });
-    const { server } = createBridgeServer({
+    const created = createBridgeServer({
       streamKey: KEY,
       deps: {
         hms: hmsClient, stt, tts, tools: () => hmsClient.tools(), log: () => undefined,
@@ -75,11 +76,15 @@ describe('voice bridge (Exotel stream → speech → Claude → HMS tools)', () 
         silencePromptMs: 60_000, silencePromptsBeforeHangup: 2,
       },
     });
-    bridge = server;
+    bridge = created.server;
+    activeCalls = created.activeCalls;
     bridgeUrl = await listen(bridge);
   });
   afterAll(async () => { for (const s of [bridge, hms, claude]) await new Promise((r) => s.close(r)); });
-  beforeEach(() => { hmsSeen.length = 0; claudeSeen.length = 0; spoken.length = 0; heard.length = 0; hmsStartFails = false; flags = { recordCalls: false, keepTranscripts: false }; });
+  // A call from the previous test can still be finishing on a slow machine; it must not take this
+  // test's speech or replies, so each test starts only once the bridge has no call left.
+  const idle = async () => { for (let i = 0; i < 1000 && activeCalls() > 0; i++) await new Promise((r) => setTimeout(r, 10)); expect(activeCalls()).toBe(0); };
+  beforeEach(async () => { await idle(); hmsSeen.length = 0; claudeSeen.length = 0; spoken.length = 0; heard.length = 0; hmsStartFails = false; flags = { recordCalls: false, keepTranscripts: false }; });
 
   const msg = (id: string, content: unknown[], stop: string) => ({ id, type: 'message', role: 'assistant', model: 'claude-opus-5-5', content, stop_reason: stop, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } });
 
@@ -108,7 +113,7 @@ describe('voice bridge (Exotel stream → speech → Claude → HMS tools)', () 
     if (opts.waitFor) await until(opts.waitFor);
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ event: 'stop', stop: { reason: 'callended' } }));
     const code = await closed;
-    await until(() => hmsSeen.some((s) => s.path.endsWith('/end')));
+    await idle(); // this call is fully finished: its end, transfer and decision are recorded
     const after = await fetch(`${bridgeUrl}/exotel/after-bot?key=${KEY}&CallSid=${opts.sid}`);
     return { events, code, afterBot: after.status };
   }
