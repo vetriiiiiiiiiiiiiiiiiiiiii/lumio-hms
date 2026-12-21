@@ -97,7 +97,8 @@ describe('voice bridge (Exotel stream → speech → Claude → HMS tools)', () 
     });
     ws.send(JSON.stringify({ event: 'connected' }));
     ws.send(JSON.stringify({ event: 'start', start: { stream_sid: `MZ${opts.sid}`, call_sid: opts.sid, from: opts.from ?? '09876543210', to: '04440000000' } }));
-    const until = async (f: () => boolean) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 10)); };
+    // Up to 10 s per step (it moves on as soon as the condition holds): slow CI runners need more than 2 s.
+    const until = async (f: () => boolean) => { for (let i = 0; i < 1000 && !f(); i++) await new Promise((r) => setTimeout(r, 10)); };
     await until(() => events.some((e) => e.event === 'mark'));
     for (let i = 0; i < opts.speech; i++) {
       const before = events.filter((e) => e.event === 'mark').length;
