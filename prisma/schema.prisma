@@ -276,6 +276,8 @@ model Hospital {
   country        String       @default("IN")
   /// Hospital-specific configuration (validated by the API, never trusted from clients).
   settings       Json         @default("{}")
+  /// ABDM Health Information Provider id, once the hospital is registered with ABDM (HFR facility). Set by platform admins.
+  abdmHipId      String?      @unique
   createdAt      DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
 
@@ -288,6 +290,8 @@ model Hospital {
   memberships        UserHospitalAccess[]
   userRoles          UserRole[]
   supportGrants      SupportAccessGrant[]
+  abdmCareContexts   AbdmCareContext[]
+  abdmConsents       AbdmConsent[]
   registeredPatients Patient[]            @relation("PatientRegisteredAt")
 
   doctorSchedules        DoctorSchedule[]
@@ -336,12 +340,12 @@ model Hospital {
   wards                 Ward[]
   beds                  Bed[]
   admissions            Admission[]
+  documents             Document[]
+  gatewayPayments       GatewayPayment[]
 
   @@unique([code])
   @@index([organizationId])
   @@map("hospitals")
-  documents Document[]
-  gatewayPayments GatewayPayment[]
 }
 
 model Department {
@@ -456,24 +460,24 @@ model User {
   createdAt         DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime   @updatedAt @db.Timestamptz(3)
 
-  mfa              MfaConfiguration?
-  mfaRecoveryCodes MfaRecoveryCode[]
-  roles            UserRole[]            @relation("UserRoleUser")
-  rolesGranted     UserRole[]            @relation("UserRoleGrantedBy")
-  hospitalAccess   UserHospitalAccess[]  @relation("MembershipUser")
-  sessions         Session[]
-  tokens           UserToken[]
-  loginAudits      LoginAudit[]
-  staffRecords     Staff[]
-  portalAccount    PatientPortalAccount?
-  supportRequested SupportAccessGrant[]  @relation("SupportRequestedBy")
-  supportApproved  SupportAccessGrant[]  @relation("SupportApprovedBy")
+  mfa                MfaConfiguration?
+  mfaRecoveryCodes   MfaRecoveryCode[]
+  roles              UserRole[]            @relation("UserRoleUser")
+  rolesGranted       UserRole[]            @relation("UserRoleGrantedBy")
+  hospitalAccess     UserHospitalAccess[]  @relation("MembershipUser")
+  sessions           Session[]
+  tokens             UserToken[]
+  loginAudits        LoginAudit[]
+  staffRecords       Staff[]
+  portalAccount      PatientPortalAccount?
+  supportRequested   SupportAccessGrant[]  @relation("SupportRequestedBy")
+  supportApproved    SupportAccessGrant[]  @relation("SupportApprovedBy")
+  documentAccessLogs DocumentAccessLog[]
+  passkeys           PasskeyCredential[]
+  passkeyChallenges  PasskeyChallenge[]
 
   @@index([userType, status])
   @@map("users")
-  documentAccessLogs DocumentAccessLog[]
-  passkeys          PasskeyCredential[]
-  passkeyChallenges PasskeyChallenge[]
 }
 
 model MfaConfiguration {
@@ -748,12 +752,15 @@ model Patient {
   notificationPreferences NotificationPreference[]
   voiceCalls              VoiceCall[]
   admissions              Admission[]
+  documents               Document[]
+  gatewayPayments         GatewayPayment[]
+  abdmCareContexts        AbdmCareContext[]
+  abdmLinkRequests        AbdmLinkRequest[]
+  abdmConsents            AbdmConsent[]
 
   @@index([fullName])
   @@index([dateOfBirth])
   @@map("patients")
-  documents Document[]
-  gatewayPayments GatewayPayment[]
 }
 
 model PatientContact {
@@ -1186,8 +1193,9 @@ model Visit {
 
   dispensations     Dispensation[]
   invoices          Invoice[]
-  admission         Admission?     @relation("AdmissionIpdVisit")
-  admissionRequests Admission[]    @relation("AdmissionSourceVisit")
+  abdmCareContext   AbdmCareContext?
+  admission         Admission?       @relation("AdmissionIpdVisit")
+  admissionRequests Admission[]      @relation("AdmissionSourceVisit")
 
   // OPD token uniqueness is a partial unique index (type = OPD) in the phase 6 migration.
   @@index([hospitalId, queueDate])
@@ -2540,21 +2548,21 @@ model Invoice {
   createdAt      DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
 
-  hospital    Hospital      @relation(fields: [hospitalId], references: [id])
-  patient     Patient       @relation(fields: [patientId], references: [id])
-  visit       Visit?        @relation(fields: [visitId], references: [id])
-  createdBy   Staff         @relation("InvoiceCreatedBy", fields: [createdById], references: [id])
-  finalizedBy Staff?        @relation("InvoiceFinalizedBy", fields: [finalizedById], references: [id])
-  cancelledBy Staff?        @relation("InvoiceCancelledBy", fields: [cancelledById], references: [id])
-  items       InvoiceItem[]
-  payments    Payment[]
-  refunds     Refund[]
+  hospital        Hospital         @relation(fields: [hospitalId], references: [id])
+  patient         Patient          @relation(fields: [patientId], references: [id])
+  visit           Visit?           @relation(fields: [visitId], references: [id])
+  createdBy       Staff            @relation("InvoiceCreatedBy", fields: [createdById], references: [id])
+  finalizedBy     Staff?           @relation("InvoiceFinalizedBy", fields: [finalizedById], references: [id])
+  cancelledBy     Staff?           @relation("InvoiceCancelledBy", fields: [cancelledById], references: [id])
+  items           InvoiceItem[]
+  payments        Payment[]
+  refunds         Refund[]
+  gatewayPayments GatewayPayment[]
 
   @@index([hospitalId, status, createdAt])
   @@index([patientId])
   @@index([visitId])
   @@map("invoices")
-  gatewayPayments GatewayPayment[]
 }
 
 model InvoiceItem {
@@ -3047,23 +3055,23 @@ model NotificationPreference {
 
 /// Wording per event and channel. hospitalId null = the platform default; a hospital row overrides it.
 model NotificationTemplate {
-  id          String              @id @default(uuid()) @db.Uuid
-  hospitalId  String?             @db.Uuid
-  eventType   String
-  channel     NotificationChannel
-  subject     String?
+  id                 String              @id @default(uuid()) @db.Uuid
+  hospitalId         String?             @db.Uuid
+  eventType          String
+  channel            NotificationChannel
+  subject            String?
   /// {{placeholders}} filled from safe fields only.
-  body        String
+  body               String
   /// SMS: the DLT-approved MSG91 template id. WhatsApp: the approved template name. India delivers only approved templates.
   providerTemplateId String?
   /// WhatsApp template language code, e.g. en or ta.
   providerLanguage   String?
   /// Placeholder names, in order, that fill the provider template's variables (safe fields only).
   providerParams     String[]            @default([])
-  isActive    Boolean             @default(true)
-  updatedById String?             @db.Uuid
-  createdAt   DateTime            @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime            @updatedAt @db.Timestamptz(3)
+  isActive           Boolean             @default(true)
+  updatedById        String?             @db.Uuid
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(3)
 
   hospital Hospital? @relation(fields: [hospitalId], references: [id])
 
@@ -3495,4 +3503,184 @@ model GatewayPayment {
   @@index([invoiceId])
   @@index([hospitalId, status, createdAt])
   @@map("gateway_payments")
+}
+
+// ───────────────────────── ABDM (Health Information Provider) ─────────────────────────
+
+enum AbdmLinkState {
+  PENDING
+  LINKED
+  FAILED
+}
+
+enum AbdmLinkRequestStatus {
+  PENDING
+  CONFIRMED
+  FAILED
+  EXPIRED
+}
+
+enum AbdmConsentStatus {
+  GRANTED
+  REVOKED
+  EXPIRED
+  DENIED
+}
+
+enum AbdmTransferStatus {
+  ACKNOWLEDGED
+  TRANSFERRED
+  FAILED
+  REJECTED
+}
+
+enum AbdmInboxStatus {
+  PENDING
+  DONE
+  FAILED
+}
+
+/// A visit shared with the patient's ABHA as an ABDM care context. One per visit.
+model AbdmCareContext {
+  id              String        @id @default(uuid()) @db.Uuid
+  hospitalId      String        @db.Uuid
+  patientId       String        @db.Uuid
+  visitId         String        @unique @db.Uuid
+  /// The visit number: ABDM's careContextReference.
+  referenceNumber String
+  display         String
+  /// ABDM hiTypes the visit holds (OPConsultation, Prescription, DiagnosticReport, DischargeSummary).
+  hiTypes         String[]
+  abhaAddress     String
+  /// PATIENT_OTP (patient linked it from their PHR app) or HIP_INITIATED (staff linked it).
+  linkedVia       String
+  state           AbdmLinkState @default(PENDING)
+  /// Gateway REQUEST-ID of the HIP-initiated link call, to match its callback.
+  requestId       String?
+  error           String?
+  linkedAt        DateTime?     @db.Timestamptz(3)
+  createdAt       DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @db.Timestamptz(3)
+
+  hospital Hospital @relation(fields: [hospitalId], references: [id])
+  patient  Patient  @relation(fields: [patientId], references: [id])
+  visit    Visit    @relation(fields: [visitId], references: [id])
+
+  @@unique([hospitalId, referenceNumber])
+  @@index([patientId])
+  @@index([requestId])
+  @@map("abdm_care_contexts")
+}
+
+/// A patient-initiated link from a PHR app, waiting for the OTP sent to the phone on file.
+model AbdmLinkRequest {
+  id            String                @id @default(uuid()) @db.Uuid
+  hospitalId    String                @db.Uuid
+  patientId     String                @db.Uuid
+  transactionId String
+  linkRefNumber String                @unique
+  abhaAddress   String
+  /// Visit numbers the patient asked to link.
+  careContexts  String[]
+  /// Hash of the OTP; the OTP itself is never stored.
+  otpHash       String
+  attempts      Int                   @default(0)
+  status        AbdmLinkRequestStatus @default(PENDING)
+  expiresAt     DateTime              @db.Timestamptz(3)
+  createdAt     DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime              @updatedAt @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@index([hospitalId, status])
+  @@map("abdm_link_requests")
+}
+
+/// A consent artefact the consent manager sent this hospital. Data is shared only while GRANTED and within its range.
+model AbdmConsent {
+  id           String            @id @default(uuid()) @db.Uuid
+  consentId    String            @unique
+  hospitalId   String            @db.Uuid
+  patientId    String            @db.Uuid
+  status       AbdmConsentStatus
+  hiTypes      String[]
+  /// Care context references (visit numbers) the consent covers.
+  careContexts String[]
+  accessMode   String
+  dateFrom     DateTime          @db.Timestamptz(3)
+  dateTo       DateTime          @db.Timestamptz(3)
+  dataEraseAt  DateTime          @db.Timestamptz(3)
+  hiuId        String?
+  purposeCode  String?
+  createdAt    DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime          @updatedAt @db.Timestamptz(3)
+
+  hospital  Hospital       @relation(fields: [hospitalId], references: [id])
+  patient   Patient        @relation(fields: [patientId], references: [id])
+  transfers AbdmTransfer[]
+
+  @@index([patientId])
+  @@index([hospitalId, status])
+  @@map("abdm_consents")
+}
+
+/// One health-information request under a consent: what was sent, where, and how it ended.
+model AbdmTransfer {
+  id            String             @id @default(uuid()) @db.Uuid
+  transactionId String             @unique
+  hospitalId    String             @db.Uuid
+  consentRowId  String             @db.Uuid
+  status        AbdmTransferStatus
+  dateFrom      DateTime           @db.Timestamptz(3)
+  dateTo        DateTime           @db.Timestamptz(3)
+  /// Host of the HIU's dataPushUrl (the full URL is not kept).
+  pushHost      String
+  entries       Int                @default(0)
+  error         String?
+  createdAt     DateTime           @default(now()) @db.Timestamptz(3)
+  completedAt   DateTime?          @db.Timestamptz(3)
+
+  consent AbdmConsent @relation(fields: [consentRowId], references: [id])
+
+  @@index([hospitalId, createdAt])
+  @@map("abdm_transfers")
+}
+
+/// HIP-initiated linking token for one ABHA address at one HIP (encrypted), and the pending token request.
+model AbdmLinkToken {
+  id              String    @id @default(uuid()) @db.Uuid
+  hipId           String
+  abhaAddress     String
+  /// Encrypted with the field key. Null while the token request is pending.
+  token           String?
+  expiresAt       DateTime? @db.Timestamptz(3)
+  /// REQUEST-ID of the pending generate-token call.
+  requestId       String?   @unique
+  /// Visit ids waiting for the token to be linked.
+  pendingVisitIds String[]  @default([])
+  error           String?
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@unique([hipId, abhaAddress])
+  @@map("abdm_link_tokens")
+}
+
+/// Calls from the ABDM gateway, answered later (the gateway expects 202 now and an on-* callback after).
+/// Bodies hold patient details, so processed rows are deleted after a few days.
+model AbdmInboundMessage {
+  id          String          @id @default(uuid()) @db.Uuid
+  /// The gateway's REQUEST-ID: a repeated delivery is stored once.
+  requestId   String          @unique
+  kind        String
+  hipId       String?
+  body        Json
+  status      AbdmInboxStatus @default(PENDING)
+  attempts    Int             @default(0)
+  lastError   String?
+  receivedAt  DateTime        @default(now()) @db.Timestamptz(3)
+  processedAt DateTime?       @db.Timestamptz(3)
+
+  @@index([status, receivedAt])
+  @@map("abdm_inbound_messages")
 }

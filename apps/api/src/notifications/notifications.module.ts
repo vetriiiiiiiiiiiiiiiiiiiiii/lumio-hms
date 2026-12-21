@@ -29,6 +29,6 @@ import { OutboxWorker } from './outbox.worker';
     NotificationService,
     OutboxWorker,
   ],
-  exports: [EmailProvider, NotificationService, OutboxWorker, RealtimeGateway],
+  exports: [EmailProvider, NotificationService, OutboxWorker, RealtimeGateway, SmsProvider],
 })
 export class NotificationsModule {}

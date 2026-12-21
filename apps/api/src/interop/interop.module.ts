@@ -8,5 +8,6 @@ import { InteropService } from './interop.service';
   imports: [ClinicalModule, DiagnosticsModule],
   controllers: [InteropController, PortalInteropController, PlatformInteropController],
   providers: [InteropService],
+  exports: [InteropService],
 })
 export class InteropModule {}

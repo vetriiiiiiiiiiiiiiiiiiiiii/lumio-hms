@@ -3,6 +3,7 @@ import { APP_FILTER, APP_GUARD, Reflector } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { DocumentsModule } from './documents/documents.module';
 import { InteropModule } from './interop/interop.module';
+import { AbdmModule } from './abdm/abdm.module';
 import { ClusterModule } from './common/cluster/cluster.module';
 import { LumioThrottlerStorage } from './common/cluster/postgres-throttler.storage';
 import { AuditModule } from './audit/audit.module';
@@ -64,6 +65,7 @@ const reflector = new Reflector();
     VoiceModule,
     DocumentsModule,
     InteropModule,
+    AbdmModule,
     AdminModule,
     AuthModule,
     HealthModule,

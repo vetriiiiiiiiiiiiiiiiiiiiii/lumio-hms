@@ -25,6 +25,40 @@ jobs:
 
   # Phase 9: prove that a backup restores completely (tables, rows, constraints, triggers, migrations).
   # No Docker: embedded PostgreSQL 17 servers plus the PostgreSQL 17 client tools from apt.postgresql.org.
+  abdm-fidelius:
+    # ABDM data encryption against BouncyCastle, both directions, as NHA's sample HIP/HIU code does it.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=@lumio/api
+      - name: Fetch BouncyCastle
+        run: |
+          U=https://repo1.maven.org/maven2/org/bouncycastle/bcprov-jdk18on/1.78.1/bcprov-jdk18on-1.78.1.jar
+          curl -fsSLo /tmp/bcprov.jar "$U"
+          echo "$(curl -fsSL "$U.sha1")  /tmp/bcprov.jar" | sha1sum -c -
+      - name: Cross-check
+        working-directory: infrastructure/ci/abdm-fidelius
+        run: |
+          set -e
+          D=$(mktemp -d)
+          printf '{"resourceType":"Bundle","type":"document","text":"Fidelius check \u0b9a\u0bcb\u0ba4\u0ba9\u0bc8 %s"}' "$(date +%s)" > "$D/plain.json"
+          javac -cp /tmp/bcprov.jar -d "$D" FideliusCheck.java
+          J="java -cp /tmp/bcprov.jar:$D FideliusCheck"
+          for i in 1 2 3 4 5; do
+            $J keygen "$D/hiu.properties"
+            node lumio-side.mjs encrypt "$D/hiu.properties" "$D/plain.json" "$D/push.properties"
+            $J decrypt "$D/hiu.properties" "$D/push.properties" "$D/plain.json"
+            node lumio-side.mjs keygen "$D/hip.properties" "$D/hip-private.json"
+            $J encrypt "$D/hip.properties" "$D/plain.json" "$D/java-push.properties"
+            node lumio-side.mjs decrypt "$D/hip-private.json" "$D/java-push.properties" "$D/plain.json"
+          done
+
   backup-restore-drill:
     runs-on: ubuntu-latest
     steps:

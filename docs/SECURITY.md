@@ -146,6 +146,20 @@ transcripts require consent and have retention limits.
 - Offline nursing entries stay in memory only and are sent only for the person who made them; the
   server answers a resend only to its author; refusals are shown, never retried silently.
 
+## 6c. ABDM and PACS (2026-12-21)
+* Gateway callbacks (`/api/v1/abdm/api/v3/...`) are public routes that require a bearer token signed by the
+  ABDM gateway, verified against its JWKS (RS256/384/512, expiry checked, 60 s skew) before anything is stored.
+  Unknown key ids trigger at most one key refresh per 30 seconds.
+* Records leave only under a stored, GRANTED, unexpired consent that names the patient's ABHA and care
+  contexts linked at that hospital, and only for requested dates inside the consent. Each document is
+  encrypted for the HIU's key (ECDH Curve25519 + HKDF + AES-GCM); a fresh key pair per transfer.
+* HIU push URLs must be https and resolve to public addresses (no private, loopback or link-local ranges);
+  redirects are refused. Only the push host is stored.
+* Linking codes: 6 digits, Argon2 hash only, 10 minutes, 5 tries counted before checking. Link tokens are
+  encrypted with the field key. Inbox bodies (patient details) are cleared once processed.
+* Not done: verifying the consent manager's signature on the artefact itself (the gateway's token is verified).
+* PACS: bearer or basic credentials, never both; redirects refused so credentials cannot be forwarded.
+
 ## 7. Still to do before handling real patient data
 * **Independent penetration test** and a review by someone qualified in Indian data-protection and
   clinical-records requirements. Nothing here is a claim of legal compliance.

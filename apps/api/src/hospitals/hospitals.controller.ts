@@ -12,7 +12,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { AuthService } from '../auth/auth.service';
 
 const HOSPITAL_SELECT = {
-  id: true, organizationId: true, code: true, name: true, legalName: true, status: true, statusReason: true,
+  id: true, organizationId: true, code: true, name: true, legalName: true, status: true, statusReason: true, abdmHipId: true,
   timezone: true, phone: true, email: true, addressLine1: true, addressLine2: true, city: true, state: true,
   postalCode: true, country: true, createdAt: true, updatedAt: true,
 } as const;

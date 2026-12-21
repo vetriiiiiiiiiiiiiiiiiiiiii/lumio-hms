@@ -56,7 +56,14 @@ through `/etc/lumio-hms/lumio-hms.env` on the server (docs/DEPLOYMENT.md), never
 | `RATE_LIMIT_STORE` | | `memory` | `postgres` shares the sign-in rate limit between API processes. Deploys set it to `postgres` |
 | `DICOMWEB_URL` | | | Imaging archive (PACS) DICOMweb base URL, e.g. `https://pacs.example/dicom-web`. Unset = not connected |
 | `DICOMWEB_TOKEN` | | | Bearer token for the archive, if it needs one |
-| `DICOMWEB_VIEWER_URL` | | | Link to view a study; `{studyUid}` is replaced, e.g. `https://viewer.example/viewer?StudyInstanceUIDs={studyUid}` |
+| `DICOMWEB_VIEWER_URL` | | | Link to view a study; `{studyUid}`, `{accession}` and `{patientId}` are replaced, e.g. `https://viewer.example/viewer?StudyInstanceUIDs={studyUid}` |
+| `DICOMWEB_USERNAME`, `DICOMWEB_PASSWORD` | | | HTTP basic credentials for the archive, instead of `DICOMWEB_TOKEN` (not both) |
+| `ABDM_GATEWAY_URL` | | | ABDM gateway base: `https://dev.abdm.gov.in/api/hiecm` (sandbox) or `https://apis.abdm.gov.in/api/hiecm`. Unset = ABDM not connected |
+| `ABDM_CLIENT_ID`, `ABDM_CLIENT_SECRET` | with `ABDM_GATEWAY_URL` | | Client credentials from ABDM |
+| `ABDM_CM_ID` | | `sbx` | `X-CM-ID`: `sbx` in the sandbox, `abdm` in production |
+| `ABDM_GATEWAY_JWKS_URL` | with `ABDM_GATEWAY_URL` | | Where the gateway publishes the keys it signs its calls with. Calls into Lumio are refused without it |
+| `ABDM_OTP_SMS_TEMPLATE_ID` | | | DLT-approved SMS template for the ABDM linking code (one variable: the code). Needs `SMS_PROVIDER=msg91` |
+| `ABDM_ALLOW_INSECURE_PUSH` | | `false` | Tests only: allows http and private addresses as an HIU push URL. Refused in production |
 | `SEED_ADMIN_PASSWORD` | dev only | | Password for demo seed users (`pnpm --filter @lumio/db seed:demo`) |
 | `ALLOW_DEMO_SEED` | | `false` | Must be `true` for the demo seed to run when `NODE_ENV=production` (prototype only) |
 | `TEST_DATABASE_URL` | CI only | | Use an existing PostgreSQL for e2e tests instead of the embedded one |

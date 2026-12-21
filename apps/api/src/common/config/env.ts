@@ -78,8 +78,24 @@ export const envSchema = z
     // Imaging (PACS) over DICOMweb. Unset = not connected.
     DICOMWEB_URL: z.string().optional().transform((v) => (v ? v.replace(/\/$/, '') : undefined)).pipe(z.url().optional()),
     DICOMWEB_TOKEN: z.string().optional().transform((v) => (v ? v : undefined)),
-    /** Viewer link for a study; `{studyUid}` is replaced. */
+    /** Viewer link for a study; `{studyUid}`, `{accession}` and `{patientId}` are replaced. */
     DICOMWEB_VIEWER_URL: z.string().optional().transform((v) => (v ? v : undefined)),
+    /** HTTP basic credentials, for archives that use them instead of a bearer token. */
+    DICOMWEB_USERNAME: z.string().optional().transform((v) => (v ? v : undefined)),
+    DICOMWEB_PASSWORD: z.string().optional().transform((v) => (v ? v : undefined)),
+    // ABDM (India's national health records) as a Health Information Provider. Unset = not connected.
+    /** Gateway base, e.g. https://dev.abdm.gov.in/api/hiecm (sandbox) or https://apis.abdm.gov.in/api/hiecm. */
+    ABDM_GATEWAY_URL: z.string().optional().transform((v) => (v ? v.replace(/\/$/, '') : undefined)).pipe(z.url().optional()),
+    ABDM_CLIENT_ID: z.string().optional().transform((v) => (v ? v : undefined)),
+    ABDM_CLIENT_SECRET: z.string().optional().transform((v) => (v ? v : undefined)),
+    /** X-CM-ID: sbx in the sandbox, abdm in production. */
+    ABDM_CM_ID: z.string().default('sbx'),
+    /** Where the gateway publishes the keys it signs its calls to us with (JWKS). Calls are refused without it. */
+    ABDM_GATEWAY_JWKS_URL: z.string().optional().transform((v) => (v ? v : undefined)).pipe(z.url().optional()),
+    /** DLT-approved SMS template for the care-context linking code (one variable: the code). */
+    ABDM_OTP_SMS_TEMPLATE_ID: z.string().optional().transform((v) => (v ? v : undefined)),
+    /** Tests only: allow http and private addresses as an HIU's dataPushUrl. Refused in production. */
+    ABDM_ALLOW_INSECURE_PUSH: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
     SENTRY_ENVIRONMENT: z.string().optional().transform((v) => (v ? v : undefined)),
     SENTRY_MAX_EVENTS_PER_MINUTE: z.coerce.number().int().min(1).max(1000).default(30),
     /** Release name shown in monitoring and /health (the deploy script sets the git commit). */
@@ -114,6 +130,13 @@ export const envSchema = z
         if (!env[k]) ctx.addIssue({ code: 'custom', path: [k], message: 'required when TELEPHONY_PROVIDER=exotel' });
       }
     }
+    if (env.ABDM_GATEWAY_URL) {
+      for (const k of ['ABDM_CLIENT_ID', 'ABDM_CLIENT_SECRET', 'ABDM_GATEWAY_JWKS_URL'] as const) {
+        if (!env[k]) ctx.addIssue({ code: 'custom', path: [k], message: 'required when ABDM_GATEWAY_URL is set' });
+      }
+    }
+    if (env.NODE_ENV === 'production' && env.ABDM_ALLOW_INSECURE_PUSH) ctx.addIssue({ code: 'custom', path: ['ABDM_ALLOW_INSECURE_PUSH'], message: 'must not be set in production' });
+    if (env.DICOMWEB_TOKEN && env.DICOMWEB_USERNAME) ctx.addIssue({ code: 'custom', path: ['DICOMWEB_USERNAME'], message: 'use either DICOMWEB_TOKEN or DICOMWEB_USERNAME/PASSWORD, not both' });
     if (env.SMS_PROVIDER === 'msg91' && !env.MSG91_AUTH_KEY) ctx.addIssue({ code: 'custom', path: ['MSG91_AUTH_KEY'], message: 'required when SMS_PROVIDER=msg91' });
     if (env.WHATSAPP_PROVIDER === 'meta') {
       for (const k of ['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'] as const) {

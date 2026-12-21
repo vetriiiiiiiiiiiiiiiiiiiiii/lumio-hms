@@ -15,8 +15,7 @@ const n = (v: Prisma.Decimal | number | null) => (v === null ? null : Number(v))
 
 /**
  * Interoperability: FHIR R4 export of a patient's record, and the imaging archive (DICOMweb).
- * ABDM (India's national health stack) is not connected: it needs ABDM sandbox credentials,
- * the ABDM specifications and certification, none of which this deployment has.
+ * The ABDM connection itself lives in the abdm module; this service supplies it each visit's records.
  */
 @Injectable()
 export class InteropService {
@@ -27,16 +26,18 @@ export class InteropService {
     private readonly care: CareAccessService,
     private readonly investigations: InvestigationsService,
     private readonly audit: AuditService,
-    @Inject(APP_CONFIG) config: AppConfig,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {
-    this.pacs = new DicomWebClient({ url: config.DICOMWEB_URL, token: config.DICOMWEB_TOKEN, viewerUrl: config.DICOMWEB_VIEWER_URL });
+    this.pacs = new DicomWebClient({ url: config.DICOMWEB_URL, token: config.DICOMWEB_TOKEN, username: config.DICOMWEB_USERNAME, password: config.DICOMWEB_PASSWORD, viewerUrl: config.DICOMWEB_VIEWER_URL });
   }
 
   status() {
     return {
       fhirExport: { available: true, version: 'R4', note: 'Plain FHIR R4 core resources; no national profile is claimed.' },
-      imaging: this.pacs.configured ? { connected: true, protocol: 'DICOMweb QIDO-RS' } : { connected: false, needs: 'DICOMWEB_URL (and DICOMWEB_TOKEN if the archive needs one)' },
-      abdm: { connected: false, needs: 'ABDM sandbox credentials, the ABDM specifications and certification' },
+      imaging: this.pacs.configured ? { connected: true, protocol: 'DICOMweb QIDO-RS', auth: this.pacs.authKind, viewer: this.pacs.hasViewer } : { connected: false, needs: 'DICOMWEB_URL (and DICOMWEB_TOKEN or DICOMWEB_USERNAME/PASSWORD if the archive needs them)' },
+      abdm: this.config.ABDM_GATEWAY_URL && this.config.ABDM_CLIENT_ID && this.config.ABDM_GATEWAY_JWKS_URL
+        ? { connected: true, role: 'HIP', details: '/platform/abdm' }
+        : { connected: false, needs: 'ABDM sandbox or production client credentials, the gateway key URL, and each hospital\'s HIP id (see /platform/abdm)' },
     };
   }
 
@@ -66,21 +67,31 @@ export class InteropService {
     if (!this.pacs.configured) return { connected: false as const, studies: [] };
     try {
       return { connected: true as const, studies: await this.pacs.findStudies({ accessionNumber: order.orderNumber, patientId: order.patient.globalPatientId }) };
-    } catch {
+    } catch (e) {
+      if (/refused the credentials/.test((e as Error).message)) throw new AppException(HttpStatus.BAD_GATEWAY, 'PACS_AUTH_FAILED', 'The imaging archive refused our credentials. Check the PACS user name, password or token.');
       throw new AppException(HttpStatus.BAD_GATEWAY, 'PACS_UNAVAILABLE', 'The imaging archive did not answer. Try again, or check the PACS connection.');
     }
   }
 
   private async bundle(patientId: string, o: { hospitalId?: string; patientView: boolean }) {
-    const where = o.hospitalId ? { hospitalId: o.hospitalId } : {};
+    return buildFhirBundle(await this.records(patientId, o));
+  }
+
+  /**
+   * The patient's records as FHIR input. patientView keeps only what is released to the patient;
+   * visitId narrows it to one visit (an ABDM care context).
+   */
+  async records(patientId: string, o: { hospitalId?: string; patientView: boolean; visitId?: string }): Promise<FhirInput> {
+    const where = { ...(o.hospitalId ? { hospitalId: o.hospitalId } : {}), ...(o.visitId ? { visitId: o.visitId } : {}) };
+    const visitWhere = { ...(o.hospitalId ? { hospitalId: o.hospitalId } : {}), ...(o.visitId ? { id: o.visitId } : {}) };
     // Patients see clinical notes only from finalized consultations released to them.
     const releasedVisit = o.patientView ? { consultation: { finalizedAt: { not: null }, releasedToPatient: true } } : {};
     const [patient, visits, vitals, diagnoses, allergies, prescriptions, labOrders, radOrders] = await Promise.all([
       this.prisma.patient.findUnique({ where: { id: patientId }, include: { contacts: { select: { type: true, value: true, isPrimary: true } } } }),
-      this.prisma.visit.findMany({ where: { patientId, ...where }, include: { hospital: { select: { name: true } }, department: { select: { name: true } }, doctor: { select: { user: { select: { fullName: true } } } } }, orderBy: { checkedInAt: 'asc' } }),
+      this.prisma.visit.findMany({ where: { patientId, ...visitWhere }, include: { hospital: { select: { name: true } }, department: { select: { name: true } }, doctor: { select: { user: { select: { fullName: true } } } } }, orderBy: { checkedInAt: 'asc' } }),
       this.prisma.vital.findMany({ where: { patientId, enteredInError: false, ...where, ...(o.patientView ? { visit: releasedVisit } : {}) }, orderBy: { recordedAt: 'asc' } }),
       this.prisma.diagnosis.findMany({ where: { patientId, status: { not: 'ENTERED_IN_ERROR' }, ...where, ...(o.patientView ? { consultation: { finalizedAt: { not: null }, releasedToPatient: true } } : {}) }, orderBy: { createdAt: 'asc' } }),
-      this.prisma.allergy.findMany({ where: { patientId, status: { not: 'ENTERED_IN_ERROR' }, ...where }, orderBy: { createdAt: 'asc' } }),
+      this.prisma.allergy.findMany({ where: { patientId, status: { not: 'ENTERED_IN_ERROR' }, ...(o.hospitalId ? { hospitalId: o.hospitalId } : {}) }, orderBy: { createdAt: 'asc' } }),
       this.prisma.prescription.findMany({ where: { patientId, status: { in: ['FINALIZED', 'CANCELLED'] }, ...where }, include: { items: { orderBy: { sortOrder: 'asc' } }, prescriber: { select: { user: { select: { fullName: true } } } } }, orderBy: { createdAt: 'asc' } }),
       this.prisma.labOrder.findMany({ where: { patientId, report: { isNot: null }, ...where }, select: { id: true } }),
       this.prisma.radiologyOrder.findMany({ where: { patientId, releasedVersion: { not: null }, ...where }, select: { id: true } }),
@@ -101,6 +112,6 @@ export class InteropService {
       labReports: labs.map((l) => ({ orderId: l.id, reportNumber: l.reportNumber, orderedAt: l.orderedAt, doctor: l.doctor, tests: l.tests })),
       radiologyReports: rads.map((r) => ({ orderId: r.id, reportNumber: r.reportNumber, serviceName: r.serviceName, modality: r.modality, performedAt: r.performedAt, doctor: r.doctor, report: r.report })),
     };
-    return buildFhirBundle(input);
+    return input;
   }
 }

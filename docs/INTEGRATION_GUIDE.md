@@ -16,8 +16,8 @@ success.
 | Object storage | `StorageService` S3 driver (`diagnostics/storage.service.ts`) | ✅ Built, tested against a stand-in S3; 🔌 not tried with a real bucket | `STORAGE_DRIVER=s3`, `S3_*` |
 | Error monitoring | Sentry | ⏳ Phase 9 | `SENTRY_DSN` |
 | FHIR R4 export | `interop/fhir.ts` | ✅ Built and tested: staff and patient exports as FHIR R4 Bundles (core resources only) | None |
-| PACS / DICOM | `DicomWebClient` (`interop/dicomweb.ts`) | ✅ Study search (QIDO-RS) built and tested against a stand-in archive; 🔌 not connected to a real PACS | `DICOMWEB_URL`, optional `DICOMWEB_TOKEN`, `DICOMWEB_VIEWER_URL` |
-| ABDM (India's national health stack) | — | 🔌 Not connected; reported as such on `GET /platform/interop` | ABDM sandbox credentials, HIP/HIU registration, the ABDM FHIR profiles and certification |
+| PACS / DICOM | `DicomWebClient` (`interop/dicomweb.ts`) | ✅ Study search (QIDO-RS) with bearer or basic credentials and viewer links, tested against a stand-in archive; 🔌 not connected to a real PACS | `DICOMWEB_URL`, `DICOMWEB_TOKEN` or `DICOMWEB_USERNAME`/`DICOMWEB_PASSWORD`, `DICOMWEB_VIEWER_URL` |
+| ABDM (India's national health records), as a HIP | `abdm/` | ✅ Discovery, OTP linking, staff linking, consent, encrypted transfer: built from NHA's published sample code and tested against a stand-in gateway and HIU; encryption cross-checked against BouncyCastle in CI; 🔌 never run against the ABDM sandbox | `ABDM_GATEWAY_URL`, `ABDM_CLIENT_ID`, `ABDM_CLIENT_SECRET`, `ABDM_GATEWAY_JWKS_URL`, `ABDM_CM_ID`, `ABDM_OTP_SMS_TEMPLATE_ID`; each hospital's HIP id |
 
 ## Email (Resend)
 `POST https://api.resend.com/emails` with a bearer key. Emails carry links only, never medical
@@ -46,19 +46,77 @@ Encounter per visit, vital signs as Observations with LOINC codes (blood pressur
 systolic/diastolic components), Condition (ICD-10 when the doctor coded one), AllergyIntolerance,
 MedicationRequest per finalized prescription line, and DiagnosticReports for **released** lab and scan
 reports (lab results as Observations with flags and reference ranges). Every reference resolves inside
-the Bundle. It uses FHIR core only and does **not** claim ABDM/NDHM profiles; those need the ABDM
-specifications and certification.
+the Bundle. It uses FHIR core only and does **not** claim ABDM/NDHM (NRCeS) profiles.
 
 **Imaging archive (PACS).** Lumio HMS does not store or display DICOM images. With `DICOMWEB_URL` set, a
 scan order can look up the archive's studies by accession number (the Lumio order number, e.g.
 `LUM-RO-000001`) and patient ID (the Lumio patient ID). To make this work, configure the modality worklist
 or the radiographer's workflow so studies carry those two values. A viewer link appears when
-`DICOMWEB_VIEWER_URL` is set (e.g. an OHIF viewer). Untested against a real archive: test with the
-hospital's PACS vendor before relying on it.
+`DICOMWEB_VIEWER_URL` is set (e.g. an OHIF viewer); it can use `{studyUid}`, `{accession}` and
+`{patientId}`. The archive can take a bearer token (`DICOMWEB_TOKEN`) or HTTP basic credentials
+(`DICOMWEB_USERNAME`/`DICOMWEB_PASSWORD`), not both. Rejected credentials show staff
+`PACS_AUTH_FAILED`; an archive that does not answer shows `PACS_UNAVAILABLE`. Redirects are refused, so
+credentials never follow a redirect to another host. Untested against a real archive: test with the
+hospital's PACS vendor (their DICOMweb URL, the auth they use, and the viewer link format) before relying on it.
 
-**ABDM.** Not built. Needs: ABDM sandbox client ID and secret, HIP (and if needed HIU) registration,
-the current ABDM FHIR profiles, consent-manager flows, and certification. The FHIR export above is the
-starting point for that work.
+### ABDM (Health Information Provider)
+
+Lumio acts as a **HIP**: patients can pull their visits from Lumio into an ABDM PHR app (Aarogya
+Setu, ABHA app, others), and records go to other hospitals or apps (HIUs) only under a consent
+artefact the patient approved. Lumio is **not** an HIU (it does not fetch other providers' records)
+and does not create ABHA numbers (Milestone 1). Code: `apps/api/src/abdm/`.
+
+**Where the contract comes from.** ABDM's documentation pages are rendered by JavaScript and could not
+be read from here, so the paths, headers and message shapes follow NHA's own public v3 sample code
+(github.com/NHA-ABDM/ABDM-wrapper, `application-v3.properties`, `GatewayURL.java` and its request
+classes; and ABDM-MOCK-HIP for encryption). **None of it has been run against the ABDM sandbox.**
+Confirm every path and field there before certification; the paths are in one place (`abdm/gateway.ts`).
+
+**What it does.**
+1. *Discovery.* The gateway asks whether this hospital has records for a person. Lumio matches only on an
+   ABHA address or number already recorded for the patient, or on a verified mobile on file **plus** the
+   same name, gender and year of birth. Never on a name alone; two candidates count as no match. It offers
+   only visits whose records are released to the patient (finalized, released consultation notes; finalized
+   prescriptions; released lab and scan reports), grouped by hiType (`OPConsultation`, `Prescription`,
+   `DiagnosticReport`).
+2. *Linking by the patient.* Lumio texts a 6-digit code to the phone on file (DLT template
+   `ABDM_OTP_SMS_TEMPLATE_ID`, one variable, through MSG91). Only a hash is stored; 10 minutes; 5 tries.
+   On success the visits become linked care contexts and the ABHA address is recorded as verified.
+3. *Linking by staff.* Reception records the ABHA address from the patient's card (Patients → profile →
+   *ABHA and ABDM sharing*), then presses *Link to ABHA* on a visit. Lumio asks ABDM for a link token for
+   that ABHA (kept encrypted and reused until it expires) and sends the care context; ABDM confirms it later.
+4. *Consent.* The consent manager sends the artefact. Lumio keeps it only if it names this patient's ABHA,
+   care contexts linked here and a valid date range; it records revocation and expiry.
+5. *Transfer.* For a health-information request under a granted, unexpired consent, Lumio builds one FHIR
+   `document` Bundle per visit and consented hiType (Composition first, SNOMED CT record type), encrypts
+   each for the HIU's key, posts them to the HIU's `dataPushUrl`, and reports the result to the gateway.
+   Requests outside the consent's dates, with an unsupported or expired key, or for an http or private-network
+   push address are refused.
+
+**Encryption.** ECDH on Curve25519 in BouncyCastle's Weierstrass form, HKDF-SHA256 and AES-256-GCM, exactly as
+NHA's sample HIP/HIU code does it (`abdm/fidelius.ts`). The CI job `abdm-fidelius` checks it against
+BouncyCastle itself in both directions on every push.
+
+**Security.** Every gateway call must carry a bearer token signed by the gateway, checked against its
+published keys (`ABDM_GATEWAY_JWKS_URL`); without it the call is refused before anything is stored. Calls
+are stored once per `REQUEST-ID`, answered 202, processed, and retried from the inbox if the gateway could
+not take the answer. Patient details in the inbox are deleted once processed; processed rows go after three days.
+
+**To connect (sandbox first).**
+1. Register at the ABDM sandbox (sandbox.abdm.gov.in) and get a client id and secret.
+2. Register each hospital as a facility (HFR) and HIP; enter the HIP id in *Hospitals* (platform admin).
+3. Register the bridge (callback) URL `https://hms.lumiodigital.store/api/v1/abdm`; the gateway appends
+   the `/api/v3/...` paths.
+4. Set `ABDM_GATEWAY_URL=https://dev.abdm.gov.in/api/hiecm`, `ABDM_CLIENT_ID`, `ABDM_CLIENT_SECRET`,
+   `ABDM_CM_ID=sbx`, and `ABDM_GATEWAY_JWKS_URL` (the gateway's certificate URL, from the sandbox
+   documentation). Register an SMS template for the linking code and set `ABDM_OTP_SMS_TEMPLATE_ID`.
+5. In the sandbox, run discovery, linking, a consent and a data request from the sandbox PHR app and HIU,
+   and fix whatever differs from NHA's sample code. Run the documents through the NRCeS FHIR validator.
+6. Then apply for certification (functional and security testing) before production (`apis.abdm.gov.in`, `ABDM_CM_ID=abdm`).
+
+**Not built.** ABHA creation and verification (Milestone 1), acting as an HIU, discharge summaries and
+other hiTypes, checking the consent manager's signature on the artefact (the gateway token is checked),
+the NRCeS profiles, and SMS deep links (`patients/sms/notify`).
 
 ## Payments, messaging, storage and voice (2026-12-20)
 **Razorpay.** The patient presses "Pay" on the website's Bills page; the API creates a Razorpay order

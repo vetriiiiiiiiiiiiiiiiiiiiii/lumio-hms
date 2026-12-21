@@ -19,17 +19,74 @@ legal review, training).
 Server deploy is still waiting on the owner's one-time setup (docs/DEPLOYMENT.md).
 **Later items (2026-12-20):** saved PDF copies, more than one API server, one email for staff and patient,
 passkeys, offline mode (read-only), FHIR R4 export and the imaging archive connection: built and tested.
-ABDM and a real PACS are **not connected** (need accounts).
+A real PACS is **not connected** (needs the vendor's details); ABDM is built but needs sandbox access and certification.
 **Provider connections and offline saving (2026-12-20):** S3 storage, Razorpay online payments, MSG91
 SMS, Meta WhatsApp, the AI receptionist voice bridge (Exotel + Sarvam + Claude), Exotel reminder calls,
 and limited offline saving (vitals, nursing notes, doses): built and tested against stand-ins.
 **Voice consent, call costs, S3 in backups (2026-12-20):** the receptionist asks before keeping a
 recording or transcript; each call's cost is reported; the nightly backup copies the S3 bucket.
-Automated tests now: **4,653** (899 unit + 3,754 API e2e against real PostgreSQL), all passing;
+**ABDM and PACS (2026-12-21):** Lumio is now an ABDM Health Information Provider (discovery, OTP
+and staff linking, consent, encrypted transfer), built from NHA's public sample code and tested against
+a stand-in gateway; never run against the ABDM sandbox. PACS gained basic credentials and richer viewer links.
+Automated tests now: **4,700** (923 unit + 3,777 API e2e against real PostgreSQL), all passing;
 build, typecheck and lint pass for every package (37 turbo tasks).
 Next: **owner steps in PILOT_READINESS.md**, then the pilot-blocking items in its section 6.
 
 Automated tests: **4,413** (799 unit + 3,614 API e2e against real PostgreSQL), plus the CI restore drill.
+
+## ABDM and PACS log (2026-12-21)
+**Built.**
+* `apps/api/src/abdm/`: Lumio as an ABDM **HIP** (Milestone 2).
+  * Gateway client and inbound verification (`gateway.ts`): client-credentials session; X-CM-ID,
+    REQUEST-ID, TIMESTAMP and X-HIP-ID headers; gateway tokens verified against its JWKS.
+  * Discovery (ABHA on file, or verified mobile + name + gender + year of birth; never name alone).
+  * Patient OTP linking: SMS code through MSG91, Argon2 hash only, 10 min, 5 tries.
+  * Staff (HIP-initiated) linking: link token kept encrypted and reused until it expires.
+  * Consent notify (GRANTED / REVOKED / EXPIRED / DENIED) and the health-information request.
+  * Transfer: one FHIR `document` Bundle per visit and hiType, encrypted per HIU, pushed, then notify.
+  * Durable inbox: stored once per REQUEST-ID, 202, processed, retried by the `abdm-inbox` job.
+  * `fidelius.ts`: BouncyCastle-compatible ECDH (Curve25519 Weierstrass form via Node's X25519),
+    HKDF-SHA256, AES-256-GCM; X.509 keys with explicit parameters.
+* Migration `20261221090000_abdm_hip`: `hospitals.abdmHipId`, 6 ABDM tables, CHECK constraints, forced RLS on 4.
+* Hospital app: *ABHA and ABDM sharing* panel on the patient profile (record ABHA, link a visit, consents
+  received); HIP id per hospital on the platform *Hospitals* screen.
+* PACS: HTTP basic credentials (`DICOMWEB_USERNAME`/`PASSWORD`), `{accession}` and `{patientId}` in viewer
+  links, `PACS_AUTH_FAILED` for refused credentials, redirects refused.
+* CI job `abdm-fidelius`: Lumio's encryption against BouncyCastle 1.78.1 (checksum-verified from Maven
+  Central), both directions, five rounds.
+
+**Where the ABDM contract came from.** ABDM's docs are JavaScript-rendered and unreadable here. Paths,
+headers and messages follow NHA's public repos `NHA-ABDM/ABDM-wrapper` (v3 properties and request
+classes) and `NHA-ABDM/ABDM-MOCK-HIP` (encryption). Not run against the sandbox.
+
+**Tests.** 22 new ABDM e2e tests (stand-in gateway, HIU and MSG91; real PostgreSQL):
+* token checks (wrong key, expired, forged claims);
+* repeated REQUEST-ID; matching rules; hospital isolation;
+* OTP flow, wrong codes and the 5-try limit;
+* consent checks; decrypting the pushed documents;
+* failed push; refused requests (dates, curve, bad point, expired key, unknown consent, other HIP);
+* revocation; staff linking with token reuse; RBAC; inbox retry.
+
+24 new unit tests: curve parameters, unclamped Weierstrass ECDH agreement, round trip, key formats and
+rejection, the push-address guard, and viewer links.
+
+The security route inventory caught the 7 new public routes. They are now on the approved list, with a
+test that they store nothing without the gateway's token. A deliberate break of the consent's ABHA
+check made an ABDM test fail.
+
+Full run: 3,777 e2e + 923 unit, all passing; 37/37 turbo tasks.
+
+**Not verified.**
+* Anything against the real ABDM sandbox: paths, field names, error codes, the checksum format, page numbering.
+* The NRCeS FHIR profiles.
+* The new hospital-app panel in a browser (typecheck and lint only).
+* A real PACS.
+
+**Known gaps.**
+* No ABHA creation (M1) and no HIU role.
+* No discharge-summary hiType.
+* The consent manager's artefact signature is not checked.
+* No SMS deep-link notify.
 
 ## Voice consent, call costs and S3 backups log (2026-12-20)
 ### Delivered

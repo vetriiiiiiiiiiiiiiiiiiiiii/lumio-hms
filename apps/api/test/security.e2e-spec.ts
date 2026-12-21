@@ -40,7 +40,18 @@ function inventory(ctx: TestContext): RouteInfo[] {
 }
 
 /** The intended public surface. Adding a public route means adding it here on purpose. */
+const ABDM_GATEWAY_ROUTES = [
+  // ABDM gateway callbacks: refused unless the gateway's signed token verifies (see abdm.e2e-spec).
+  'POST /abdm/api/v3/consent/request/hip/notify',
+  'POST /abdm/api/v3/hip/health-information/request',
+  'POST /abdm/api/v3/hip/link/care-context/confirm',
+  'POST /abdm/api/v3/hip/link/care-context/init',
+  'POST /abdm/api/v3/hip/patient/care-context/discover',
+  'POST /abdm/api/v3/hip/token/on-generate-token',
+  'POST /abdm/api/v3/link/on_carecontext',
+];
 const PUBLIC_ROUTES = [
+  ...ABDM_GATEWAY_ROUTES,
   'GET /directory/hospitals',
   'GET /directory/hospitals/:hospitalId/doctors',
   'GET /directory/hospitals/:hospitalId/doctors/:staffId/slots',
@@ -94,6 +105,16 @@ describe('Security hardening (e2e)', () => {
       expect(bridge.length).toBeGreaterThan(5);
       expect(bridge.every((r) => r.guarded)).toBe(true);
       expect(pub.filter((r) => !r.path.startsWith('/voice/bridge')).map((r) => `${r.method} ${r.path}`).sort()).toEqual([...PUBLIC_ROUTES].sort());
+    });
+
+    it('ABDM gateway routes store nothing without the gateway\'s token', async () => {
+      const before = await ctx.prisma.abdmInboundMessage.count();
+      for (const r of ABDM_GATEWAY_ROUTES) {
+        const path = r.split(' ')[1]!;
+        const res = await ctx.http().post(`${API}${path}`).set({ 'REQUEST-ID': `probe-${path}` }).send({ transactionId: 'x' });
+        expect([401, 503]).toContain(res.status);
+      }
+      expect(await ctx.prisma.abdmInboundMessage.count()).toBe(before);
     });
 
     it('hospital-scoped rules are only used on routes that carry :hospitalId', () => {

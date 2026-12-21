@@ -286,5 +286,22 @@ placeholders that fill the template's variables; CHECK at most 10).
 `nursing_notes.writtenAt`: when a note saved offline was written; CHECK it is not more than five
 minutes after the row reached the server.
 
+## ABDM (migration `20261221090000_abdm_hip`)
+* `hospitals.abdmHipId` (unique): the hospital's ABDM Health Information Provider id.
+* `abdm_care_contexts`: one row per visit shared with an ABHA (`visitId` unique, `(hospitalId, referenceNumber)`
+  unique; reference = visit number). `state` PENDING → LINKED/FAILED; CHECK: `linkedAt` is set exactly when LINKED.
+* `abdm_link_requests`: patient-initiated links waiting for the SMS code. Only an Argon2 hash of the code is
+  stored; CHECK `attempts` between 0 and 5.
+* `abdm_consents`: consent artefacts received (status, hiTypes, covered visit numbers, date range, erase date,
+  HIU). CHECK `dateFrom <= dateTo`.
+* `abdm_transfers`: one row per health-information request (status, push host only, entries sent).
+  CHECK `dateFrom <= dateTo`.
+* `abdm_link_tokens`: HIP-initiated link token per (HIP id, ABHA address), encrypted with the field key, and the
+  pending token request. No hospitalId column: keyed by the HIP id.
+* `abdm_inbound_messages`: gateway calls stored once per `REQUEST-ID` until processed; the body is cleared when
+  processed and the row deleted after three days. No hospitalId column (it carries the gateway's HIP id).
+* Row-level security (forced, `hospital_isolation`) on the four tables with `hospitalId`. Gateway callbacks run
+  without a hospital scope, like other system work.
+
 ## Planned (later migrations)
 None outstanding from the original plan; interoperability (FHIR, DICOMweb) reads existing tables.

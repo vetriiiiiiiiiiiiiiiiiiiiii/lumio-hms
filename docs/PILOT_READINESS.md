@@ -48,6 +48,7 @@ and automated tests exist in this repository; the other columns are actions for 
 ## 6. Known limits to accept or fix first
 See docs/PROGRESS.md "Known issues" for each phase. The main ones now: offline mode saves only vitals,
 nursing notes and doses, in memory (closing the window loses unsent entries; it warns first); passkeys
-need a browser on the device; the imaging archive and ABDM need their own accounts; none of the
-provider connections (Razorpay, MSG91, WhatsApp, Exotel, Sarvam, S3) has been tried with a real
-account yet.
+need a browser on the device; the imaging archive needs the vendor's details; ABDM is built from
+NHA's sample code but has never run against the ABDM sandbox and needs ABDM certification before
+production; none of the provider connections (Razorpay, MSG91, WhatsApp, Exotel, Sarvam, S3, ABDM,
+PACS) has been tried with a real account yet.

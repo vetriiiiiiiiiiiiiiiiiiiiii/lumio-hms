@@ -6,6 +6,7 @@ import type { Hospital } from '../Workspace';
 import { PatientSearch } from './PatientPicker';
 import { RegisterPatient } from './RegisterPatient';
 import { BookAppointment } from './BookAppointment';
+import { AbdmPanel } from './Abdm';
 
 interface Profile {
   id: string;
@@ -106,6 +107,7 @@ function PatientProfile({ hospital, patientId, onOpen }: { hospital: Hospital; p
           </table>
         )}
       </div>
+      <AbdmPanel hospital={hospital} patientId={p.id} active={active} />
       {editing ? <EditPatient hospital={hospital} p={p} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); void load(); }} /> : null}
       {booking ? <BookAppointment hospital={hospital} patient={{ id: p.id, globalPatientId: p.globalPatientId, fullName: p.fullName, dateOfBirth: p.dateOfBirth, gender: p.gender, status: p.status, city: p.city, mergedIntoId: null, phone: null, email: null }} onClose={() => setBooking(false)} onBooked={() => { setBooking(false); void load(); }} /> : null}
       {merging ? <RequestMerge hospital={hospital} p={p} onClose={() => setMerging(false)} /> : null}

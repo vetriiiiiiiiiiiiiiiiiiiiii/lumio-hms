@@ -384,6 +384,12 @@ Codes: `PERMISSION_NOT_GRANTABLE`, `SUPPORT_REQUEST_OPEN`, `SUPPORT_REQUEST_DECI
 | `GET /patients/me/fhir` | self | FHIR R4 Bundle of everything released to the patient |
 | `GET /hospitals/:id/radiology/orders/:orderId/pacs-studies` | `radiology.order.read` | Studies in the imaging archive; `{ connected: false }` when none; 502 `PACS_UNAVAILABLE` |
 | `GET /platform/interop` | `platform.system.read` | FHIR / imaging / ABDM connection status |
+| `GET /platform/abdm` | `platform.system.read` | ABDM connection details and how many hospitals have a HIP id |
+| `PUT /platform/hospitals/:hospitalId/abdm` | `platform.hospitals.manage` | Set or clear a hospital's ABDM HIP id; 409 `ABDM_HIP_IN_USE` |
+| `GET /hospitals/:id/patients/:patientId/abdm` | `patient.read` | The patient's ABHA (number masked), visits, linked care contexts and consents received here |
+| `PUT /hospitals/:id/patients/:patientId/abha` | `patient.update` | Record an ABHA address and/or number; 409 `ABDM_ABHA_IN_USE` / `ABDM_ABHA_VERIFIED` |
+| `POST /hospitals/:id/abdm/visits/:visitId/link` | `patient.update` | Link a visit to the recorded ABHA (HIP-initiated); `PENDING` until ABDM confirms. 409 `ABDM_NO_ABHA`, `ABDM_NO_HIP_ID`, `ABDM_NOTHING_TO_SHARE`, `ABDM_ALREADY_LINKED`; 503 `ABDM_NOT_CONNECTED` |
+| `POST /abdm/api/v3/...` | `@Public` + gateway-signed token | ABDM gateway callbacks (discover, link init/confirm, consent notify, health-information request, on-generate-token, on_carecontext). 202; answered through the gateway's on-* APIs |
 | `GET /platform/jobs` | `platform.system.read` | Now also `periodicJobs` (lease holder, last run, result per job) |
 
 ## Payments, messaging and offline entries (2026-12-20)
