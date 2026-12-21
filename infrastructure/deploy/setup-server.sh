@@ -43,13 +43,17 @@ install -d -m 700 -o lumio -g lumio /var/lib/lumio-hms /var/lib/lumio-hms/storag
 
 if [[ ! -f "$ENV_FILE" ]]; then
   echo "==> Database and secrets (first run)"
+  # HMS has its own database login (lumio_hms) and database, so it never shares another site's.
+  # If they exist without a settings file, their password is unknown: stop rather than guess.
+  for q in "SELECT 1 FROM pg_roles WHERE rolname='lumio_hms'" "SELECT 1 FROM pg_database WHERE datname='lumio_hms'"; do
+    if [[ "$(sudo -u postgres psql -tAc "$q")" == 1 ]]; then
+      echo "A PostgreSQL role or database named lumio_hms already exists but $ENV_FILE does not. Remove them or restore the settings file, then run again." >&2
+      exit 1
+    fi
+  done
   DB_PASSWORD="$(openssl rand -hex 24)"
-  sudo -u postgres psql -v ON_ERROR_STOP=1 <<SQL
-DO \$\$ BEGIN
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'lumio') THEN CREATE ROLE lumio LOGIN PASSWORD '${DB_PASSWORD}'; END IF;
-END \$\$;
-SQL
-  sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='lumio_hms'" | grep -q 1 || sudo -u postgres createdb -O lumio lumio_hms
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE lumio_hms LOGIN PASSWORD '${DB_PASSWORD}'"
+  sudo -u postgres createdb -O lumio_hms lumio_hms
   sed -e "s#__DB_PASSWORD__#${DB_PASSWORD}#" \
       -e "s#^JWT_ACCESS_SECRET=.*#JWT_ACCESS_SECRET=$(openssl rand -base64 48 | tr -d '\n')#" \
       -e "s#^JWT_MFA_CHALLENGE_SECRET=.*#JWT_MFA_CHALLENGE_SECRET=$(openssl rand -base64 48 | tr -d '\n')#" \
