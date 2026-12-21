@@ -58,6 +58,8 @@ export class CallSession {
   private lang: Lang;
   private readonly detector: UtteranceDetector;
   private busy = false;
+  /** The greeting and consent question are still being said: nothing the caller says is acted on yet. */
+  private opening = true;
   private playing = false;
   private done = false;
   private seq = 0;
@@ -91,6 +93,9 @@ export class CallSession {
       // Nothing is recorded or kept until the caller agrees on this call.
       this.consentFor = [...(this.call.recordCalls ? (['RECORDING'] as const) : []), ...(this.call.keepTranscripts ? (['TRANSCRIPT'] as const) : [])];
       if (this.consentFor.length) await this.say(consentQuestion(this.lang, this.consentFor));
+      // Listen only now. Words that ended before this point (for example a "hello" over the greeting)
+      // are not answered, so nothing reaches the model before the caller has been asked about keeping it.
+      this.opening = false;
       this.armSilence();
     } catch (e) {
       // Receptionist off, HMS down, or speech failing: the caller goes to a person.
@@ -130,7 +135,7 @@ export class CallSession {
   }
 
   private async onUtterance(pcm: Buffer) {
-    if (this.done || this.busy || !this.call || !this.agent) return;
+    if (this.done || this.busy || this.opening || !this.call || !this.agent) return;
     this.busy = true;
     try {
       this.meter.recognized(pcm);

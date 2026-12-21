@@ -89,7 +89,9 @@ describe('voice bridge (Exotel stream → speech → Claude → HMS tools)', () 
   const msg = (id: string, content: unknown[], stop: string) => ({ id, type: 'message', role: 'assistant', model: 'claude-opus-5-5', content, stop_reason: stop, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } });
 
   /** A simulated Exotel call: say each utterance as speech, echo marks, collect what the bridge does. */
-  async function call(opts: { sid: string; speech: number; from?: string; key?: string; waitFor?: () => boolean; echoMarks?: number }) {
+  const speech = () => JSON.stringify({ event: 'media', media: { payload: Buffer.concat([tone(600), silence(900)]).toString('base64') } });
+
+  async function call(opts: { sid: string; speech: number; from?: string; key?: string; waitFor?: () => boolean; echoMarks?: number; eager?: boolean }) {
     const ws = new WebSocket(`${bridgeUrl.replace('http', 'ws')}/exotel/stream?key=${opts.key ?? KEY}&hospital=${HOSPITAL}&lang=en`);
     const events: Array<{ event: string; mark?: { name: string } }> = [];
     const closed = new Promise<number>((r) => ws.on('close', (code) => r(code)));
@@ -99,15 +101,19 @@ describe('voice bridge (Exotel stream → speech → Claude → HMS tools)', () 
       events.push(m);
       // echoMarks: the caller "hears" only that many clips, then hangs up while the next one plays.
       if (m.event === 'mark' && (opts.echoMarks === undefined || events.filter((e) => e.event === 'mark').length <= opts.echoMarks)) ws.send(JSON.stringify({ event: 'mark', mark: { name: m.mark.name } }));
+      // eager: the caller starts talking the instant the greeting ends, in the same moment as its echo.
+      if (opts.eager && m.event === 'mark' && events.filter((e) => e.event === 'mark').length === 1) ws.send(speech());
     });
     ws.send(JSON.stringify({ event: 'connected' }));
     ws.send(JSON.stringify({ event: 'start', start: { stream_sid: `MZ${opts.sid}`, call_sid: opts.sid, from: opts.from ?? '09876543210', to: '04440000000' } }));
+    // The receptionist listens once its opening is over: the greeting, and the consent question when one is asked.
+    const opening = flags.recordCalls || flags.keepTranscripts ? 2 : 1;
     // Up to 10 s per step (it moves on as soon as the condition holds): slow CI runners need more than 2 s.
     const until = async (f: () => boolean) => { for (let i = 0; i < 1000 && !f(); i++) await new Promise((r) => setTimeout(r, 10)); };
-    await until(() => events.some((e) => e.event === 'mark'));
+    await until(() => events.filter((e) => e.event === 'mark').length >= opening);
     for (let i = 0; i < opts.speech; i++) {
       const before = events.filter((e) => e.event === 'mark').length;
-      ws.send(JSON.stringify({ event: 'media', media: { payload: Buffer.concat([tone(600), silence(900)]).toString('base64') } }));
+      ws.send(speech());
       await until(() => events.filter((e) => e.event === 'mark').length > before || ws.readyState !== ws.OPEN);
     }
     if (opts.waitFor) await until(opts.waitFor);
@@ -237,6 +243,24 @@ describe('voice bridge (Exotel stream → speech → Claude → HMS tools)', () 
     // Uploaded before the call is closed off.
     const paths = hmsSeen.map((s) => s.path);
     expect(paths.findIndex((p) => p.endsWith('/recording'))).toBeLessThan(paths.findIndex((p) => p.endsWith('/end')));
+  });
+
+  it('asks about recording first, even when the caller talks the moment the greeting ends', async () => {
+    flags = { recordCalls: true, keepTranscripts: true };
+    // Only 'Yes' is queued: the words said over the end of the greeting never reach speech recognition.
+    utterances = ['Yes'];
+    claudeReplies = [msg('m1', [{ type: 'text', text: 'Dr Rao is free at ten.' }], 'end_turn')];
+    await call({ sid: 'CA12', speech: 1, eager: true });
+    expect(utterances).toEqual([]);
+    // The early words are not answered or sent anywhere: the consent question comes first, and the
+    // next thing the caller says is taken as the answer to it.
+    expect(spoken.slice(0, 3)).toEqual([
+      'Hello, I am the AI virtual receptionist.',
+      'Before we continue: to help us improve our service, may we record this call and keep a written transcript? Please say yes or no.',
+      'Thank you. How can I help you today?',
+    ]);
+    expect(claudeSeen).toHaveLength(0);
+    expect(hmsSeen.filter((s) => s.path.endsWith('/transcript') || s.path.endsWith('/screen'))).toEqual([]);
   });
 
   it('a no, or no clear answer twice, keeps nothing', async () => {

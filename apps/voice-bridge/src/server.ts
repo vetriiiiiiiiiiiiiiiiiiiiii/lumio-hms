@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
-import { WebSocketServer, type WebSocket } from 'ws';
+import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import { CallSession, type SessionDeps } from './call';
 import { ExotelLine, toE164, type ExotelEvent } from './exotel';
 import type { Lang } from './hms';
@@ -62,8 +62,15 @@ export function createBridgeServer(o: { streamKey: string; deps: SessionDeps }):
     let session: CallSession | undefined;
     let line: ExotelLine | undefined;
     let callSid = '';
+    // Each message is handled in arrival order, but only once everything the previous one set off has
+    // run. Several messages can arrive in one network read (more often when the server is busy): a
+    // "clip finished" mark followed by the caller's audio must leave the receptionist listening before
+    // that audio is handled, or the caller's words are dropped as if it were still speaking.
     ws.on('message', (raw, isBinary) => {
       if (isBinary) return;
+      setImmediate(() => onMessage(raw));
+    });
+    const onMessage = (raw: RawData) => {
       let m: ExotelEvent;
       try { m = JSON.parse(raw.toString()) as ExotelEvent; } catch { return; }
       if (m.event === 'start' && !session) {
@@ -86,7 +93,7 @@ export function createBridgeServer(o: { streamKey: string; deps: SessionDeps }):
       } else if (m.event === 'stop') {
         ws.close(1000);
       }
-    });
+    };
     ws.on('close', () => {
       if (!session) return;
       // Hung up without a decision: nothing to connect.
