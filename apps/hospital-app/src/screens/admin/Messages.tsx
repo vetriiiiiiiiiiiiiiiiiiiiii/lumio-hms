@@ -1,7 +1,10 @@
+import { FEATURES } from '../../lib/features';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { Empty, ErrorBox, fmtDateTime, Modal, PageHeader, Select, Tabs, titleCase, useAction } from '../../components/ui';
 import type { Hospital } from '../Workspace';
+
+const CHANNELS = ['PORTAL', 'EMAIL', 'SMS', 'WHATSAPP', ...(FEATURES.voiceReceptionist ? ['VOICE'] : [])];
 
 interface Delivery { id: string; channel: string; status: string; destination: string | null; attempts: number; lastError: string | null; sentAt: string | null; nextAttemptAt: string | null; eventType: string; patient: string; createdAt: string }
 interface Log { providers: Record<string, boolean>; counts: Array<{ channel: string; status: string; count: number }>; items: Delivery[] }
@@ -35,8 +38,8 @@ function DeliveryLog({ hospital }: { hospital: Hospital }) {
     <div className="space-y-4">
       <ErrorBox error={act.error} />
       {log ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-          {['PORTAL', 'EMAIL', 'SMS', 'WHATSAPP', 'VOICE'].map((ch) => (
+        <div className={`grid grid-cols-2 gap-3 ${FEATURES.voiceReceptionist ? 'md:grid-cols-5' : 'md:grid-cols-4'}`}>
+          {CHANNELS.map((ch) => (
             <div key={ch} className="card p-3 text-sm">
               <p className="font-medium">{ch === 'VOICE' ? 'Reminder calls' : titleCase(ch)}</p>
               <p className="text-xs text-muted">{ch === 'PORTAL' ? 'Always on' : log.providers[ch] ? 'Connected' : 'Not connected'}</p>
@@ -47,7 +50,7 @@ function DeliveryLog({ hospital }: { hospital: Hospital }) {
       ) : null}
       <div className="flex gap-2">
         <select className="field-input w-40" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All statuses</option>{['SENT', 'PENDING', 'FAILED', 'SKIPPED'].map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}</select>
-        <select className="field-input w-40" aria-label="Channel" value={channel} onChange={(e) => setChannel(e.target.value)}><option value="">All channels</option>{['PORTAL', 'EMAIL', 'SMS', 'WHATSAPP', 'VOICE'].map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}</select>
+        <select className="field-input w-40" aria-label="Channel" value={channel} onChange={(e) => setChannel(e.target.value)}><option value="">All channels</option>{CHANNELS.map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}</select>
       </div>
       <div className="card overflow-hidden">
         {!log ? <div className="h-24 animate-pulse" /> : log.items.length === 0 ? <Empty title="No messages yet" /> : (

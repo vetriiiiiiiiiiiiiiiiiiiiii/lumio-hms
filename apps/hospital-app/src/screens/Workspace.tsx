@@ -1,3 +1,4 @@
+import { FEATURES } from '../lib/features';
 import { useEffect, useMemo, useState } from 'react';
 import { checkForUpdate, onUpdateReady, type Update } from '../lib/host';
 import { live, useLiveStatus } from '../lib/live';
@@ -58,7 +59,7 @@ const NAV: Array<{ section: string; items: NavItem[] }> = [
       { id: 'lab-catalogue', label: 'Lab catalogue', permission: 'lab.catalogue.manage' },
       { id: 'rad-catalogue', label: 'Imaging catalogue', permission: 'radiology.catalogue.manage' },
       { id: 'messages', label: 'Patient messages', permission: 'notification.manage' },
-      { id: 'voice', label: 'AI receptionist', permission: 'voice_agent.calls.read' },
+      ...(FEATURES.voiceReceptionist ? [{ id: 'voice', label: 'AI receptionist', permission: 'voice_agent.calls.read' }] : []),
       { id: 'audit', label: 'Audit log', permission: 'audit.read' },
       { id: 'settings', label: 'Hospital settings', permission: 'hospital.settings.manage' },
       { id: 'support', label: 'Lumio support access', permission: 'hospital.support_access.approve' },
@@ -304,7 +305,7 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
            view === 'inventory' ? <Inventory hospital={hospital} /> :
            view === 'billing' ? <Billing hospital={hospital} /> :
            view === 'messages' ? <Messages hospital={hospital} /> :
-           view === 'voice' ? <VoiceAgent hospital={hospital} /> :
+           view === 'voice' && FEATURES.voiceReceptionist ? <VoiceAgent hospital={hospital} /> :
            view === 'wards' || view === 'ward-setup' ? <Wards key={view} hospital={hospital} initial={view === 'ward-setup' ? 'setup' : undefined} /> :
            view === 'merges' ? <Merges hospital={hospital} myUserId={me.id} /> :
            active?.soon ? <ComingSoon title={active.label} body={active.soon} /> : null}

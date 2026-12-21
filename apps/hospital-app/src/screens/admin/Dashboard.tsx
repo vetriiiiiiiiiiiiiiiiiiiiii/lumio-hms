@@ -1,3 +1,4 @@
+import { FEATURES } from '../../lib/features';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useLiveRefresh } from '../../lib/live';
@@ -75,7 +76,7 @@ export function Dashboard({ hospital }: { hospital: Hospital }) {
             <Tile label="New registrations" value={d.patients.newRegistrations} note={`${d.patients.patientsSeen} patients seen${filtered('patients.newRegistrations') ? ' · registrations: whole hospital' : ''}`} />
             <Tile label="Bed occupancy" value={`${d.ipd.occupancyPct}%`} note={`${d.ipd.occupiedBeds} of ${d.ipd.beds} beds · ${d.ipd.currentInpatients} inpatients`} />
             <Tile label="No-show rate" value={`${d.appointments.noShowRatePct}%`} note={`Cancellation rate ${d.appointments.cancellationRatePct}%`} />
-            <Tile label="AI receptionist calls" value={d.voice.calls} note={d.voice.calls ? `${d.voice.bookingConversionPct}% booked · ${d.voice.humanTransferRatePct}% to staff` : 'No calls in this range'} />
+            {FEATURES.voiceReceptionist ? <Tile label="AI receptionist calls" value={d.voice.calls} note={d.voice.calls ? `${d.voice.bookingConversionPct}% booked · ${d.voice.humanTransferRatePct}% to staff` : 'No calls in this range'} /> : null}
           </div>
 
           <section className="card p-4">
@@ -136,7 +137,7 @@ export function Dashboard({ hospital }: { hospital: Hospital }) {
               </tbody></table>
             </section>
           </div>
-          {d.notFilteredByDepartment.length ? <p className="text-xs text-muted">Not narrowed to the department: new registrations, pharmacy, beds and AI calls (they are not recorded per department).</p> : null}
+          {d.notFilteredByDepartment.length ? <p className="text-xs text-muted">Not narrowed to the department: new registrations, pharmacy, beds{FEATURES.voiceReceptionist ? ' and AI calls' : ''} (they are not recorded per department).</p> : null}
         </div>
       )}
     </div>

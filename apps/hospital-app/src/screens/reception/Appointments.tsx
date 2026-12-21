@@ -1,3 +1,4 @@
+import { FEATURES } from '../../lib/features';
 import { useCallback, useEffect, useState } from 'react';
 import { useLiveRefresh } from '../../lib/live';
 import { api } from '../../lib/api';
@@ -83,7 +84,7 @@ export function Appointments({ hospital }: { hospital: Hospital }) {
       <Tabs value={tab} onChange={setTab} tabs={TABS} />
       <div className="mb-3 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Select label="Doctor" name="f-doctor" value={doctorId} onChange={(e) => setDoctorId(e.target.value)}><option value="">All doctors</option>{doctors.map((d) => <option key={d.staffId} value={d.staffId}>{d.fullName}</option>)}</Select>
-        <Select label="Channel" name="f-source" value={source} onChange={(e) => setSource(e.target.value)}><option value="">All channels</option>{['WEB', 'PHONE', 'WALK_IN', 'STAFF', 'AI_CALL'].map((x) => <option key={x} value={x}>{x === 'AI_CALL' ? 'AI call' : titleCase(x)}</option>)}</Select>
+        <Select label="Channel" name="f-source" value={source} onChange={(e) => setSource(e.target.value)}><option value="">All channels</option>{['WEB', 'PHONE', 'WALK_IN', 'STAFF', ...(FEATURES.voiceReceptionist ? ['AI_CALL'] : [])].map((x) => <option key={x} value={x}>{x === 'AI_CALL' ? 'AI call' : titleCase(x)}</option>)}</Select>
         <div><label className="field-label" htmlFor="f-date">Date</label><input id="f-date" type="date" className="field-input" value={date} onChange={(e) => setDate(e.target.value)} /></div>
         {date || doctorId || source ? <div className="flex items-end"><button className="btn-ghost" onClick={() => { setDate(''); setDoctorId(''); setSource(''); }}>Clear filters</button></div> : null}
       </div>

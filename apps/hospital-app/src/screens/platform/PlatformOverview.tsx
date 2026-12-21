@@ -1,3 +1,4 @@
+import { FEATURES } from '../../lib/features';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { Empty, ErrorBox, fmtDateTime, PageHeader, titleCase } from '../../components/ui';
@@ -43,13 +44,13 @@ export function PlatformOverview({ canReadSystem }: { canReadSystem: boolean }) 
           </div>
           <section className="card overflow-hidden">
             <h2 className="border-b border-line px-4 py-3 font-semibold text-navy">Hospitals — last 30 days</h2>
-            <table className="data"><thead><tr><th>Hospital</th><th className="text-right">Staff</th><th className="text-right">Patients registered</th><th className="text-right">Bookings</th><th className="text-right">Visits</th><th className="text-right">AI calls</th><th className="text-right">AI cost</th><th className="text-right">Messages sent / failed</th><th>Support</th></tr></thead>
+            <table className="data"><thead><tr><th>Hospital</th><th className="text-right">Staff</th><th className="text-right">Patients registered</th><th className="text-right">Bookings</th><th className="text-right">Visits</th>{FEATURES.voiceReceptionist ? <><th className="text-right">AI calls</th><th className="text-right">AI cost</th></> : null}<th className="text-right">Messages sent / failed</th><th>Support</th></tr></thead>
               <tbody>{o.hospitals.map((h) => (
                 <tr key={h.id}>
                   <td><b className="text-navy">{h.name}</b><span className="block text-xs text-muted">{h.code} · {h.organization}{h.city ? ` · ${h.city}` : ''}</span>{h.status !== 'ACTIVE' ? <span className="badge bg-critical/10 text-critical">{h.status}</span> : null}</td>
                   <td className="text-right">{h.activeStaff}</td><td className="text-right">{h.patientsRegistered}</td><td className="text-right">{h.last30Days.appointmentsBooked}</td><td className="text-right">{h.last30Days.visits}</td>
-                  <td className="text-right">{h.last30Days.aiCalls}{h.last30Days.aiMinutes ? <span className="block text-xs text-muted">{h.last30Days.aiMinutes} min</span> : null}</td>
-                  <td className="text-right">₹{h.last30Days.aiCostRupees.toLocaleString('en-IN')}</td>
+                  {FEATURES.voiceReceptionist ? <><td className="text-right">{h.last30Days.aiCalls}{h.last30Days.aiMinutes ? <span className="block text-xs text-muted">{h.last30Days.aiMinutes} min</span> : null}</td>
+                  <td className="text-right">₹{h.last30Days.aiCostRupees.toLocaleString('en-IN')}</td></> : null}
                   <td className="text-right">{h.last30Days.messagesSent} / <span className={h.last30Days.messagesFailed ? 'text-critical' : ''}>{h.last30Days.messagesFailed}</span></td>
                   <td className="text-xs">{h.activeSupportGrants ? <span className="badge bg-warning/10 text-warning">{h.activeSupportGrants} active</span> : '—'}</td>
                 </tr>
