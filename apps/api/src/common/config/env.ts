@@ -71,7 +71,8 @@ export const envSchema = z
         return out;
       }),
     /** Shared secret for the voice media bridge (telephony + speech + language model) calling /voice/bridge. */
-    VOICE_BRIDGE_TOKEN: z.string().min(32).optional().transform((v) => (v ? v : undefined)),
+    // Blank means unset (the production settings file ships with it empty until the bridge exists).
+    VOICE_BRIDGE_TOKEN: z.string().optional().transform((v) => (v ? v : undefined)).pipe(z.string().min(32).optional()),
     SWAGGER_ENABLED: bool.optional(),
     /** Error monitoring (optional). Events are scrubbed of personal data before they are sent. */
     SENTRY_DSN: z.string().optional().transform((v) => (v ? v : undefined)),
