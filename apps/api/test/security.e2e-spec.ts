@@ -225,10 +225,10 @@ describe('Security hardening (e2e)', () => {
 
     it('does not let a patient choose their own global patient id at registration', async () => {
       const res = await ctx.http().post(`${API}/auth/register`).send({ fullName: 'Security Test', dateOfBirth: '1990-02-02', email: `sec-${Date.now()}@lumio.test`, phone: `+91 98${String(Date.now()).slice(-8)}`, password: 'patient-password-123', acceptTerms: true, globalPatientId: 'LUM-P-999999', userType: 'PLATFORM' }).expect(201);
-      const user = await ctx.prisma.user.findFirstOrThrow({ where: { email: res.body.email ?? undefined, userType: 'PATIENT' }, orderBy: { createdAt: 'desc' }, include: { portalAccount: { include: { patient: true } } } }).catch(() => null);
+      const user = await ctx.prisma.user.findFirstOrThrow({ where: { email: res.body.email ?? undefined, userType: 'PATIENT' }, orderBy: { createdAt: 'desc' }, include: { portalAccounts: { include: { patient: true } } } }).catch(() => null);
       if (user) {
         expect(user.userType).toBe('PATIENT');
-        expect(user.portalAccount?.patient.globalPatientId).not.toBe('LUM-P-999999');
+        expect(user.portalAccounts[0]?.patient.globalPatientId).not.toBe('LUM-P-999999');
       }
       expect(await ctx.prisma.patient.count({ where: { globalPatientId: 'LUM-P-999999' } })).toBe(0);
     });

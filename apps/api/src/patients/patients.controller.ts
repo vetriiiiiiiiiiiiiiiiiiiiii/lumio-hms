@@ -1,8 +1,12 @@
-import { Controller, Get } from '@nestjs/common';
+import { portalProfileWhere } from '../common/auth/portal-profile';
+import { Controller, Get, Post } from '@nestjs/common';
+import { addFamilyProfileSchema, type AddFamilyProfileInput } from '@lumio/validation';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { CurrentAuth, SelfAccess } from '../common/auth/decorators';
+import { CurrentAuth, ReqCtx, SelfAccess } from '../common/auth/decorators';
+import { ApiZodBody, ZodBody } from '../common/http/zod';
+import { PortalProfilesService } from './portal-profiles.service';
 import { Errors } from '../common/http/app-exception';
-import type { AuthContext } from '../common/http/request-context';
+import { clientInfo, type AppRequest, type AuthContext } from '../common/http/request-context';
 import { PrismaService } from '../common/prisma/prisma.service';
 
 /**
@@ -13,14 +17,29 @@ import { PrismaService } from '../common/prisma/prisma.service';
 @ApiBearerAuth()
 @Controller('patients')
 export class PatientsController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly profiles: PortalProfilesService) {}
+
+  @Get('me/profiles')
+  @SelfAccess('self.profile.manage')
+  @ApiOperation({ summary: 'The patient profiles this account manages: the holder and up to two family members' })
+  listProfiles(@CurrentAuth() auth: AuthContext) {
+    return this.profiles.list(auth);
+  }
+
+  @Post('me/profiles')
+  @SelfAccess('self.profile.manage')
+  @ApiOperation({ summary: 'Add a family member who shares this account and its mobile number (3 profiles at most)' })
+  @ApiZodBody(addFamilyProfileSchema)
+  addProfile(@CurrentAuth() auth: AuthContext, @ZodBody(addFamilyProfileSchema) body: AddFamilyProfileInput, @ReqCtx() req: AppRequest) {
+    return this.profiles.add(auth, body, clientInfo(req));
+  }
 
   @Get('me')
   @SelfAccess('self.profile.manage')
   @ApiOperation({ summary: "The signed-in patient's own profile" })
   async me(@CurrentAuth() auth: AuthContext) {
-    const account = await this.prisma.patientPortalAccount.findUnique({
-      where: { userId: auth.userId },
+    const account = await this.prisma.patientPortalAccount.findFirst({
+      where: portalProfileWhere(auth),
       include: {
         patient: {
           select: {

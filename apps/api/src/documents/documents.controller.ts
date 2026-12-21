@@ -1,3 +1,4 @@
+import { portalProfileWhere } from '../common/auth/portal-profile';
 import { Controller, Get, Param, ParseUUIDPipe, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
@@ -54,7 +55,7 @@ export class PortalDocumentsController {
   ) {}
 
   private async patientId(auth: AuthContext) {
-    const account = await this.prisma.patientPortalAccount.findUnique({ where: { userId: auth.userId }, select: { patientId: true } });
+    const account = await this.prisma.patientPortalAccount.findFirst({ where: portalProfileWhere(auth), select: { patientId: true } });
     if (!account) throw Errors.notFound('Patient profile');
     return account.patientId;
   }

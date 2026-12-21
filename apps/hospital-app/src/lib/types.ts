@@ -9,6 +9,8 @@ export interface PatientSummary {
   mergedIntoId: string | null;
   phone: string | null;
   email: string | null;
+  /** On a shared family account: SELF = the account holder, else how they relate to the holder. */
+  familyRelationship?: string | null;
 }
 
 export interface Appointment {

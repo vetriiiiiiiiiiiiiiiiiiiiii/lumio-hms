@@ -66,7 +66,7 @@ export default function RegisterPage() {
         <Field label="Full name" name="fullName" autoComplete="name" value={form.fullName} onChange={set('fullName')} error={errors.fullName} required />
         <Field label="Email" name="email" type="email" autoComplete="email" value={form.email} onChange={set('email')} error={errors.email} required />
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Mobile number" name="phone" type="tel" autoComplete="tel" placeholder="98765 43210" value={form.phone} onChange={set('phone')} error={errors.phone} required />
+          <Field label="Mobile number" name="phone" type="tel" autoComplete="tel" placeholder="98765 43210" value={form.phone} onChange={set('phone')} error={errors.phone} hint="One account per mobile number. You can add up to two family members after signing up." required />
           <Field label="Date of birth" name="dateOfBirth" type="date" max={new Date().toISOString().slice(0, 10)} value={form.dateOfBirth} onChange={set('dateOfBirth')} error={errors.dateOfBirth} required />
         </div>
         <Field label="Password" name="password" type="password" autoComplete="new-password" hint="At least 12 characters." value={form.password} onChange={set('password')} error={errors.password} required />

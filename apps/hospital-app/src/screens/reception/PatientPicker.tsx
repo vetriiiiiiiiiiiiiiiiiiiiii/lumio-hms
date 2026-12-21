@@ -4,7 +4,15 @@ import type { Paged, PatientSummary } from '../../lib/types';
 import { age, ErrorBox, titleCase } from '../../components/ui';
 import type { Hospital } from '../Workspace';
 
-/** Search by patient ID, phone, email or name. Debounced; searches are audited by the server. */
+const FAMILY: Record<string, string> = { SELF: 'Account holder', SPOUSE: 'Spouse', FATHER: 'Father', MOTHER: 'Mother', SON: 'Son', DAUGHTER: 'Daughter', BROTHER: 'Brother', SISTER: 'Sister', GRANDPARENT: 'Grandparent', GRANDCHILD: 'Grandchild', OTHER: 'Family member' };
+/** A search that is a mobile number (10 or more digits). */
+const isPhone = (q: string) => /^\+?[\d\s-]+$/.test(q.trim()) && q.replace(/\D/g, '').length >= 10;
+
+/**
+ * Search by patient ID, phone, email or name. Debounced; searches are audited by the server.
+ * Up to three family members can share one mobile number: a number that matches more than one
+ * person asks the receptionist to choose who the patient is.
+ */
 export function PatientSearch({ hospital, onPick, autoFocus, placeholder }: { hospital: Hospital; onPick: (p: PatientSummary) => void; autoFocus?: boolean; placeholder?: string }) {
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<PatientSummary[] | null>(null);
@@ -35,6 +43,7 @@ export function PatientSearch({ hospital, onPick, autoFocus, placeholder }: { ho
       <ErrorBox error={error} />
       {rows !== null ? (
         <div className="mt-2 max-h-72 overflow-y-auto rounded-md border border-line">
+          {rows.length > 1 && isPhone(q) ? <p className="border-b border-line bg-warning/10 px-3 py-2 text-sm text-navy">{rows.length} people use this number. Ask who the patient is, then choose them.</p> : null}
           {rows.length === 0 ? <p className="px-3 py-4 text-sm text-muted">No patient found. Check the spelling or register a new patient.</p> : (
             <ul className="divide-y divide-line">
               {rows.map((p) => (
@@ -45,7 +54,10 @@ export function PatientSearch({ hospital, onPick, autoFocus, placeholder }: { ho
                       <span className="ml-2 font-mono text-xs text-muted">{p.globalPatientId}</span>
                       <span className="block text-xs text-muted">{age(p.dateOfBirth)} y{p.gender ? ` · ${titleCase(p.gender)}` : ''} · DOB {p.dateOfBirth}{p.phone ? ` · ${p.phone}` : ''}{p.city ? ` · ${p.city}` : ''}</span>
                     </span>
-                    {p.status !== 'ACTIVE' ? <span className="badge bg-canvas text-muted">{p.status === 'MERGED' ? 'Merged' : titleCase(p.status)}</span> : null}
+                    <span className="flex shrink-0 gap-1">
+                      {p.familyRelationship ? <span className="badge bg-primary/10 text-primary">{FAMILY[p.familyRelationship] ?? 'Family member'}</span> : null}
+                      {p.status !== 'ACTIVE' ? <span className="badge bg-canvas text-muted">{p.status === 'MERGED' ? 'Merged' : titleCase(p.status)}</span> : null}
+                    </span>
                   </button>
                 </li>
               ))}

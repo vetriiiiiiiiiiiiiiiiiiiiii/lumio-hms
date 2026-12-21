@@ -53,7 +53,22 @@ export interface MeResponse {
     /** Effective permissions in this hospital (for navigation only; the API re-checks every call). */
     permissions: string[];
   }>;
+  /** The account holder's own patient profile. */
   patient?: { id: string; globalPatientId: string };
+  /** Every patient profile the account manages (holder first, then family members), at most 3. */
+  profiles?: PortalProfile[];
+}
+
+export type FamilyRelationship = 'SELF' | 'SPOUSE' | 'FATHER' | 'MOTHER' | 'SON' | 'DAUGHTER' | 'BROTHER' | 'SISTER' | 'GRANDPARENT' | 'GRANDCHILD' | 'OTHER';
+
+export interface PortalProfile {
+  id: string;
+  globalPatientId: string;
+  fullName: string;
+  relationship: FamilyRelationship;
+  /** YYYY-MM-DD */
+  dateOfBirth: string;
+  gender: string | null;
 }
 
 export interface HospitalSummary {

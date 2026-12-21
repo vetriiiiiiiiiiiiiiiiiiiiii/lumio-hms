@@ -38,8 +38,21 @@ export class AuthService {
 
   // ───────────────────────────── Sign-in ─────────────────────────────
 
+  /**
+   * Staff sign in with their email. Patients may also use the mobile number their account was
+   * registered with; that works only when exactly one patient account has the number, so a number
+   * shared by two older accounts falls back to the email.
+   */
+  private async findSignInUser(identifier: string) {
+    if (identifier.includes('@')) return this.prisma.user.findUnique({ where: { email: identifier }, include: { mfa: true } });
+    const phone = normalizePhone(identifier);
+    if (!phone) return null;
+    const matches = await this.prisma.user.findMany({ where: { phone, userType: 'PATIENT' }, include: { mfa: true }, take: 2 });
+    return matches.length === 1 ? matches[0]! : null;
+  }
+
   async login(input: LoginInput, client: ClientInfo): Promise<LoginResponse> {
-    const user = await this.prisma.user.findUnique({ where: { email: input.email }, include: { mfa: true } });
+    const user = await this.findSignInUser(input.email);
     const logAttempt = (outcome: Parameters<typeof this.loginAudit>[2]) => this.loginAudit(user?.id ?? null, input.email, outcome, client);
 
     if (!user) {
@@ -220,7 +233,7 @@ export class AuthService {
     const record = await this.consumeUserToken(token, 'EMAIL_VERIFICATION');
     await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.update({ where: { id: record.userId }, data: { emailVerifiedAt: new Date() } });
-      const portal = await tx.patientPortalAccount.findUnique({ where: { userId: user.id } });
+      const portal = await tx.patientPortalAccount.findFirst({ where: { userId: user.id, relationship: 'SELF' } });
       if (portal) {
         await tx.patientContact.updateMany({
           where: { patientId: portal.patientId, type: 'EMAIL', normalizedValue: user.email, verifiedAt: null },
@@ -258,6 +271,10 @@ export class AuthService {
     if (new Date(input.dateOfBirth) > new Date()) throw Errors.badRequest('Date of birth cannot be in the future', 'VALIDATION_FAILED');
     const existing = await this.prisma.user.findUnique({ where: { email: input.email }, select: { id: true } });
     if (existing) throw Errors.conflict('An account with this email already exists. Sign in (hospital staff can add a patient profile to their account after signing in), or reset your password.', 'AUTH_EMAIL_IN_USE');
+    // One account per mobile number: family members are added as profiles of that account.
+    if (await this.prisma.user.findFirst({ where: { phone, userType: 'PATIENT' }, select: { id: true } })) {
+      throw new AppException(HttpStatus.CONFLICT, 'AUTH_PHONE_IN_USE', 'This mobile number already has an account. Sign in with it, then add family members under “Family”.', [{ path: 'phone', message: 'This mobile number already has an account. Sign in, then add family members under “Family”.' }]);
+    }
 
     const passwordHash = await this.crypto.hashPassword(input.password);
     const patientRole = await this.prisma.role.findUniqueOrThrow({ where: { code: 'PATIENT' } });
@@ -313,8 +330,8 @@ export class AuthService {
    * confirmed with its current password. Creates a new patient identity (never merged automatically).
    */
   async addPatientProfile(auth: AuthContext, input: AddPatientProfileInput, client: ClientInfo) {
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: auth.userId }, include: { portalAccount: true } });
-    if (user.portalAccount) throw Errors.conflict('This account already has a patient profile', 'PATIENT_PROFILE_EXISTS');
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: auth.userId }, include: { portalAccounts: { where: { relationship: 'SELF' } } } });
+    if (user.portalAccounts.length) throw Errors.conflict('This account already has a patient profile', 'PATIENT_PROFILE_EXISTS');
     if (!(await this.crypto.verifyPassword(user.passwordHash, input.password))) {
       throw Errors.forbidden('The password is not correct', 'AUTH_PASSWORD_INCORRECT');
     }
@@ -343,9 +360,10 @@ export class AuthService {
   async me(auth: AuthContext): Promise<MeResponse> {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: auth.userId },
-      include: { mfa: true, portalAccount: { include: { patient: { select: { id: true, globalPatientId: true } } } } },
+      include: { mfa: true, portalAccounts: { orderBy: { createdAt: 'asc' }, include: { patient: { select: { id: true, globalPatientId: true, fullName: true, dateOfBirth: true, gender: true } } } } },
     });
     const assignments = await this.access.loadAssignments(user.id);
+    const self = user.portalAccounts.find((a) => a.relationship === 'SELF');
     const platformPermissions = [...(await this.access.platformPermissions(user.id))];
     const hospitals = await this.accessibleHospitals(user.id);
     const accessByHospital = new Map(
@@ -374,7 +392,14 @@ export class AuthService {
               .map((a) => a.roleCode),
         permissions: [...(accessByHospital.get(h.id)?.permissions ?? [])].sort(),
       })),
-      ...(user.portalAccount ? { patient: { id: user.portalAccount.patient.id, globalPatientId: user.portalAccount.patient.globalPatientId } } : {}),
+      ...(self ? { patient: { id: self.patient.id, globalPatientId: self.patient.globalPatientId } } : {}),
+      ...(user.portalAccounts.length
+        ? {
+            profiles: [...user.portalAccounts]
+              .sort((a, b) => Number(b.relationship === 'SELF') - Number(a.relationship === 'SELF'))
+              .map((a) => ({ id: a.patient.id, globalPatientId: a.patient.globalPatientId, fullName: a.patient.fullName, relationship: a.relationship, dateOfBirth: a.patient.dateOfBirth.toISOString().slice(0, 10), gender: a.patient.gender })),
+          }
+        : {}),
     };
   }
 

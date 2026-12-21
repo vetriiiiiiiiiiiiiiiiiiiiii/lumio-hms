@@ -27,6 +27,22 @@ PatientPortalAccount + registration consent + verification email, in one transac
 Registration **never** links to or merges with an existing patient. Duplicate-candidate detection
 is ⏳ Phase 2.
 
+## W4a Family profiles ✅ (2026-12-21)
+One account per mobile number (`POST /auth/register` refuses a number another patient account has, 409
+`AUTH_PHONE_IN_USE`). Patients sign in with their email or that mobile number. The holder adds up to two
+family members (`POST /patients/me/profiles`: name, date of birth, gender, relationship, and a confirmation
+that they may manage this person; for an adult, with their agreement), 3 profiles in all. Each is a new
+patient with its own `LUM-P-` id, sharing the holder's number; audited as `patient.family_profile_added`.
+
+The website keeps the chosen profile per tab and sends it as `X-Lumio-Profile`; every `/patients/me/…`
+route then works for that person, and only for profiles of the signed-in account (any other id → 404,
+malformed → 400 `PROFILE_INVALID`). Booking asks who the appointment is for, what it is for (required for
+new online bookings) and which doctor. A hold belongs to the person it was made for.
+
+At reception, a search by mobile number lists everyone on it with their relationship (Account holder,
+Son, Spouse …) and, when there is more than one, asks the receptionist to confirm who the patient is.
+Messages to the shared number name the person ("for Arjun").
+
 ## W5 Staff onboarding ✅
 Hospital admin → `POST /hospitals/:id/staff` with roles → User(type STAFF) + Staff +
 UserHospitalAccess + UserRole(hospital-scoped) in one transaction. The role-escalation check runs

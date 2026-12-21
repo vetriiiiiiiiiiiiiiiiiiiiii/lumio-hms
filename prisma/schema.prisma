@@ -469,7 +469,8 @@ model User {
   tokens             UserToken[]
   loginAudits        LoginAudit[]
   staffRecords       Staff[]
-  portalAccount      PatientPortalAccount?
+  /// The patient profiles this account manages: itself and up to two family members (3 in all).
+  portalAccounts     PatientPortalAccount[]
   supportRequested   SupportAccessGrant[]  @relation("SupportRequestedBy")
   supportApproved    SupportAccessGrant[]  @relation("SupportApprovedBy")
   documentAccessLogs DocumentAccessLog[]
@@ -822,16 +823,36 @@ model PatientConsent {
   @@map("patient_consents")
 }
 
+/// Links a portal sign-in to a patient profile it manages. One account holds at most 3 profiles
+/// (itself and family members sharing its mobile number) and exactly one SELF profile; both are
+/// enforced in the database (see DATABASE_DESIGN.md). A patient belongs to one account at most.
 model PatientPortalAccount {
-  id        String   @id @default(uuid()) @db.Uuid
-  patientId String   @unique @db.Uuid
-  userId    String   @unique @db.Uuid
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  id           String             @id @default(uuid()) @db.Uuid
+  patientId    String             @unique @db.Uuid
+  userId       String             @db.Uuid
+  relationship FamilyRelationship @default(SELF)
+  createdAt    DateTime           @default(now()) @db.Timestamptz(3)
 
   patient Patient @relation(fields: [patientId], references: [id])
   user    User    @relation(fields: [userId], references: [id])
 
+  @@index([userId])
   @@map("patient_portal_accounts")
+}
+
+/// How a family profile relates to the account holder.
+enum FamilyRelationship {
+  SELF
+  SPOUSE
+  FATHER
+  MOTHER
+  SON
+  DAUGHTER
+  BROTHER
+  SISTER
+  GRANDPARENT
+  GRANDCHILD
+  OTHER
 }
 
 model PatientMergeHistory {

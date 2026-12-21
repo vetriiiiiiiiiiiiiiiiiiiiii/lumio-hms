@@ -1,3 +1,4 @@
+import { portalProfileWhere } from '../common/auth/portal-profile';
 import { Controller, Get, Param, ParseUUIDPipe, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
@@ -52,7 +53,7 @@ export class PortalInteropController {
   @SelfAccess('self.records.read')
   @ApiOperation({ summary: 'My records released to me, from every hospital, as a FHIR R4 Bundle' })
   async mine(@CurrentAuth() auth: AuthContext, @ReqCtx() req: AppRequest, @Res({ passthrough: true }) res: Response) {
-    const account = await this.prisma.patientPortalAccount.findUnique({ where: { userId: auth.userId }, select: { patientId: true } });
+    const account = await this.prisma.patientPortalAccount.findFirst({ where: portalProfileWhere(auth), select: { patientId: true } });
     if (!account) throw Errors.notFound('Patient profile');
     res.setHeader('Content-Type', FHIR_JSON);
     res.setHeader('Content-Disposition', 'attachment; filename="my-health-record.fhir.json"');

@@ -76,7 +76,18 @@ export class JwtAuthGuard implements CanActivate {
       userType: session.user.userType,
       mfaEnrollmentRequired:
         this.config.ENFORCE_PRIVILEGED_MFA && session.user.roles.length > 0 && !session.user.mfa?.enabledAt,
+      ...(profileHeader(req) ? { profileId: profileHeader(req) } : {}),
     };
     return true;
   }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The family profile a portal request is for. A malformed value is refused, never ignored. */
+function profileHeader(req: { headers: Record<string, string | string[] | undefined> }): string | undefined {
+  const v = req.headers['x-lumio-profile'];
+  if (v === undefined || v === '') return undefined;
+  if (typeof v !== 'string' || !UUID.test(v)) throw Errors.badRequest('Unknown patient profile', 'PROFILE_INVALID');
+  return v.toLowerCase();
 }

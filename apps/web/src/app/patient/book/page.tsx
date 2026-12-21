@@ -4,10 +4,12 @@ import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { SiteHeader } from '@/components/brand';
-import { FormError } from '@/components/form';
+import { fieldErrors, FormError } from '@/components/form';
 import { api } from '@/lib/api';
 import { addDay, fmtLongDate, fmtTime, localDay, type MyAppointment, type PublicDoctor, type PublicSlot } from '@/lib/booking';
 import { usePatient, type DirectoryHospital } from '@/lib/patient';
+import type { PortalProfile } from '@lumio/types';
+import { currentProfile, profileLabel, RELATIONSHIP_LABEL, setActiveProfile } from '@/lib/profile';
 
 export default function BookPage() {
   return (
@@ -21,7 +23,8 @@ export default function BookPage() {
 function Booking() {
   const params = useSearchParams();
   const rescheduleOf = params.get('reschedule');
-  const { profile } = usePatient();
+  const { me, profile } = usePatient();
+  const who = currentProfile(me?.profiles);
   const [hospitals, setHospitals] = useState<DirectoryHospital[] | null>(null);
   const [hospitalId, setHospitalId] = useState(params.get('hospital') ?? '');
   const [departmentId, setDepartmentId] = useState('');
@@ -94,6 +97,16 @@ function Booking() {
     }
   }
 
+  const reasonError = fieldErrors(error).reason;
+
+  /** Switching who the booking is for starts over: a held time belongs to the person it was held for. */
+  async function chooseWho(p: PortalProfile) {
+    if (p.id === who?.id) return;
+    if (hold) await api(`/patients/me/appointment-holds/${hold.holdId}`, { method: 'DELETE' }).catch(() => undefined);
+    setActiveProfile(p.relationship === 'SELF' ? null : p.id);
+    window.location.reload();
+  }
+
   async function confirm() {
     if (!hold) return;
     setBusy(true);
@@ -136,6 +149,20 @@ function Booking() {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-6">
+          {!rescheduleOf && me?.profiles && me.profiles.length > 1 ? (
+            <section aria-labelledby="who">
+              <h2 id="who" className="mb-2 font-semibold text-navy">Who is this appointment for?</h2>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {me.profiles.map((p) => (
+                  <button key={p.id} type="button" onClick={() => void chooseWho(p)} aria-pressed={who?.id === p.id}
+                    className={`rounded-md border p-3 text-left text-sm ${who?.id === p.id ? 'border-primary bg-primary/5' : 'border-line bg-white hover:border-primary/50'}`}>
+                    <b className="block text-navy">{p.fullName}</b>
+                    <span className="text-xs text-muted">{RELATIONSHIP_LABEL[p.relationship]} · {p.globalPatientId}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          ) : null}
           {!rescheduleOf ? (
             <Step n={1} title="Hospital">
               {hospitals === null ? <div className="h-16 animate-pulse rounded-md bg-canvas" /> : (
@@ -201,15 +228,22 @@ function Booking() {
         <aside className="card h-fit p-5 lg:sticky lg:top-6">
           <h2 className="font-semibold text-navy">Your appointment</h2>
           <dl className="mt-3 space-y-2 text-sm">
+            <Summary label="Patient" value={who ? profileLabel(who) : profile?.fullName} />
             <Summary label="Hospital" value={hospital?.name} />
             <Summary label="Doctor" value={doctor ? `${doctor.fullName} (${doctor.specialization})` : undefined} />
             <Summary label="When" value={startAt ? `${fmtLongDate(startAt)}, ${fmtTime(startAt)}` : undefined} />
           </dl>
           {hold && startAt ? (
             <>
-              {!rescheduleOf ? <div className="mt-4"><label htmlFor="reason" className="field-label">Reason for visit (optional)</label><input id="reason" className="field-input" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></div> : null}
+              {!rescheduleOf ? (
+                <div className="mt-4">
+                  <label htmlFor="reason" className="field-label">What is the appointment for?</label>
+                  <textarea id="reason" className={`field-input ${reasonError ? 'border-critical' : ''}`} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="For example: fever for 3 days, follow-up after surgery" aria-invalid={Boolean(reasonError)} />
+                  {reasonError ? <p className="mt-1 text-xs text-critical">{reasonError}</p> : <p className="mt-1 text-xs text-muted">Helps the doctor prepare. Required.</p>}
+                </div>
+              ) : null}
               <p className={`mt-3 text-xs ${secondsLeft < 60 ? 'text-critical' : 'text-muted'}`}>{secondsLeft > 0 ? `We're holding this time for you for ${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}.` : 'Your hold has expired. Choose the time again.'}</p>
-              <button className="btn-primary mt-3 w-full" disabled={busy || secondsLeft === 0} onClick={confirm}>{busy ? 'Confirming…' : rescheduleOf ? 'Move my appointment' : 'Confirm appointment'}</button>
+              <button className="btn-primary mt-3 w-full" disabled={busy || secondsLeft === 0 || (!rescheduleOf && reason.trim().length < 3)} onClick={confirm}>{busy ? 'Confirming…' : rescheduleOf ? 'Move my appointment' : 'Confirm appointment'}</button>
             </>
           ) : <p className="mt-4 text-sm text-muted">Choose a time to continue.</p>}
         </aside>

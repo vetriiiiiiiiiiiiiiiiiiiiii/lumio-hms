@@ -1,3 +1,4 @@
+import { portalProfileWhere } from '../common/auth/portal-profile';
 import { Controller, Get } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentAuth, SelfAccess } from '../common/auth/decorators';
@@ -20,7 +21,7 @@ export class PortalIpdController {
   @SelfAccess('self.records.read')
   @ApiOperation({ summary: 'My hospital admissions and released discharge summaries' })
   async admissions_(@CurrentAuth() auth: AuthContext) {
-    const account = await this.prisma.patientPortalAccount.findUnique({ where: { userId: auth.userId }, select: { patientId: true } });
+    const account = await this.prisma.patientPortalAccount.findFirst({ where: portalProfileWhere(auth), select: { patientId: true } });
     if (!account) throw Errors.notFound('Patient profile');
     return this.admissions.portalAdmissions(account.patientId);
   }

@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { birthDateSchema, emailSchema, passwordSchema, personNameSchema, phoneSchema } from './common';
 
 export const loginSchema = z.object({
-  email: emailSchema,
+  /** An email address, or (patient accounts) the mobile number the account was registered with. */
+  email: z.union([emailSchema, z.string().trim().regex(/^\+?[\d\s-]{10,16}$/, 'Enter your email or mobile number')]),
   password: z.string().min(1).max(128),
 });
 export type LoginInput = z.infer<typeof loginSchema>;

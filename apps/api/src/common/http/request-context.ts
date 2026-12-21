@@ -6,6 +6,12 @@ export interface AuthContext {
   userType: 'STAFF' | 'PATIENT' | 'PLATFORM';
   /** True when the user holds an MFA-required role but has not enrolled MFA yet. */
   mfaEnrollmentRequired: boolean;
+  /**
+   * Patient portal only: which of the account's patient profiles this request is for (the
+   * X-Lumio-Profile header). Unset means the account holder's own profile. Always checked against
+   * the account's own profiles; see portal-profile.ts.
+   */
+  profileId?: string;
 }
 
 export interface HospitalScope {

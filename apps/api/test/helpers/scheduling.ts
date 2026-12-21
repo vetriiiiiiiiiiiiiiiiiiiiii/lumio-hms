@@ -103,8 +103,8 @@ export async function portalPatient(ctx: TestContext) {
   if (reg.status !== 201) throw new Error(`register ${reg.status} ${JSON.stringify(reg.body)}`);
   const lg = await ctx.http().post(`${API}/auth/login`).send({ email, password });
   if (lg.status !== 200) throw new Error(`login ${lg.status}`);
-  const user = await ctx.prisma.user.findUniqueOrThrow({ where: { email }, include: { portalAccount: true } });
-  return { email, token: lg.body.accessToken as string, auth: () => bearer(lg.body.accessToken as string), patientId: user.portalAccount!.patientId, userId: user.id };
+  const user = await ctx.prisma.user.findUniqueOrThrow({ where: { email }, include: { portalAccounts: { where: { relationship: 'SELF' } } } });
+  return { email, token: lg.body.accessToken as string, auth: () => bearer(lg.body.accessToken as string), patientId: user.portalAccounts[0]!.patientId, userId: user.id };
 }
 
 /** Inserts a CONFIRMED appointment at an arbitrary time (for check-in / no-show tests that depend on "now"). */

@@ -1,6 +1,7 @@
 'use client';
 
 import type { ApiErrorBody } from '@lumio/types';
+import { activeProfileId } from './profile';
 
 /**
  * Browser → same-origin API.
@@ -74,6 +75,8 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   const send = () => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json', ...SESSION_HEADERS };
     if (init.auth !== false && accessToken) headers.Authorization = `Bearer ${accessToken}`;
+    const profile = init.auth !== false ? activeProfileId() : null;
+    if (profile) headers['X-Lumio-Profile'] = profile;
     return fetch(`${BASE}${path}`, {
       method: init.method ?? (init.body ? 'POST' : 'GET'),
       headers,
@@ -93,7 +96,8 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
 
 /** Downloads a protected file with the patient's session and saves it locally. */
 export async function download(path: string, fileName: string): Promise<void> {
-  const send = () => fetch(`${BASE}${path}`, { headers: { ...SESSION_HEADERS, ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) }, credentials: 'same-origin' });
+  const profile = activeProfileId();
+  const send = () => fetch(`${BASE}${path}`, { headers: { ...SESSION_HEADERS, ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}), ...(profile ? { 'X-Lumio-Profile': profile } : {}) }, credentials: 'same-origin' });
   let res = await send();
   if (res.status === 401 && (await refresh())) res = await send();
   if (!res.ok) await parse(res);

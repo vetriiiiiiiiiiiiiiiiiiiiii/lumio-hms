@@ -1,3 +1,4 @@
+import { portalProfileWhere } from '../common/auth/portal-profile';
 import { Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { deliveryListSchema, liveEventsQuerySchema, notificationListSchema, notificationPreferencesSchema, notificationTemplateSchema } from '@lumio/validation';
@@ -25,7 +26,7 @@ export class PortalNotificationsController {
   ) {}
 
   private async patientId(auth: AuthContext) {
-    const a = await this.prisma.patientPortalAccount.findUnique({ where: { userId: auth.userId }, select: { patientId: true } });
+    const a = await this.prisma.patientPortalAccount.findFirst({ where: portalProfileWhere(auth), select: { patientId: true } });
     if (!a) throw Errors.notFound('Patient profile');
     return a.patientId;
   }

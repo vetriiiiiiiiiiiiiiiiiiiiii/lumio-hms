@@ -1,8 +1,9 @@
-import { Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { portalProfileWhere } from '../common/auth/portal-profile';
+import { Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { cancelSchema, portalConfirmSchema, portalHoldSchema, type CancelInput, type PortalConfirmInput, type PortalHoldInput } from '@lumio/validation';
 import { CurrentAuth, ReqCtx, SelfAccess } from '../common/auth/decorators';
-import { Errors } from '../common/http/app-exception';
+import { AppException, Errors } from '../common/http/app-exception';
 import { clientInfo, type AppRequest, type AuthContext } from '../common/http/request-context';
 import { ApiZodBody, ZodBody } from '../common/http/zod';
 import { PrismaService } from '../common/prisma/prisma.service';
@@ -22,7 +23,7 @@ export class PortalAppointmentsController {
   ) {}
 
   private async patient(auth: AuthContext) {
-    const account = await this.prisma.patientPortalAccount.findUnique({ where: { userId: auth.userId }, include: { patient: { select: { id: true, status: true } } } });
+    const account = await this.prisma.patientPortalAccount.findFirst({ where: portalProfileWhere(auth), include: { patient: { select: { id: true, status: true } } } });
     if (!account) throw Errors.notFound('Patient profile');
     return account.patient;
   }
@@ -84,6 +85,10 @@ export class PortalAppointmentsController {
   @ApiOperation({ summary: 'Confirm a held slot. Returns the booking reference (LUM-A-…).' })
   @ApiZodBody(portalConfirmSchema)
   async confirm(@CurrentAuth() auth: AuthContext, @ZodBody(portalConfirmSchema) body: PortalConfirmInput, @ReqCtx() req: AppRequest) {
+    // A new booking says what it is for, so the doctor and reception know before the visit.
+    if (!body.reason || body.reason.length < 3) {
+      throw new AppException(HttpStatus.BAD_REQUEST, 'VALIDATION_FAILED', 'Say what the appointment is for', [{ path: 'reason', message: 'Say what the appointment is for (for example: fever for 3 days)' }]);
+    }
     const p = await this.patient(auth);
     const hold = await this.prisma.appointmentSlotHold.findFirst({ where: { id: body.holdId, patientId: p.id }, include: { slot: true } });
     if (!hold) throw Errors.notFound('Hold');

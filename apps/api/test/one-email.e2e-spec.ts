@@ -75,9 +75,9 @@ describe('One email for staff and patient (e2e)', () => {
       ctx.email.sent.length = 0;
       const res = await ctx.http().post(`${API}/hospitals/${c.hospA.id}/staff`).set(c.admin.auth()).send({ email: pt.email, fullName: 'Ignored Name', roleCodes: ['RECEPTIONIST'], departmentIds: [] }).expect(201);
       expect(res.body.userId).toBe(pt.userId);
-      const user = await ctx.prisma.user.findUniqueOrThrow({ where: { id: pt.userId }, include: { portalAccount: true } });
+      const user = await ctx.prisma.user.findUniqueOrThrow({ where: { id: pt.userId }, include: { portalAccounts: true } });
       expect(user.userType).toBe('STAFF');
-      expect(user.portalAccount?.patientId).toBe(pt.patientId);
+      expect(user.portalAccounts.map((a) => a.patientId)).toEqual([pt.patientId]);
       // They are told; no password-setting link, since they already have a password.
       const mail = ctx.email.sent.find((m) => m.to === pt.email)!;
       expect(mail.template).toBe('staff_access_added');

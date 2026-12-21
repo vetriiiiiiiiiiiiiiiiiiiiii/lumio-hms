@@ -16,7 +16,14 @@ is switched off until its keys are set and none has been tried with a real accou
 **Phase 9 — Hardening & pilot readiness: software complete (2026-12-20).** The pilot itself needs the
 owner and hospital steps in docs/PILOT_READINESS.md (server setup, backups key, credentials, pen test,
 legal review, training).
-Server deploy is still waiting on the owner's one-time setup (docs/DEPLOYMENT.md).
+**Live since 2026-12-21** at https://hms.lumiodigital.store (own folder /opt/lumio-hms, own database and
+database user `lumio_hms`, auto-deploy on every push to main after CI).
+**AI phone receptionist hidden (2026-12-21, owner's decision):** hidden in the hospital app behind
+`apps/hospital-app/src/lib/features.ts`; the server side is kept and tested, and not running (no telephony keys).
+**Family profiles (2026-12-21):** one account per mobile number, up to 3 people (holder plus two family
+members), sign-in by email or mobile, "who is this for / what for / which doctor" booking, reception
+chooses among the profiles on a number, SMS for appointments, prescriptions, bills, receipts, reports and
+scans (each a notice with a portal link). Not tried on a real phone yet; SMS needs MSG91 + DLT templates.
 **Later items (2026-12-20):** saved PDF copies, more than one API server, one email for staff and patient,
 passkeys, offline mode (read-only), FHIR R4 export and the imaging archive connection: built and tested.
 A real PACS is **not connected** (needs the vendor's details); ABDM is built but needs sandbox access and certification.

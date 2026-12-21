@@ -84,7 +84,7 @@ export default function PatientDashboard() {
                 <div className="card p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-base font-semibold text-navy">Appointments</h2>
-                    <span className="flex gap-2"><Link href="/patient/appointments" className="btn-ghost">View all</Link><Link href="/patient/book" className="btn-primary">Book an appointment</Link></span>
+                    <span className="flex gap-2"><Link href="/patient/family" className="btn-ghost">Family</Link><Link href="/patient/appointments" className="btn-ghost">View all</Link><Link href="/patient/book" className="btn-primary">Book an appointment</Link></span>
                   </div>
                   {upcoming === null ? <div className="mt-3 h-12 animate-pulse rounded bg-canvas" /> : upcoming.length === 0 ? <p className="mt-2 text-sm text-muted">No upcoming appointments.</p> : (
                     <ul className="mt-3 divide-y divide-line">{upcoming.slice(0, 3).map((a) => (

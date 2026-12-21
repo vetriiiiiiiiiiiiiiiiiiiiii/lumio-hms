@@ -23,7 +23,7 @@ export function configureApp(app: INestApplication, config: AppConfig): void {
       cb(null, !origin || config.CORS_ORIGINS.includes(origin)),
     credentials: false,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'],
-    allowedHeaders: ['Authorization', 'Content-Type', 'X-Request-Id', 'Idempotency-Key', 'X-Lumio-Session'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-Request-Id', 'Idempotency-Key', 'X-Lumio-Session', 'X-Lumio-Profile'],
     exposedHeaders: ['X-Request-Id'],
     maxAge: 600,
   });

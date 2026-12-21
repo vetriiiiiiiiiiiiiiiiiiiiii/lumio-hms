@@ -17,9 +17,23 @@ describe('notification templates', () => {
     expect(render('{{ hospitalName }}  ok', { hospitalName: 'A' })).toBe('A ok');
   });
 
-  it('keeps texts and calls to the events that need them', () => {
-    expect(TEXT_EVENTS.has('lab.report.released')).toBe(false);
-    expect(TEXT_EVENTS.has('appointment.reminder')).toBe(true);
+  it('texts appointments, prescriptions, bills, receipts, reports and scans', () => {
+    for (const e of ['appointment.created', 'appointment.reminder', 'prescription.created', 'billing.invoice.created', 'billing.payment.received', 'lab.report.released', 'radiology.report.released', 'discharge_summary.released']) {
+      expect(TEXT_EVENTS.has(e)).toBe(true);
+    }
     for (const e of VOICE_EVENTS) expect(TEXT_EVENTS.has(e)).toBe(true);
+  });
+
+  it('texts say only that something is ready, for whom, and where: never results, diagnoses or medicines', () => {
+    const allowed = new Set(['patientFirstName', 'hospitalName', 'hospitalPhone', 'reference', 'date', 'time', 'doctorName', 'tokenNumber', 'amount', 'portalUrl']);
+    for (const e of TEXT_EVENTS) {
+      const t = DEFAULT_TEMPLATES[e]!;
+      for (const [, v] of t.body.matchAll(/{{\s*(\w+)\s*}}/g)) expect(allowed.has(v!)).toBe(true);
+      expect(t.body).not.toMatch(/result|diagnos|positive|negative|mg\b|tablet/i);
+    }
+    // A shared family number: every document message names the person it is for.
+    for (const e of ['prescription.created', 'billing.invoice.created', 'lab.report.released', 'radiology.report.released', 'discharge_summary.released', 'appointment.created']) {
+      expect(DEFAULT_TEMPLATES[e]!.body).toContain('{{patientFirstName}}');
+    }
   });
 });

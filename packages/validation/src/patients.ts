@@ -70,3 +70,16 @@ export const mergeDecisionSchema = z.object({
   note: z.string().trim().max(500).optional(),
 });
 export type MergeDecisionInput = z.output<typeof mergeDecisionSchema>;
+
+export const familyRelationshipSchema = z.enum(['SPOUSE', 'FATHER', 'MOTHER', 'SON', 'DAUGHTER', 'BROTHER', 'SISTER', 'GRANDPARENT', 'GRANDCHILD', 'OTHER']);
+
+/** The account holder adds a family member who shares their mobile number (3 profiles per account). */
+export const addFamilyProfileSchema = z.object({
+  fullName: personNameSchema,
+  dateOfBirth: birthDateSchema,
+  gender: genderSchema,
+  relationship: familyRelationshipSchema,
+  /** The holder confirms they may book and see records for this person (for adults, with their agreement). */
+  confirmAuthority: z.literal(true, { message: 'Confirm that you may manage this person’s appointments and records' }),
+});
+export type AddFamilyProfileInput = z.infer<typeof addFamilyProfileSchema>;

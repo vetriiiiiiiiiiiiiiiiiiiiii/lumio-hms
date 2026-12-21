@@ -21,6 +21,7 @@ const SUMMARY_SELECT = {
   mergedIntoId: true,
   createdAt: true,
   contacts: { where: { type: { in: ['PHONE', 'EMAIL'] } }, select: { type: true, value: true, normalizedValue: true, isPrimary: true } },
+  portalAccount: { select: { relationship: true } },
 } satisfies Prisma.PatientSelect;
 
 type SummaryRow = Prisma.PatientGetPayload<{ select: typeof SUMMARY_SELECT }>;
@@ -43,6 +44,8 @@ export function toSummary(p: SummaryRow, opts: { mask: boolean } = { mask: true 
     phone: phone ? (opts.mask ? maskPhone(phone.value) : phone.value) : null,
     email: email ? (opts.mask ? email.value.replace(/^(.).*(@.*)$/, '$1•••$2') : email.value) : null,
     registeredAt: p.createdAt.toISOString(),
+    /** Family profile on a shared portal account (SELF = the account holder); null when not on the portal. */
+    familyRelationship: p.portalAccount?.relationship ?? null,
   };
 }
 

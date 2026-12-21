@@ -13,7 +13,8 @@ describe('Patient identity & portal sign-up (e2e)', () => {
   const registration = (overrides: Record<string, unknown> = {}) => ({
     fullName: 'Asha Raman',
     email: `asha.${++n}.${Date.now()}@lumio.test`,
-    phone: '98765 43210',
+    // One account per mobile number, so each registration here has its own.
+    phone: `97${String(Date.now()).slice(-5)}${String(++n).padStart(3, '0')}`,
     dateOfBirth: '1990-04-12',
     password: 'asha-secure-password',
     acceptTerms: true,
@@ -21,7 +22,7 @@ describe('Patient identity & portal sign-up (e2e)', () => {
   });
 
   it('registers a patient with a global LUM-P id, consent and portal account', async () => {
-    const body = registration();
+    const body = registration({ phone: '98765 43210' });
     const res = await ctx.http().post(`${API}/auth/register`).send(body).expect(201);
     expect(res.body.globalPatientId).toMatch(/^LUM-P-\d{6,}$/);
     expect(res.body.verificationEmailSent).toBe(true);
@@ -43,10 +44,16 @@ describe('Patient identity & portal sign-up (e2e)', () => {
     expect(new Set(ids).size).toBe(10);
   });
 
-  it('never merges: same phone and name creates a separate patient record', async () => {
-    const a = await ctx.http().post(`${API}/auth/register`).send(registration({ phone: '9000000001' })).expect(201);
-    const b = await ctx.http().post(`${API}/auth/register`).send(registration({ phone: '9000000001' })).expect(201);
+  it('never merges: the same name and birth date on another number creates a separate patient record', async () => {
+    const a = await ctx.http().post(`${API}/auth/register`).send(registration()).expect(201);
+    const b = await ctx.http().post(`${API}/auth/register`).send(registration()).expect(201);
     expect(a.body.globalPatientId).not.toBe(b.body.globalPatientId);
+  });
+
+  it('keeps one account per mobile number (family members are added to that account)', async () => {
+    await ctx.http().post(`${API}/auth/register`).send(registration({ phone: '9000000001' })).expect(201);
+    const again = await ctx.http().post(`${API}/auth/register`).send(registration({ phone: '+91 90000 00001' })).expect(409);
+    expect(again.body.error.code).toBe('AUTH_PHONE_IN_USE');
   });
 
   it('rejects duplicate email, missing consent, future birth dates and weak passwords', async () => {

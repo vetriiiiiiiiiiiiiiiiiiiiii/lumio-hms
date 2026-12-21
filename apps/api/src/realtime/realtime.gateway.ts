@@ -21,7 +21,7 @@ interface SocketData {
  * Live updates (Socket.IO at /api/v1/realtime). The database and REST API stay the source of truth:
  * a message only says "something changed" (ids, no patient details) and screens re-read through the API.
  * Staff join `h:<hospitalId>:<topic>` rooms only for hospitals and topics their permissions allow;
- * a patient joins only their own `p:<patientId>` room.
+ * a patient account joins the `p:<patientId>` rooms of its own profiles (itself and family members).
  */
 @WebSocketGateway({ path: '/api/v1/realtime' })
 export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect {
@@ -44,13 +44,11 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       const session = await this.liveSession(claims.sid, claims.sub);
       if (!session) throw new Error('session ended');
       const data: SocketData = { userId: claims.sub, sessionId: claims.sid, userType: session.userType, patientId: null, expiresAt: claims.exp * 1000 };
-      // A patient profile (patients, and staff who added one) gets its own notification room.
-      const acct = await this.prisma.patientPortalAccount.findUnique({ where: { userId: claims.sub }, select: { patientId: true } });
-      if (session.userType === 'PATIENT' && !acct) throw new Error('no patient record');
-      if (acct) {
-        data.patientId = acct.patientId;
-        await socket.join(`p:${acct.patientId}`);
-      }
+      // Each patient profile the account manages (its own and family members') has a notification room.
+      const profiles = await this.prisma.patientPortalAccount.findMany({ where: { userId: claims.sub }, select: { patientId: true, relationship: true } });
+      if (session.userType === 'PATIENT' && !profiles.length) throw new Error('no patient record');
+      data.patientId = profiles.find((p) => p.relationship === 'SELF')?.patientId ?? profiles[0]?.patientId ?? null;
+      for (const p of profiles) await socket.join(`p:${p.patientId}`);
       socket.data = data;
       // The socket lives no longer than the access token; the client reconnects with a fresh one.
       this.expiry.set(socket.id, setTimeout(() => socket.disconnect(true), Math.max(0, data.expiresAt - Date.now())));

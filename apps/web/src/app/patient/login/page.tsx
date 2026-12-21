@@ -94,7 +94,7 @@ export default function PatientLoginPage() {
             ) : null}
           </>
         ) : (
-          <Field label="Email" name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required />
+          <Field label="Email or mobile number" name="email" type="text" inputMode="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required />
         )}
         {step === 'credentials' ? (
           <Field label="Password" name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />

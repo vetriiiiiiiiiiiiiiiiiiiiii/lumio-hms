@@ -303,5 +303,16 @@ minutes after the row reached the server.
 * Row-level security (forced, `hospital_isolation`) on the four tables with `hospitalId`. Gateway callbacks run
   without a hospital scope, like other system work.
 
+## Family profiles (migration `20261221120000_family_profiles`)
+* `patient_portal_accounts` now links one sign-in to several patients: `userId` is no longer unique and
+  each row has `relationship` (`FamilyRelationship`: SELF, SPOUSE, FATHER, MOTHER, SON, DAUGHTER, BROTHER,
+  SISTER, GRANDPARENT, GRANDCHILD, OTHER; existing rows became SELF). `patientId` stays unique: a patient
+  belongs to one account at most.
+* Partial unique index `patient_portal_accounts_one_self`: at most one SELF row per account.
+* Trigger `patient_portal_accounts_limit` (BEFORE INSERT or UPDATE OF userId): at most 3 rows per account.
+  It locks the account's `users` row first, so two profiles added at the same moment cannot both pass.
+* Family members are separate `patients` rows sharing the holder's PHONE contact. They are never linked to
+  existing patients automatically (the account's mobile number is not verified proof of identity).
+
 ## Planned (later migrations)
 None outstanding from the original plan; interoperability (FHIR, DICOMweb) reads existing tables.

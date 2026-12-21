@@ -409,3 +409,20 @@ Codes: `PERMISSION_NOT_GRANTABLE`, `SUPPORT_REQUEST_OPEN`, `SUPPORT_REQUEST_DECI
 - Nursing writes (`…/observations`, `…/notes`, `…/administrations`) accept `clientId` (uuid); a resend
   by the same person returns the stored entry with `replayed: true`; 409 `CLIENT_ID_REUSED` for an id
   used on another admission. Notes accept `writtenAt`; the chart shows `syncedLater`.
+
+## Family profiles (2026-12-21)
+- `GET /patients/me/profiles` (`self.profile.manage`): the account's profiles, holder first.
+- `POST /patients/me/profiles` (`self.profile.manage`): add a family member. Body
+  `{ fullName, dateOfBirth, gender, relationship, confirmAuthority: true }`. 409 `FAMILY_PROFILE_LIMIT`
+  (3 in all), 409 `FAMILY_PROFILE_EXISTS` (same name and date of birth).
+- Header `X-Lumio-Profile: <patientId>` on any patient-portal route selects the profile (default: the
+  holder). Another account's profile → 404; a malformed id → 400 `PROFILE_INVALID`. Allowed by CORS.
+- `GET /auth/me` adds `profiles[]` ({ id, globalPatientId, fullName, relationship, dateOfBirth, gender }).
+- `POST /auth/login` accepts the patient's mobile number in `email` (works when one patient account has it).
+- `POST /auth/register`: 409 `AUTH_PHONE_IN_USE` when another patient account has the mobile number.
+- `POST /patients/me/appointments`: `reason` is required (3–300 characters) for new bookings.
+- Staff patient search results add `familyRelationship` (SELF or the relationship; null when not on the portal).
+- SMS and WhatsApp now also carry prescriptions, bills, payment receipts, lab and scan reports and discharge
+  summaries: a "ready" notice naming the patient, with a portal link. Each needs its DLT/WhatsApp template id
+  set on the Messages screen before it is sent.
+

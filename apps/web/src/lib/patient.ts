@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { MeResponse } from '@lumio/types';
 import { api, ApiError, ensureSession, setAccessToken } from './api';
+import { activeProfileId, setActiveProfile } from './profile';
 
 export interface PatientProfile {
   id: string;
@@ -45,6 +46,9 @@ export function usePatient() {
         window.location.replace('/patient/add-profile');
         return;
       }
+      // A selection from another account (or a removed profile) falls back to the holder's own.
+      const chosen = activeProfileId();
+      if (chosen && !m.profiles?.some((p) => p.id === chosen)) setActiveProfile(null);
       const p = await api<PatientProfile>('/patients/me');
       setMe(m);
       setProfile(p);
@@ -70,6 +74,7 @@ export async function signOut(everywhere = false) {
     await api(everywhere ? '/auth/logout-all' : '/auth/logout', { method: 'POST' });
   } finally {
     setAccessToken(null);
+    setActiveProfile(null);
     window.location.replace('/patient/login');
   }
 }
