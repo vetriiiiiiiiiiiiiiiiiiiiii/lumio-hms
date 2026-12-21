@@ -10,8 +10,10 @@
       ],
       "outputs": [
         "dist/**",
+        "dist-web/**",
         ".next/**",
-        "!.next/cache/**"
+        "!.next/cache/**",
+        "public/app/**"
       ],
       "env": [
         "API_INTERNAL_URL",

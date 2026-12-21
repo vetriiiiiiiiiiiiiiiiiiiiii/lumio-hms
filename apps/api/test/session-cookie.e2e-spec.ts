@@ -137,3 +137,80 @@ describe('Website cookie sessions (e2e)', () => {
     expect(bad.headers['access-control-allow-origin']).toBeUndefined();
   });
 });
+
+/** The hospital app opened in a browser (/app): staff sessions in their own HttpOnly cookie. */
+describe('Hospital app in the browser: staff cookie sessions (e2e)', () => {
+  let ctx: TestContext;
+  let hospitalId: string;
+  const ORIGIN = new URL(process.env.PUBLIC_PORTAL_URL!).origin;
+  const STAFF = { 'X-Lumio-Session': 'staff-cookie' };
+  const PATIENT = { 'X-Lumio-Session': 'cookie' };
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    hospitalId = (await createOrgWithHospitals(ctx.prisma, 1)).hospitals[0]!.id;
+  });
+  afterAll(() => ctx.close());
+
+  const user = () => createUser(ctx.prisma, { hospitalRoles: [{ hospitalId, roles: ['DOCTOR'] }] });
+  const setCookies = (res: { headers: Record<string, unknown> }) => ([] as string[]).concat((res.headers['set-cookie'] as string[] | undefined) ?? []);
+  const named = (res: { headers: Record<string, unknown> }, name: string) => setCookies(res).find((c) => c.startsWith(`${name}=`));
+  const valueOf = (c: string | undefined, name: string) => c?.split(';')[0]!.slice(name.length + 1);
+  const signIn = async () => {
+    const res = await ctx.http().post(`${API}/auth/login`).set(STAFF).send({ email: (await user()).email, password: TEST_PASSWORD }).expect(200);
+    return { res, cookie: valueOf(named(res, 'lumio_srt'), 'lumio_srt')! };
+  };
+  const refresh = (headers: Record<string, string>, cookie: string, body: object = {}) =>
+    ctx.http().post(`${API}/auth/refresh`).set({ ...headers, Origin: ORIGIN }).set('Cookie', cookie).send(body);
+
+  it('signs in with its own HttpOnly cookie (lumio_srt), never the patient one, and no token in the body', async () => {
+    const { res } = await signIn();
+    const set = named(res, 'lumio_srt')!;
+    expect(set).toMatch(/HttpOnly/i);
+    expect(set).toMatch(/SameSite=Strict/i);
+    expect(set).toMatch(/Path=\/api\/v1\/auth/);
+    expect(named(res, 'lumio_rt')).toBeUndefined();
+    expect(res.body.refreshToken).toBeUndefined();
+    expect(res.body.sessionCookie).toBe(true);
+  });
+
+  it('a page reload signs back in from the staff cookie, rotating it', async () => {
+    const { cookie } = await signIn();
+    const r = await refresh(STAFF, `lumio_srt=${cookie}`).expect(200);
+    const next = valueOf(named(r, 'lumio_srt'), 'lumio_srt')!;
+    expect(next).toBeTruthy();
+    expect(next).not.toBe(cookie);
+    const me = await ctx.http().get(`${API}/auth/me`).set('Authorization', `Bearer ${r.body.accessToken}`).expect(200);
+    expect(me.body.userType).toBe('STAFF');
+  });
+
+  it('keeps staff and patient sessions apart in one browser: each mode reads only its own cookie', async () => {
+    const { cookie } = await signIn();
+    await refresh(PATIENT, `lumio_rt=${cookie}`).expect(200); // a valid token works in its own cookie name...
+    const { cookie: c2 } = await signIn();
+    await refresh(STAFF, `lumio_rt=${c2}`).expect(401); // ...but staff mode never reads the patient cookie
+    await refresh(PATIENT, `lumio_srt=${c2}`).expect(401); // and patient mode never reads the staff cookie
+  });
+
+  it('moves a token held in the page into the cookie on its first refresh', async () => {
+    const plain = await ctx.http().post(`${API}/auth/login`).send({ email: (await user()).email, password: TEST_PASSWORD }).expect(200);
+    const r = await ctx.http().post(`${API}/auth/refresh`).set(STAFF).send({ refreshToken: plain.body.refreshToken }).expect(200);
+    expect(r.body.refreshToken).toBeUndefined();
+    const c = valueOf(named(r, 'lumio_srt'), 'lumio_srt')!;
+    await refresh(STAFF, `lumio_srt=${c}`).expect(200);
+  });
+
+  it('refuses a staff cookie refresh from another site', async () => {
+    const { cookie } = await signIn();
+    const res = await ctx.http().post(`${API}/auth/refresh`).set({ ...STAFF, Origin: 'https://evil.example' }).set('Cookie', `lumio_srt=${cookie}`).send({}).expect(403);
+    expect(res.body.error.code).toBe('ORIGIN_NOT_ALLOWED');
+  });
+
+  it('sign-out clears the staff cookie and ends the session', async () => {
+    const { res, cookie } = await signIn();
+    const out = await ctx.http().post(`${API}/auth/logout`).set(STAFF).set('Authorization', `Bearer ${res.body.accessToken}`).send({}).expect(204);
+    expect(named(out, 'lumio_srt')).toMatch(/Expires=Thu, 01 Jan 1970/);
+    expect(named(out, 'lumio_rt')).toBeUndefined();
+    await refresh(STAFF, `lumio_srt=${cookie}`).expect(401);
+  });
+});

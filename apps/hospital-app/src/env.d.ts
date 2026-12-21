@@ -1,4 +1,6 @@
 declare const __APP_VERSION__: string;
+/** True in the browser build served by the website at /app/ (vite build --mode web). */
+declare const __WEB_APP__: boolean;
 interface Window {
   /** Present only inside the desktop app (see electron/preload.ts). */
   lumioHost?: {

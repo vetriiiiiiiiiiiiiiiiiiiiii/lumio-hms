@@ -14,5 +14,7 @@ coverage/
 next-env.d.ts
 apps/hospital-app/release/
 apps/hospital-app/dist-electron/
+apps/hospital-app/dist-web/
+apps/web/public/app/
 apps/hospital-app/android/
 *.tsbuildinfo

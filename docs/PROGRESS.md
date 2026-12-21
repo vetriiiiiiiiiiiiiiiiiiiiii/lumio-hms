@@ -3,6 +3,13 @@
 Read this first when resuming work. Update it at the end of every session.
 
 ## Current state
+**Hospital app in the browser (2026-12-21):** hms.lumiodigital.store/app runs the hospital app with no
+install (same accounts, data and screens; staff session in its own HttpOnly cookie). The website build
+copies `apps/hospital-app/dist-web` into `apps/web/public/app`. Tests: session-cookie e2e 20/20 (6 new);
+breaking the staff cookie name fails 5 of them. Checked in a browser: sign-in, reload keeps the session,
+nothing in browser storage, shared-number patient prompt, sign-out. The Mac .dmg (v0.3.0) was checked and
+opens; the download note now gives the current macOS steps (Privacy & Security → Open Anyway).
+
 **Phase 1 — Foundation: complete (2026-12-18).** **Prototype website + hospital app: built and
 released as v0.2.0 (2026-12-19).** **Phase 2 — Patients & Appointments: complete (2026-12-19).**
 **Phase 3 — Doctors & OPD consultations: complete (2026-12-19).**

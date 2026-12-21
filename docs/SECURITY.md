@@ -28,6 +28,10 @@
   reason (how identity was checked), ends all sessions, emails the person, audited. Everyone else
   (multi-hospital, organization or platform accounts) is reset by a Lumio platform admin. Patients
   are never reset this way. Privileged roles must set two-factor up again at the next sign-in.
+* **Hospital app in the browser** (`/app`, the same app built with `vite build --mode web`): staff
+  sessions work the same way with their own cookie, `lumio_srt`, opted into with
+  `X-Lumio-Session: staff-cookie`, so a staff sign-in and a patient sign-in in one browser never read or
+  replace each other. Access token in memory only; a page reload refreshes from the cookie.
 * **Patient website sessions**: the refresh token is in an HttpOnly, SameSite=Strict, Secure cookie
   scoped to `/api/v1/auth`; the 15-minute access token lives only in page memory; nothing is in browser
   storage. Cookie refresh requires the `X-Lumio-Session: cookie` header (forces a CORS preflight) and

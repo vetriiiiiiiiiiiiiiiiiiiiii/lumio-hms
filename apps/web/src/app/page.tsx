@@ -22,8 +22,8 @@ export default function EntryPage() {
           <ChoiceCard
             href="/hospital"
             title="I work at a hospital"
-            body="Download the Lumio HMS hospital app for Windows, macOS or Android."
-            cta="Download hospital app"
+            body="Use the hospital app in your browser, or download it for Windows, macOS or Android."
+            cta="Open hospital app"
             icon={
               <>
                 <rect x="4" y="4" width="16" height="16" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />

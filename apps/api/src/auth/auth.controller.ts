@@ -19,7 +19,7 @@ import type { z } from 'zod';
 import { AllowMfaPending, Authenticated, AuthRateLimit, CurrentAuth, Public, ReqCtx } from '../common/auth/decorators';
 import { APP_CONFIG, type AppConfig } from '../common/config/env';
 import { Errors } from '../common/http/app-exception';
-import { assertWebsiteOrigin, clearSessionCookie, deliverTokens, readSessionCookie, wantsCookie } from '../common/http/session-cookie';
+import { assertWebsiteOrigin, clearSessionCookie, cookieName, deliverTokens, readSessionCookie, wantsCookie } from '../common/http/session-cookie';
 import { clientInfo, type AppRequest, type AuthContext } from '../common/http/request-context';
 import { ApiZodBody, ZodBody } from '../common/http/zod';
 import { AuditService } from '../audit/audit.service';
@@ -73,7 +73,7 @@ export class AuthController {
       try {
         return deliverTokens(req, res, this.config, await this.sessions.refresh(token, clientInfo(req)));
       } catch (e) {
-        clearSessionCookie(res, this.config);
+        clearSessionCookie(res, this.config, cookieName(req));
         throw e;
       }
     }
@@ -167,7 +167,7 @@ export class AuthController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiBearerAuth()
   async logout(@CurrentAuth() auth: AuthContext, @ReqCtx() req: AppRequest, @Res({ passthrough: true }) res: Response) {
-    clearSessionCookie(res, this.config);
+    clearSessionCookie(res, this.config, cookieName(req));
     await this.sessions.revokeSession(auth.sessionId, 'LOGOUT');
     await this.audit.record({ actorType: 'USER', actorUserId: auth.userId, action: 'auth.logout', entityType: 'Session', entityId: auth.sessionId, ...clientInfo(req) });
   }
@@ -178,7 +178,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   async logoutAll(@CurrentAuth() auth: AuthContext, @ReqCtx() req: AppRequest, @Res({ passthrough: true }) res: Response) {
-    clearSessionCookie(res, this.config);
+    clearSessionCookie(res, this.config, cookieName(req));
     const revoked = await this.sessions.revokeAllForUser(auth.userId, 'LOGOUT_ALL');
     await this.audit.record({ actorType: 'USER', actorUserId: auth.userId, action: 'auth.logout_all', entityType: 'User', entityId: auth.userId, metadata: { revoked }, ...clientInfo(req) });
     return { revoked };

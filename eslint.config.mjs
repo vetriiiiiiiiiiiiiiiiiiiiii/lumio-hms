@@ -3,7 +3,7 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/node_modules/**', '**/coverage/**', 'prisma/migrations/**'] },
+  { ignores: ['**/dist/**', '**/dist-web/**', '**/public/app/**', '**/node_modules/**', '**/coverage/**', 'prisma/migrations/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

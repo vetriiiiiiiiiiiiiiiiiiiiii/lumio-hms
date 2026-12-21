@@ -1,4 +1,5 @@
 import { isNewer } from '../../electron/update';
+import { isWebApp } from './api';
 
 const RELEASES = 'vetriiiiiiiiiiiiiiiiiiiiii/lumio-hms';
 
@@ -23,6 +24,8 @@ export interface Update {
 
 /** Looks for a newer published release. Returns null when up to date, offline or not checkable. */
 export async function checkForUpdate(): Promise<Update | null> {
+  // The browser version is served by the website, so it is always the current release.
+  if (isWebApp) return null;
   try {
     if (window.lumioHost?.checkForUpdate) {
       const u = await window.lumioHost.checkForUpdate();

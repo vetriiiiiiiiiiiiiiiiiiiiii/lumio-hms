@@ -4,16 +4,24 @@ import { OfflineQueue } from '../../electron/offline-queue';
 
 /**
  * Hospital app API client.
- * Tokens are kept in memory only: closing the app signs the user out (shared workstations).
- * The server address is configurable for testing; it defaults to the production server.
+ * Desktop and Android: tokens are kept in memory only, so closing the app signs the user out
+ * (shared workstations). The server address is configurable for testing; it defaults to production.
+ *
+ * Browser (built with VITE_TARGET=web, served at hms.lumiodigital.store/app): it talks to its own
+ * website, and the long-lived refresh token lives in an HttpOnly staff cookie that page scripts cannot
+ * read. The access token stays in memory; a page reload gets a new one from the cookie.
  */
+export const isWebApp = __WEB_APP__;
+const SESSION_HEADERS: Record<string, string> = isWebApp ? { 'X-Lumio-Session': 'staff-cookie' } : {};
 const DEFAULT_SERVER = import.meta.env.VITE_DEFAULT_SERVER ?? 'https://hms.lumiodigital.store';
 const SERVER_KEY = 'lumio.server';
 
 export function getServer(): string {
+  if (isWebApp) return window.location.origin;
   return localStorage.getItem(SERVER_KEY) ?? DEFAULT_SERVER;
 }
 export function setServer(url: string | null) {
+  if (isWebApp) return;
   if (url && url.replace(/\/$/, '') !== DEFAULT_SERVER) localStorage.setItem(SERVER_KEY, url.replace(/\/$/, ''));
   else localStorage.removeItem(SERVER_KEY);
 }
@@ -54,16 +62,20 @@ export const auth = {
 
 let refreshing: Promise<boolean> | null = null;
 async function refresh(): Promise<boolean> {
-  if (!tokens) return false;
+  if (!tokens && !isWebApp) return false;
   const current = tokens;
   refreshing ??= fetch(`${getServer()}/api/v1/auth/refresh`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken: current.refreshToken }),
+    headers: { 'Content-Type': 'application/json', ...SESSION_HEADERS },
+    // The browser app normally sends no token: its refresh token is in the HttpOnly cookie. A token it
+    // does hold (a sign-in that returned one) is sent once and moved into the cookie by the server.
+    body: JSON.stringify(current?.refreshToken ? { refreshToken: current.refreshToken } : {}),
+    credentials: 'same-origin',
   })
     .then(async (r) => {
       if (!r.ok) return false;
-      tokens = (await r.json()) as AuthTokens;
+      const t = (await r.json()) as AuthTokens;
+      tokens = { ...t, refreshToken: t.refreshToken ?? '' };
       return true;
     })
     .catch(() => false)
@@ -71,6 +83,11 @@ async function refresh(): Promise<boolean> {
       refreshing = null;
     });
   return refreshing;
+}
+
+/** Browser app only: after a page reload, sign back in from the staff cookie. False when there is none. */
+export async function restoreSession(): Promise<boolean> {
+  return isWebApp ? refresh() : false;
 }
 
 export async function api<T>(path: string, init: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
@@ -81,9 +98,11 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
       method: init.method ?? (init.body !== undefined ? 'POST' : 'GET'),
       headers: {
         'Content-Type': 'application/json',
+        ...SESSION_HEADERS,
         ...(init.auth !== false && tokens ? { Authorization: `Bearer ${tokens.accessToken}` } : {}),
       },
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      credentials: 'same-origin',
     });
   let res: Response;
   try {

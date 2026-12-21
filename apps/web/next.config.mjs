@@ -8,7 +8,11 @@ export default {
   // deployments without nginx. NOTE: rewrites are fixed at build time, so set
   // API_INTERNAL_URL when running `next build` on the server. The browser always talks to its own origin (no CORS).
   async rewrites() {
-    return [{ source: '/api/v1/:path*', destination: `${API_INTERNAL_URL}/api/v1/:path*` }];
+    return [
+      { source: '/api/v1/:path*', destination: `${API_INTERNAL_URL}/api/v1/:path*` },
+      // The hospital app in the browser: its files are copied into public/app at build time.
+      { source: '/app', destination: '/app/index.html' },
+    ];
   },
   async headers() {
     return [

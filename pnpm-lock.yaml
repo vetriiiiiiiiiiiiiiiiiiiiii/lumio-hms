@@ -297,6 +297,9 @@ importers:
         specifier: ^4.1.12
         version: 4.6.7
     devDependencies:
+      '@lumio/hospital-app':
+        specifier: workspace:*
+        version: link:../hospital-app
       '@tailwindcss/postcss':
         specifier: 4.3.5
         version: 4.3.5

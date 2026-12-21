@@ -41,6 +41,19 @@ export default function HospitalDownloadsPage() {
           Reception, doctors, laboratory, pharmacy, billing and administration use the same app. Sign in with the work
           account your hospital administrator created for you.
         </p>
+        <section className="mt-6 flex flex-col items-start gap-4 rounded-lg border border-primary/30 bg-primary-subtle p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-semibold text-navy">Use it in your browser</h2>
+            <p className="mt-1 max-w-xl text-sm text-muted">
+              Nothing to install. Works in Chrome, Edge, Safari or Firefox on any computer or tablet, with the same
+              accounts and records as the installed apps.
+            </p>
+          </div>
+          <a href="/app" className="btn-primary shrink-0">Open the hospital app</a>
+        </section>
+
+        <h2 className="mt-10 text-lg font-semibold text-navy">Or install it</h2>
+        <p className="mt-1 text-sm text-muted">The installed app opens in its own window and can print and save PDFs directly.</p>
         <RecommendedPlatform />
 
         <div className="mt-6 grid gap-4 md:grid-cols-3">
@@ -69,7 +82,7 @@ export default function HospitalDownloadsPage() {
             <h2 className="font-semibold text-navy">First sign-in</h2>
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-muted">
               <li>Your administrator adds you to the hospital. You get an email to set your password.</li>
-              <li>Open the app and sign in with your work email.</li>
+              <li>Open the app (in the browser or installed) and sign in with your work email.</li>
               <li>Administrators set up two-factor authentication with an authenticator app on first sign-in.</li>
             </ol>
           </div>

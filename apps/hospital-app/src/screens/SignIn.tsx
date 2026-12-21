@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LoginResponse } from '@lumio/types';
-import { api, ApiError, auth, checkServer, defaultServer, getServer, setServer } from '../lib/api';
+import { api, ApiError, auth, checkServer, defaultServer, getServer, isWebApp, setServer } from '../lib/api';
 import { ErrorBox, Field, Logo } from '../components/ui';
 import { openInBrowser } from '../lib/host';
 
@@ -159,7 +159,7 @@ export function SignIn({ onSignedIn, sessionEnded }: { onSignedIn: () => Promise
                 <span className={`h-2 w-2 rounded-full ${online === null ? 'bg-line' : online ? 'bg-success' : 'bg-critical'}`} />
                 {online === null ? 'Checking server…' : online ? 'Connected' : 'Server unreachable'} · {getServer().replace(/^https?:\/\//, '')}
               </span>
-              <button className="hover:text-ink hover:underline" onClick={() => { setServerInput(getServer()); setStep('server'); }}>Change</button>
+              {isWebApp ? null : <button className="hover:text-ink hover:underline" onClick={() => { setServerInput(getServer()); setStep('server'); }}>Change</button>}
             </div>
           ) : null}
           <p className="mt-3 text-xs text-muted">Forgot your password? Use “Forgot password” on hms.lumiodigital.store or ask your administrator.</p>

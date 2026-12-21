@@ -19,7 +19,7 @@ export const DOWNLOADS = [
     file: 'Lumio-HMS.dmg',
     href: latest('Lumio-HMS.dmg'),
     format: '.dmg disk image',
-    note: 'The prototype is not notarized by Apple yet. After dragging it to Applications, right-click the app → Open, or allow it in System Settings → Privacy & Security.',
+    note: 'Not notarized by Apple yet, so macOS blocks it the first time. Drag it to Applications and open it once, then go to System Settings → Privacy & Security, scroll down and click Open Anyway. If macOS says the app is damaged, run this in Terminal: xattr -cr "/Applications/Lumio HMS.app"',
   },
   {
     id: 'android',
