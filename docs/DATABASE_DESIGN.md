@@ -157,6 +157,8 @@ a doctor on leave has no slots; deleting extra hours that have bookings is refus
   compares each balance with the sum of its ledger rows.
 - **GoodsReceipt/GoodsReceiptItem**, **StockTransfer/StockTransferItem** (REQUESTED → APPROVED → DISPATCHED → RECEIVED,
   or CANCELLED; the receiving batch is matched or created with the same number and expiry).
+- **StockExpiryAlert** (who was emailed about which batch and stage; unique per batch, user and stage;
+  `stock_expiry_alerts_stage_check` allows DAYS_90, DAYS_30, EXPIRED; row-level security by hospital).
 - **Dispensation** (one per prescription, daily token per hospital) → **DispensationItem** (one per prescription line,
   status PENDING/READY/SHORT/UNAVAILABLE/SKIPPED/DISPENSED) → **DispensationAllocation** (batch, quantity, price).
 - **BillableService**; **Invoice** (DRAFT → FINALIZED, or CANCELLED) → **InvoiceItem** (source type + id, price

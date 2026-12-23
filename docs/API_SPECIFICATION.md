@@ -235,6 +235,7 @@ Error codes: `CODE_TAKEN`, `DUPLICATE_TEST`, `DUPLICATE_SERVICE`, `DUPLICATE_PAR
 | GET / POST | `/suppliers` | `inventory.read` / `inventory.manage` |
 | GET | `/warehouses` (own, plus other hospitals' of the organization as transfer targets, `mine` flag) | as medicines |
 | GET | `/inventory/stock?warehouseId=&q=&filter=all\|low\|expiring\|expired&days=`, `/inventory/alerts` | as medicines |
+| GET | `/inventory/expiry?days=` (1–365, default 90) | `inventory.read` — batches on hand expired or expiring, soonest first, with cost and totals per stage |
 | GET | `/inventory/ledger?warehouseId=&batchId=&medicineId=` | `inventory.read` |
 | GET | `/inventory/reconciliation` (balance vs ledger sum per batch) | `inventory.manage` |
 | GET / POST | `/inventory/receipts`, GET `/inventory/receipts/:id` | `inventory.read` / `inventory.manage` |

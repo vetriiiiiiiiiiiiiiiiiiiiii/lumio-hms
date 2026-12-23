@@ -342,6 +342,7 @@ model Hospital {
   admissions            Admission[]
   documents             Document[]
   gatewayPayments       GatewayPayment[]
+  stockExpiryAlerts     StockExpiryAlert[]
 
   @@unique([code])
   @@index([organizationId])
@@ -462,20 +463,21 @@ model User {
 
   mfa                MfaConfiguration?
   mfaRecoveryCodes   MfaRecoveryCode[]
-  roles              UserRole[]            @relation("UserRoleUser")
-  rolesGranted       UserRole[]            @relation("UserRoleGrantedBy")
-  hospitalAccess     UserHospitalAccess[]  @relation("MembershipUser")
+  roles              UserRole[]             @relation("UserRoleUser")
+  rolesGranted       UserRole[]             @relation("UserRoleGrantedBy")
+  hospitalAccess     UserHospitalAccess[]   @relation("MembershipUser")
   sessions           Session[]
   tokens             UserToken[]
   loginAudits        LoginAudit[]
   staffRecords       Staff[]
   /// The patient profiles this account manages: itself and up to two family members (3 in all).
   portalAccounts     PatientPortalAccount[]
-  supportRequested   SupportAccessGrant[]  @relation("SupportRequestedBy")
-  supportApproved    SupportAccessGrant[]  @relation("SupportApprovedBy")
+  supportRequested   SupportAccessGrant[]   @relation("SupportRequestedBy")
+  supportApproved    SupportAccessGrant[]   @relation("SupportApprovedBy")
   documentAccessLogs DocumentAccessLog[]
   passkeys           PasskeyCredential[]
   passkeyChallenges  PasskeyChallenge[]
+  stockExpiryAlerts  StockExpiryAlert[]
 
   @@index([userType, status])
   @@map("users")
@@ -2268,10 +2270,30 @@ model MedicineBatch {
   transferOut  StockTransferItem[]      @relation("TransferSourceBatch")
   transferIn   StockTransferItem[]      @relation("TransferReceivedBatch")
   allocations  DispensationAllocation[]
+  expiryAlerts StockExpiryAlert[]
 
   @@unique([medicineId, batchNumber])
   @@index([hospitalId, expiryDate])
   @@map("medicine_batches")
+}
+
+/// One row per person emailed about a batch reaching a stage, so nobody is told twice. The screen reads live stock instead.
+model StockExpiryAlert {
+  id         String   @id @default(uuid()) @db.Uuid
+  hospitalId String   @db.Uuid
+  batchId    String   @db.Uuid
+  userId     String   @db.Uuid
+  /// DAYS_90, DAYS_30 or EXPIRED.
+  stage      String
+  sentAt     DateTime @default(now()) @db.Timestamptz(3)
+
+  hospital Hospital      @relation(fields: [hospitalId], references: [id])
+  batch    MedicineBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([batchId, userId, stage])
+  @@index([hospitalId, sentAt])
+  @@map("stock_expiry_alerts")
 }
 
 /// Current stock per warehouse and batch. Every change is written to StockTransaction in the same

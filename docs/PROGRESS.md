@@ -3,6 +3,9 @@
 Read this first when resuming work. Update it at the end of every session.
 
 ## Current state
+**Medicine expiry (2026-12-23):** expiry screen, sidebar count, notice on Pharmacy/Inventory/Dashboard, and `stock-expiry` emails
+at 90 days, 30 days and on expiry (migration `20261223120000_stock_expiry_alerts`). 3,849 e2e pass. Real email delivery not yet confirmed.
+
 **Test email for the super admin (2026-12-23):** Platform overview → Email sends one fixed message and shows Resend's
 answer (`/platform/email-test`). Checked against Resend with an invalid key; a real delivery is still to be tried on the server.
 

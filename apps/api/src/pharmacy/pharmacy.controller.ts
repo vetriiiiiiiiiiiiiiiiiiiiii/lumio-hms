@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   cancelDispensationSchema,
   createDispensationSchema,
+  expiryQuerySchema,
   goodsReceiptSchema,
   ledgerQuerySchema,
   medicineQuerySchema,
@@ -18,6 +19,7 @@ import {
   type CancelDispensationInput,
   type CreateDispensationInput,
   type GoodsReceiptInput,
+  type ExpiryQuery,
   type LedgerQuery,
   type MedicineInput,
   type MedicineQuery,
@@ -35,6 +37,7 @@ import type { AppRequest, AuthContext, HospitalScope } from '../common/http/requ
 import { ApiZodBody, ApiZodQuery, ZodBody, ZodQuery } from '../common/http/zod';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { buildCtx } from '../clinical/context';
+import { ExpiryService } from './expiry.service';
 import { InventoryService } from './inventory.service';
 import { PharmacyService } from './pharmacy.service';
 
@@ -49,6 +52,7 @@ export class PharmacyController {
     private readonly prisma: PrismaService,
     private readonly inventory: InventoryService,
     private readonly pharmacy: PharmacyService,
+    private readonly expiry: ExpiryService,
   ) {}
 
   private ctx(a: AuthContext, s: HospitalScope, r: AppRequest) {
@@ -113,6 +117,14 @@ export class PharmacyController {
   @HospitalAccess('hospital.read')
   async alerts(@CurrentAuth() a: AuthContext, @CurrentHospital() s: HospitalScope, @ReqCtx() r: AppRequest) {
     return this.inventory.alerts(await this.ctx(a, s, r));
+  }
+
+  @Get('inventory/expiry')
+  @HospitalAccess('inventory.read')
+  @ApiZodQuery(expiryQuerySchema)
+  @ApiOperation({ summary: 'Batches on hand that are expired or expire within `days`, soonest first, with their cost' })
+  async expiryList(@ZodQuery(expiryQuerySchema) q: ExpiryQuery, @CurrentAuth() a: AuthContext, @CurrentHospital() s: HospitalScope, @ReqCtx() r: AppRequest) {
+    return this.expiry.list(await this.ctx(a, s, r), q);
   }
 
   @Get('inventory/ledger')

@@ -172,6 +172,12 @@ Goods receipt (supplier, batches, expiry, cost) → stock; adjustments with a re
 warehouses or hospitals need a second person to approve, leave on dispatch and arrive on receipt by the
 receiving hospital; reconciliation compares balances to the ledger. Low-stock and expiry lists come from live stock.
 
+**Expiry.** *Medicine expiry* lists batches on hand by expiry date. Every hour from 8 am hospital time the
+`stock-expiry` job emails people with `inventory.read` (pharmacist, stores, hospital admin) about batches that
+reached 90 days, 30 days or expiry; each person hears about each batch and stage once (`stock_expiry_alerts`),
+and a failed send is retried. Addresses ending in `.local` (demo accounts) are skipped. Expired stock is removed
+by someone with `inventory.manage`, as a WRITE_OFF ledger row.
+
 ## W19 Billing and payments ✅
 1. Billing staff pick the patient and the visit; the invoice pulls every unbilled charge: the doctor's
    consultation fee, ordered lab tests and scans (price at ordering) and dispensed medicine batches (batch price

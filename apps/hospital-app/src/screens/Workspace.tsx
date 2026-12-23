@@ -37,6 +37,7 @@ import { HospitalSettings } from './admin/HospitalSettings';
 import { SupportAccess } from './admin/SupportAccess';
 import { PlatformOverview } from './platform/PlatformOverview';
 import { PlatformUsers } from './platform/PlatformUsers';
+import { Expiry, ExpiryNotice, useExpirySummary } from './pharmacy/Expiry';
 import { PlatformSupport } from './platform/PlatformSupport';
 
 export type Hospital = MeResponse['hospitals'][number];
@@ -92,6 +93,7 @@ const NAV: Array<{ section: string; items: NavItem[] }> = [
       { id: 'radiology', label: 'Radiology', permission: 'radiology.order.read' },
       { id: 'pharmacy', label: 'Pharmacy', permission: 'pharmacy.prescription.read' },
       { id: 'inventory', label: 'Inventory', permission: 'inventory.read' },
+      { id: 'expiry', label: 'Medicine expiry', permission: 'inventory.read' },
       { id: 'billing', label: 'Billing', permission: 'billing.invoice.read' },
       { id: 'wards', label: 'Wards & IPD', permission: 'admission.read' },
       { id: 'ward-setup', label: 'Wards & beds', permission: 'bed.manage' },
@@ -132,6 +134,10 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
     if (waiting && !window.confirm(`${waiting} ${waiting === 1 ? 'entry was' : 'entries were'} saved while offline and not sent yet. Signing out discards ${waiting === 1 ? 'it' : 'them'}. Sign out anyway?`)) return;
     onSignOut();
   };
+  const { data: expiry, reload: reloadExpiry } = useExpirySummary(hospital);
+  // Stock may have changed on the screen just left.
+  useEffect(() => { reloadExpiry(); }, [view, reloadExpiry]);
+  const expiryCount = expiry ? expiry.expired.batches + expiry.within30Days.batches : 0;
   const liveOn = useLiveStatus();
   const [update, setUpdate] = useState<Update | null>(null);
   useEffect(() => {
@@ -210,7 +216,7 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
             <div key={s.section} className="mb-3">
               <p className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-muted">{s.section}</p>
               {s.items.map((i) => (
-                <NavButton key={i.id} active={view === i.id} onClick={() => setView(i.id)} label={i.label} soon={Boolean(i.soon)} />
+                <NavButton key={i.id} active={view === i.id} onClick={() => setView(i.id)} label={i.label} soon={Boolean(i.soon)} count={i.id === 'expiry' ? expiryCount : 0} />
               ))}
             </div>
           )) : null}
@@ -278,6 +284,7 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
         ) : null}
         {showKeys ? <Shortcuts onClose={() => setShowKeys(false)} items={flatNav.slice(0, 9).map((id) => [...NAV.flatMap((x) => x.items), ...PLATFORM_NAV].find((i) => i.id === id)?.label ?? id)} /> : null}
         <main className="flex-1 overflow-y-auto p-6">
+          {hospital?.status === 'ACTIVE' && ['pharmacy', 'inventory', 'dashboard'].includes(view) ? <ExpiryNotice data={expiry} onOpen={() => setView('expiry')} /> : null}
           {view === 'platform' && pp.has('platform.hospitals.manage') ? <PlatformHospitals /> :
            view === 'platform-overview' && isPlatform ? <PlatformOverview canReadSystem={pp.has('platform.system.read')} /> :
            view === 'platform-users' && pp.has('platform.users.manage') ? <PlatformUsers myId={me.id} /> :
@@ -306,6 +313,7 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
            view === 'rad-catalogue' ? <Catalogue key="rad" hospital={hospital} initial="radiology" /> :
            view === 'pharmacy' ? <Pharmacy hospital={hospital} /> :
            view === 'inventory' ? <Inventory hospital={hospital} /> :
+           view === 'expiry' ? <Expiry hospital={hospital} onChanged={reloadExpiry} /> :
            view === 'billing' ? <Billing hospital={hospital} /> :
            view === 'messages' ? <Messages hospital={hospital} /> :
            view === 'voice' && FEATURES.voiceReceptionist ? <VoiceAgent hospital={hospital} /> :
@@ -338,12 +346,13 @@ function Shortcuts({ onClose, items }: { onClose: () => void; items: string[] })
   );
 }
 
-function NavButton({ active, onClick, label, soon }: { active: boolean; onClick: () => void; label: string; soon?: boolean }) {
+function NavButton({ active, onClick, label, soon, count }: { active: boolean; onClick: () => void; label: string; soon?: boolean; count?: number }) {
   return (
     <button onClick={onClick} aria-current={active ? 'page' : undefined}
       className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm ${active ? 'bg-primary-subtle font-medium text-primary' : 'text-ink hover:bg-canvas'}`}>
       <span className={soon && !active ? 'text-muted' : ''}>{label}</span>
       {soon ? <span className="badge bg-canvas text-[10px] text-muted">Soon</span> : null}
+      {count ? <span className="badge bg-warning/10 text-warning" title={`${count} need attention`}>{count}</span> : null}
     </button>
   );
 }

@@ -37,6 +37,7 @@ const ROUTES: Route[] = [
   { name: 'warehouses', method: 'get', path: (c) => `${h(c)}/warehouses`, permission: 'hospital.read', anyOf: STOCK_READ },
   { name: 'stock', method: 'get', path: (c) => `${h(c)}/inventory/stock`, permission: 'hospital.read', anyOf: STOCK_READ },
   { name: 'stock alerts', method: 'get', path: (c) => `${h(c)}/inventory/alerts`, permission: 'hospital.read', anyOf: STOCK_READ },
+  { name: 'expiry list', method: 'get', path: (c) => `${h(c)}/inventory/expiry`, permission: 'inventory.read' },
   { name: 'ledger', method: 'get', path: (c) => `${h(c)}/inventory/ledger`, permission: 'inventory.read' },
   { name: 'reconciliation', method: 'get', path: (c) => `${h(c)}/inventory/reconciliation`, permission: 'inventory.manage' },
   { name: 'list receipts', method: 'get', path: (c) => `${h(c)}/inventory/receipts`, permission: 'inventory.read' },

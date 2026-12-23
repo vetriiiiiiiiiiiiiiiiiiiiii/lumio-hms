@@ -88,6 +88,11 @@ export const stockQuerySchema = z.object({
   days: z.coerce.number().int().min(1).max(365).default(90),
 });
 
+export const expiryQuerySchema = z.object({
+  /** Days ahead to list; expired stock still on the shelf is always included. */
+  days: z.coerce.number().int().min(1).max(365).default(90),
+});
+
 export const ledgerQuerySchema = z.object({
   warehouseId: uuid.optional(),
   medicineId: uuid.optional(),
@@ -142,6 +147,7 @@ export type SupplierInput = z.infer<typeof supplierSchema>;
 export type GoodsReceiptInput = z.infer<typeof goodsReceiptSchema>;
 export type StockAdjustmentInput = z.infer<typeof stockAdjustmentSchema>;
 export type StockQuery = z.infer<typeof stockQuerySchema>;
+export type ExpiryQuery = z.infer<typeof expiryQuerySchema>;
 export type LedgerQuery = z.infer<typeof ledgerQuerySchema>;
 export type StockTransferInput = z.infer<typeof stockTransferSchema>;
 export type TransferQuery = z.infer<typeof transferQuerySchema>;

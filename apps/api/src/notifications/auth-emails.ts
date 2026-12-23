@@ -6,7 +6,7 @@ import type { EmailMessage } from './email.provider';
  */
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-function layout(title: string, body: string, actionUrl: string, actionLabel: string): string {
+function layout(title: string, body: string, actionUrl: string, actionLabel: string, footer = 'If you did not request this, you can ignore this email.'): string {
   return `<!doctype html><html><body style="margin:0;background:#F5F7F8;font-family:Inter,Segoe UI,Arial,sans-serif;color:#18252E">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="background:#fff;border:1px solid #E3E9EC;border-radius:8px">
@@ -15,7 +15,7 @@ function layout(title: string, body: string, actionUrl: string, actionLabel: str
 <h1 style="font-size:18px;margin:0 0 12px">${escape(title)}</h1>
 <p style="font-size:14px;line-height:1.6;color:#18252E;margin:0 0 20px">${body}</p>
 <a href="${escape(actionUrl)}" style="display:inline-block;background:#087F68;color:#fff;text-decoration:none;padding:10px 18px;border-radius:6px;font-size:14px;font-weight:600">${escape(actionLabel)}</a>
-<p style="font-size:12px;color:#687782;margin:24px 0 0">If you did not request this, you can ignore this email.</p>
+<p style="font-size:12px;color:#687782;margin:24px 0 0">${escape(footer)}</p>
 </td></tr></table></td></tr></table></body></html>`;
 }
 
@@ -66,5 +66,32 @@ export function mfaResetEmail(to: string, name: string, url: string): EmailMessa
     subject: 'Your Lumio HMS two-factor sign-in was reset',
     html: layout('Two-factor sign-in was reset', `Hello ${escape(name)}, an administrator reset two-factor sign-in on your account and signed you out everywhere. Next time you sign in you will be asked to set it up again with your authenticator app. If you did not ask for this, tell your administrator straight away.`, url, 'Open Lumio HMS'),
     text: `Hello ${name}, an administrator reset two-factor sign-in on your Lumio HMS account and signed you out everywhere. You will set it up again at your next sign-in. If you did not ask for this, tell your administrator straight away. ${url}`,
+  };
+}
+
+export interface ExpiringBatch { medicine: { label: string; unit: string }; batchNumber: string; expiryDate: string; daysLeft: number; stage: string; quantity: number }
+
+/** Stock only: no patient appears in it. */
+export function stockExpiryEmail(to: string, name: string, hospitalName: string, batches: ExpiringBatch[], url: string): EmailMessage {
+  const groups: Array<[string, string]> = [['EXPIRED', 'Expired: remove from the shelf'], ['DAYS_30', 'Expires within 30 days'], ['DAYS_90', 'Expires within 90 days']];
+  const MAX = 50;
+  const shown = batches.slice(0, MAX);
+  const more = batches.length - shown.length;
+  const line = (b: ExpiringBatch) => `${b.medicine.label}, batch ${b.batchNumber}, expiry ${b.expiryDate}, ${b.quantity} in stock (${b.medicine.unit})`;
+  const parts = groups.map(([k, title]) => ({ title, rows: shown.filter((b) => b.stage === k) })).filter((g) => g.rows.length);
+  const expired = batches.filter((b) => b.stage === 'EXPIRED').length;
+  const rest = more > 0 ? `And ${more} more in the app.` : '';
+  return {
+    to,
+    template: 'stock_expiry',
+    subject: expired ? `${expired} expired medicine ${expired === 1 ? 'batch' : 'batches'} in stock at ${hospitalName}` : `Medicines expiring soon at ${hospitalName}`,
+    html: layout(
+      'Medicine expiry',
+      `Hello ${escape(name)}, these batches at ${escape(hospitalName)} need attention.${parts.map((g) => `<br><br><b>${escape(g.title)}</b>${g.rows.map((b) => `<br>${escape(line(b))}`).join('')}`).join('')}${rest ? `<br><br>${rest}` : ''}`,
+      url,
+      'Open Lumio HMS',
+      'You get this because your role can see this hospital\'s stock.',
+    ),
+    text: `Hello ${name}, these batches at ${hospitalName} need attention.\n\n${parts.map((g) => `${g.title}\n${g.rows.map((b) => `- ${line(b)}`).join('\n')}`).join('\n\n')}\n\n${rest ? `${rest}\n\n` : ''}Open Lumio HMS, Medicine expiry: ${url}`,
   };
 }
