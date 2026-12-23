@@ -25,6 +25,13 @@ describe('production settings file', () => {
     expect(c.DATABASE_URL).toContain('postgresql://lumio_hms:');
   });
 
+  it('requires two-factor for admins unless it is switched off explicitly', () => {
+    const { ENFORCE_PRIVILEGED_MFA: _shipped, ...unset } = productionFile();
+    expect(loadConfig(productionFile()).ENFORCE_PRIVILEGED_MFA).toBe(true);
+    expect(loadConfig(unset).ENFORCE_PRIVILEGED_MFA).toBe(true);
+    expect(loadConfig({ ...unset, ENFORCE_PRIVILEGED_MFA: 'false' }).ENFORCE_PRIVILEGED_MFA).toBe(false);
+  });
+
   it('still refuses a voice bridge token that is too short', () => {
     expect(() => loadConfig({ ...productionFile(), VOICE_BRIDGE_TOKEN: 'short' })).toThrow(/VOICE_BRIDGE_TOKEN/);
   });

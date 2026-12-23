@@ -3,6 +3,13 @@
 Read this first when resuming work. Update it at the end of every session.
 
 ## Current state
+**Desktop apps checked, two-factor optional (2026-12-23):** the published v0.3.1 .exe was installed and
+launched on a GitHub Windows runner, and the .dmg app was launched on macOS 27: both show the sign-in
+window and reach the live API. They are unsigned, so SmartScreen/Gatekeeper blocks the first launch until
+signing certificates exist. `ENFORCE_PRIVILEGED_MFA=false` is now accepted in production (default stays
+`true`; the API logs a warning when off). Must be back on before real patient data. Tests:
+mfa-optional e2e, env.spec.
+
 **Hospital app in the browser (2026-12-21):** hms.lumiodigital.store/app runs the hospital app with no
 install (same accounts, data and screens; staff session in its own HttpOnly cookie). The website build
 copies `apps/hospital-app/dist-web` into `apps/web/public/app`. Tests: session-cookie e2e 20/20 (6 new);

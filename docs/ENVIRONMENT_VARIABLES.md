@@ -16,7 +16,7 @@ through `/etc/lumio-hms/lumio-hms.env` on the server (docs/DEPLOYMENT.md), never
 | `ACCESS_TOKEN_TTL_SECONDS` | | `900` | 60–3600 |
 | `REFRESH_TOKEN_TTL_DAYS` | | `30` | |
 | `SESSION_ABSOLUTE_TTL_DAYS` | | `30` | Hard session lifetime |
-| `ENFORCE_PRIVILEGED_MFA` | | `true` | Must be `true` in production |
+| `ENFORCE_PRIVILEGED_MFA` | | `true` | `false` lets administrators sign in without setting up two-factor (prototype only; the API logs a warning). Must be `true` before real patient data |
 | `LOGIN_MAX_FAILURES` / `LOGIN_LOCK_MINUTES` | | `5` / `15` | Lockout policy |
 | `THROTTLE_DEFAULT_PER_MINUTE` | | `300` | Per-IP global rate limit |
 | `THROTTLE_AUTH_PER_MINUTE` | | `10` | Per-IP limit on credential endpoints |

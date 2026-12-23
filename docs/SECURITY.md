@@ -14,7 +14,7 @@
 | Lockout | 5 consecutive failures → account locked for 15 min. Every attempt (success/failure/locked/MFA) is written to `LoginAudit`. |
 | Rate limiting | Global throttle + stricter limits on `/auth/login`, `/auth/register`, `/auth/password/*`. |
 | MFA | TOTP (RFC 6238, SHA-1, 30 s, 6 digits, ±1 step). The secret is encrypted at rest with AES-256-GCM (`FIELD_ENCRYPTION_KEY`). Login with MFA uses a 5-minute single-purpose challenge token. |
-| Privileged MFA | Roles flagged `requiresMfa` (super admin, org admin, hospital admin) cannot use any endpoint other than MFA enrolment until MFA is enabled (`ENFORCE_PRIVILEGED_MFA`). |
+| Privileged MFA | Roles flagged `requiresMfa` (super admin, org admin, hospital admin) cannot use any endpoint other than MFA enrolment until MFA is enabled (`ENFORCE_PRIVILEGED_MFA`, on by default). Set to `false`, enrolment is optional: anyone who enrolled is still asked for a code. Turn it back on before real patient data. |
 | Account enumeration | `forgot-password` always returns 202. Login errors are generic. |
 | Tokens by email | Password-reset/verification tokens are random, stored hashed, single-use, expire (30 min / 24 h). Password reset revokes all sessions. |
 

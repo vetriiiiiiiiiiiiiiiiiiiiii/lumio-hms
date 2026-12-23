@@ -16,6 +16,9 @@ async function main() {
   const app = await NestFactory.create(AppModule, { logger: createLogger(config), bufferLogs: true, rawBody: true });
   configureApp(app, config);
   await app.listen(config.PORT, '0.0.0.0');
+  if (config.NODE_ENV === 'production' && !config.ENFORCE_PRIVILEGED_MFA) {
+    new Logger('Bootstrap').warn('ENFORCE_PRIVILEGED_MFA is off: administrators can sign in with a password alone. Turn it on before using real patient data.');
+  }
   new Logger('Bootstrap').log(`Lumio HMS API listening on :${config.PORT} (${config.NODE_ENV}); docs at /api/docs when enabled`);
 }
 

@@ -26,6 +26,7 @@ export const envSchema = z
     ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
     SESSION_ABSOLUTE_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+    /** On by default. Off (prototype only): admins may sign in with a password alone; main.ts logs a warning. */
     ENFORCE_PRIVILEGED_MFA: bool.default(true),
     CORS_ORIGINS: csv.default([]),
     PUBLIC_PORTAL_URL: z.url(),
@@ -150,9 +151,6 @@ export const envSchema = z
       }
     }
     if (env.NODE_ENV === 'production') {
-      if (!env.ENFORCE_PRIVILEGED_MFA) {
-        ctx.addIssue({ code: 'custom', path: ['ENFORCE_PRIVILEGED_MFA'], message: 'must be true in production' });
-      }
       if (env.CORS_ORIGINS.some((o) => o === '*')) {
         ctx.addIssue({ code: 'custom', path: ['CORS_ORIGINS'], message: 'wildcard origin is not allowed in production' });
       }
