@@ -23,7 +23,8 @@ export interface EmailMessage {
 export type EmailSendResult =
   | { status: 'SENT'; providerMessageId: string }
   | { status: 'NOT_CONFIGURED' }
-  | { status: 'FAILED'; error: string };
+  /** `detail` is the provider's own explanation. It can name addresses: show it, never log or store it. */
+  | { status: 'FAILED'; error: string; detail?: string };
 
 export abstract class EmailProvider {
   abstract readonly configured: boolean;
@@ -63,7 +64,8 @@ export class ResendEmailProvider extends EmailProvider {
       if (!res.ok) {
         const error = `HTTP ${res.status}`;
         this.logger.error({ msg: 'email send failed', template: message.template, to: maskEmail(message.to), error });
-        return { status: 'FAILED', error };
+        const reason = (await res.json().catch(() => null)) as { message?: unknown } | null;
+        return { status: 'FAILED', error, ...(typeof reason?.message === 'string' ? { detail: reason.message.slice(0, 300) } : {}) };
       }
       const body = (await res.json()) as { id?: string };
       return { status: 'SENT', providerMessageId: body.id ?? '' };

@@ -3,6 +3,9 @@
 Read this first when resuming work. Update it at the end of every session.
 
 ## Current state
+**Test email for the super admin (2026-12-23):** Platform overview → Email sends one fixed message and shows Resend's
+answer (`/platform/email-test`). Checked against Resend with an invalid key; a real delivery is still to be tried on the server.
+
 **Patient journey, emails and Front desk (2026-12-23):** visits show a live stage (doctor → lab/scan →
 results ready → doctor → pharmacy); a visit cannot be closed by accident while tests are pending; every
 step emails the patient, with the PDFs attached (`EMAIL_PATIENT_DOCUMENTS`, on by default, see

@@ -468,6 +468,18 @@ describe('Administration and analytics (e2e)', () => {
       expect(r[0]).toMatchObject({ source: 'test', code: 'TEST_ERROR' });
       await ctx.http().get(`${API}/platform/errors?limit=500`).set(superAdmin.auth()).expect(400);
     });
+    it('sends a test email and reports the result, without keeping the full address', async () => {
+      const post = (to: string) => ctx.http().post(`${API}/platform/email-test`).set(superAdmin.auth()).send({ to });
+      expect((await ctx.http().get(`${API}/platform/email-test`).set(superAdmin.auth()).expect(200)).body).toMatchObject({ configured: true, from: expect.stringContaining('@') });
+      expect((await post('owner.check@example.com').expect(200)).body.status).toBe('SENT');
+      expect(ctx.email.sent.at(-1)).toMatchObject({ to: 'owner.check@example.com', subject: 'Lumio HMS test email' });
+      ctx.email.failures = 1;
+      expect((await post('owner.check@example.com').expect(200)).body).toEqual({ status: 'FAILED', error: 'HTTP 503' });
+      await post('not-an-email').expect(400);
+      const audits = await ctx.prisma.auditLog.findMany({ where: { action: 'platform.email_tested', actorUserId: superAdmin.user.id } });
+      expect(audits).toHaveLength(2);
+      expect(JSON.stringify(audits)).not.toContain('owner.check@example.com');
+    });
     it.each([
       ['/platform/overview'],
       ['/platform/errors'],

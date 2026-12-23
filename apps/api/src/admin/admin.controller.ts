@@ -1,6 +1,7 @@
 import { Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  emailTestSchema,
   mfaResetSchema,
   platformErrorsSchema,
   platformUserStatusSchema,
@@ -127,6 +128,22 @@ export class PlatformAdminController {
   @ApiZodQuery(platformErrorsSchema)
   errors(@ZodQuery(platformErrorsSchema) q: z.output<typeof platformErrorsSchema>) {
     return this.platform.errors(q);
+  }
+
+  @Get('email-test')
+  @PlatformAccess('platform.system.read')
+  @ApiOperation({ summary: 'Whether email is configured, and the sender address' })
+  emailStatus() {
+    return this.platform.emailStatus();
+  }
+
+  @Post('email-test')
+  @PlatformAccess('platform.system.read')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Send one test email now and return the provider\'s answer' })
+  @ApiZodBody(emailTestSchema)
+  testEmail(@CurrentAuth() a: AuthContext, @ZodBody(emailTestSchema) body: z.output<typeof emailTestSchema>, @ReqCtx() req: AppRequest) {
+    return this.platform.sendTestEmail(a, body.to, clientInfo(req));
   }
 
   @Get('users')

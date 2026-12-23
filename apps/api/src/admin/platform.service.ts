@@ -1,10 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { maskEmail } from '@lumio/shared-utils';
 import { AuditService } from '../audit/audit.service';
 import { MfaService } from '../auth/mfa.service';
 import { SessionService } from '../auth/session.service';
+import { APP_CONFIG, type AppConfig } from '../common/config/env';
 import { Errors } from '../common/http/app-exception';
 import type { AuthContext, ClientInfo } from '../common/http/request-context';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { EmailProvider } from '../notifications/email.provider';
 
 const n = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 
@@ -19,7 +22,21 @@ export class PlatformService {
     private readonly audit: AuditService,
     private readonly sessions: SessionService,
     private readonly mfa: MfaService,
+    private readonly email: EmailProvider,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
+
+  emailStatus() {
+    return { configured: this.email.configured, from: this.config.EMAIL_FROM };
+  }
+
+  /** Sends one fixed message right away (no queue) and reports exactly what the provider said. */
+  async sendTestEmail(actor: AuthContext, to: string, client: ClientInfo) {
+    const text = 'This is a test email from Lumio HMS. If you can read it, email is working.';
+    const r = await this.email.send({ to, subject: 'Lumio HMS test email', text, html: `<p>${text}</p>`, template: 'platform_test' });
+    await this.audit.record({ actorType: 'USER', actorUserId: actor.userId, action: 'platform.email_tested', entityType: 'Email', accessVia: 'platform', metadata: { to: maskEmail(to), result: r.status, ...(r.status === 'FAILED' ? { error: r.error } : {}) }, ...client });
+    return r;
+  }
 
   /** Platform-level two-factor reset (platform accounts, and staff a hospital admin cannot reset). Never patients. */
   async resetMfa(actor: AuthContext, userId: string, reason: string, client: ClientInfo) {

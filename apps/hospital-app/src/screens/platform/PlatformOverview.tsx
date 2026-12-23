@@ -1,7 +1,7 @@
 import { FEATURES } from '../../lib/features';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
-import { Empty, ErrorBox, fmtDateTime, PageHeader, titleCase } from '../../components/ui';
+import { Empty, ErrorBox, fmtDateTime, PageHeader, titleCase, useAction } from '../../components/ui';
 
 interface Overview {
   generatedAt: string;
@@ -56,6 +56,7 @@ export function PlatformOverview({ canReadSystem }: { canReadSystem: boolean }) 
                 </tr>
               ))}</tbody></table>
           </section>
+          <EmailTest />
           <div className="grid gap-4 md:grid-cols-2">
             <section className="card p-4 text-sm">
               <h2 className="mb-2 font-semibold text-navy">Background work</h2>
@@ -72,6 +73,37 @@ export function PlatformOverview({ canReadSystem }: { canReadSystem: boolean }) 
         </div>
       )}
     </div>
+  );
+}
+
+type TestResult = { status: 'SENT' } | { status: 'NOT_CONFIGURED' } | { status: 'FAILED'; error: string; detail?: string };
+
+/** Sends one real email and shows what the email service answered. */
+function EmailTest() {
+  const [info, setInfo] = useState<{ configured: boolean; from: string } | null>(null);
+  const [to, setTo] = useState('');
+  const [result, setResult] = useState<{ to: string; r: TestResult } | null>(null);
+  const { busy, error, run, setError } = useAction();
+  useEffect(() => { api<{ configured: boolean; from: string }>('/platform/email-test').then(setInfo).catch(setError); }, [setError]);
+  const r = result?.r;
+  return (
+    <section className="card p-4 text-sm">
+      <div className="mb-1 flex items-center gap-2">
+        <h2 className="font-semibold text-navy">Email</h2>
+        {info ? <span className={`badge ${info.configured ? 'bg-primary/10 text-primary' : 'bg-warning/10 text-warning'}`}>{info.configured ? 'Key added' : 'No key'}</span> : null}
+      </div>
+      <p className="text-muted">{info ? `Sends from ${info.from}` : 'Loading…'}</p>
+      <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={async (e) => { e.preventDefault(); setResult(null); const res = await run(() => api<TestResult>('/platform/email-test', { body: { to } })); if (res) setResult({ to, r: res }); }}>
+        <div className="w-72"><label className="field-label" htmlFor="test-email">Send a test to</label><input id="test-email" type="email" className="field-input" value={to} onChange={(e) => setTo(e.target.value)} placeholder="you@example.com" required /></div>
+        <button className="btn-primary" disabled={busy}>{busy ? 'Sending…' : 'Send test email'}</button>
+      </form>
+      <ErrorBox error={error} />
+      <div role="status">
+        {r?.status === 'SENT' ? <p className="mt-3 rounded-md bg-primary-subtle px-3 py-2 text-primary">Resend accepted the email for {result?.to}. Check the inbox, and spam the first time.</p> : null}
+        {r?.status === 'NOT_CONFIGURED' ? <p className="mt-3 rounded-md bg-warning/10 px-3 py-2 text-navy">Not sent. The server has no Resend key. Add RESEND_API_KEY to the server settings file and restart the API.</p> : null}
+        {r?.status === 'FAILED' ? <p className="mt-3 rounded-md bg-critical/10 px-3 py-2 text-navy"><b>Not sent.</b> {r.detail ? `Resend said: ${r.detail}` : 'The email service did not accept it.'} ({r.error})</p> : null}
+      </div>
+    </section>
   );
 }
 

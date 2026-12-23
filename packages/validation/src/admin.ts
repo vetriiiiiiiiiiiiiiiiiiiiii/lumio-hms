@@ -76,6 +76,9 @@ export const platformErrorsSchema = z.object({
   source: optText(60),
 });
 
+/** Super admin check that email works: sends one fixed message, never patient data. */
+export const emailTestSchema = z.object({ to: emailSchema });
+
 export const platformUserStatusSchema = z.object({
   status: z.enum(['ACTIVE', 'DISABLED']),
   reason: z.string().trim().min(3).max(500),

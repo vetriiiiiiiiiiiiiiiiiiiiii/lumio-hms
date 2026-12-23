@@ -360,6 +360,7 @@ uses the default rate limit, not the sign-in one.
 | GET | `/hospitals/:id/support-access?status=` | `hospital.support_access.approve` |
 | POST | `/hospitals/:id/support-access/:grantId/{approve,reject,revoke}` | `hospital.support_access.approve` |
 | GET | `/platform/overview`, `/platform/errors?limit=&source=` | platform `platform.system.read` |
+| GET / POST | `/platform/email-test` | platform `platform.system.read`; GET `{ configured, from }`; POST `{ to }` sends one fixed message now → `{ status: SENT \| NOT_CONFIGURED \| FAILED, error?, detail? }` |
 | GET | `/platform/users`; PATCH `/platform/users/:userId/status` | platform `platform.users.manage` |
 | GET / POST | `/platform/support-access`; GET `/platform/support-access/hospitals`; POST `/platform/support-access/:grantId/revoke` | platform `platform.support_access.request` |
 
