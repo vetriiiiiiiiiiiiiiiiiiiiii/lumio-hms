@@ -7,6 +7,7 @@ import { checkServer, getServer, offlineQueue, offlineStatus, setQueueUser } fro
 import type { QueuedEntry } from '../../electron/offline-queue';
 import type { OfflineState } from '../../electron/offline-cache';
 import { Logo, Modal } from '../components/ui';
+import { largeText, setLargeText } from '../lib/text-size';
 import { Overview } from './Overview';
 import { Departments } from './Departments';
 import { Staff } from './Staff';
@@ -175,6 +176,9 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
   const can = useMemo(() => new Set(hospital?.permissions ?? []), [hospital]);
   const sections = NAV.map((s) => ({ ...s, items: s.items.filter((i) => !i.permission || can.has(i.permission)) })).filter((s) => s.items.length);
   const [showKeys, setShowKeys] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [large, setLarge] = useState(largeText);
+  useEffect(() => setMenu(false), [view, hospitalId]);
   const flatNav = useMemo(() => [...(hospital && hospital.status === 'ACTIVE' ? sections.flatMap((x) => x.items.filter((i) => !i.soon).map((i) => i.id)) : []), ...PLATFORM_NAV.map((x) => x.id)], [sections, hospital]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -200,7 +204,8 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
 
   return (
     <div className="flex h-full">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-line bg-surface">
+      {menu ? <button className="fixed inset-0 z-30 bg-navy/40 lg:hidden" aria-label="Close menu" onClick={() => setMenu(false)} /> : null}
+      <aside className={`${menu ? 'fixed inset-y-0 left-0 z-40 flex shadow-lg' : 'hidden'} w-64 shrink-0 flex-col border-r border-line bg-surface lg:static lg:flex lg:shadow-none`}>
         <div className="flex h-14 items-center border-b border-line px-4"><Logo /></div>
         {me.hospitals.length > 0 ? (
           <div className="border-b border-line p-3">
@@ -229,21 +234,23 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
         </nav>
         <div className="border-t border-line p-2">
           <NavButton active={view === 'account'} onClick={() => setView('account')} label="My account" />
-          <button className="btn-ghost w-full justify-start text-xs text-muted" onClick={() => setShowKeys(true)}>Keyboard shortcuts <kbd className="ml-auto rounded border border-line px-1">?</kbd></button>
+          <button className="btn-ghost hidden w-full justify-start text-xs text-muted lg:flex" onClick={() => setShowKeys(true)}>Keyboard shortcuts <kbd className="ml-auto rounded border border-line px-1">?</kbd></button>
+          <button className="btn-ghost w-full justify-start" aria-pressed={large} onClick={() => { setLargeText(!large); setLarge(!large); }}>{large ? 'Normal text size' : 'Larger text'}</button>
           <button className="btn-ghost w-full justify-start" onClick={signOut}>Sign out</button>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-surface px-6">
-          <p className="truncate text-sm text-muted">{hospital ? hospital.name : isPlatform ? 'Lumio platform administration' : 'Lumio HMS'}</p>
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-surface px-4 lg:px-6">
+          <button className="btn-secondary mr-3 h-9 shrink-0 px-3 lg:hidden" onClick={() => setMenu(true)}>☰ Menu</button>
+          <p className="mr-auto truncate text-sm text-muted">{hospital ? hospital.name : isPlatform ? 'Lumio platform administration' : 'Lumio HMS'}</p>
           <div className="flex items-center gap-4 text-sm">
             {update ? <button className="badge bg-primary-subtle text-primary hover:underline" onClick={update.open} title={`You have version ${__APP_VERSION__}`}>{update.ready ? `Version ${update.version} ready — restart to update` : `Version ${update.version} available — download`}</button> : null}
             <span className="flex items-center gap-1.5 text-xs text-muted" title={getServer()}>
               <span className={`h-2 w-2 rounded-full ${online && !offline.offline ? 'bg-success' : 'bg-critical'}`} />
               {online && !offline.offline ? (liveOn ? 'Online · live' : 'Online') : 'Offline — only vitals, notes and doses can be saved'}
             </span>
-            <span className="text-ink">{me.fullName}</span>
+            <span className="hidden text-ink sm:inline">{me.fullName}</span>
           </div>
         </header>
         {offline.offline ? (
@@ -283,7 +290,7 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
           </Modal>
         ) : null}
         {showKeys ? <Shortcuts onClose={() => setShowKeys(false)} items={flatNav.slice(0, 9).map((id) => [...NAV.flatMap((x) => x.items), ...PLATFORM_NAV].find((i) => i.id === id)?.label ?? id)} /> : null}
-        <main className="flex-1 overflow-y-auto p-6">
+        <main className="flex-1 overflow-y-auto p-4 lg:p-6">
           {hospital?.status === 'ACTIVE' && ['pharmacy', 'inventory', 'dashboard'].includes(view) ? <ExpiryNotice data={expiry} onOpen={() => setView('expiry')} /> : null}
           {view === 'platform' && pp.has('platform.hospitals.manage') ? <PlatformHospitals /> :
            view === 'platform-overview' && isPlatform ? <PlatformOverview canReadSystem={pp.has('platform.system.read')} /> :
@@ -349,7 +356,7 @@ function Shortcuts({ onClose, items }: { onClose: () => void; items: string[] })
 function NavButton({ active, onClick, label, soon, count }: { active: boolean; onClick: () => void; label: string; soon?: boolean; count?: number }) {
   return (
     <button onClick={onClick} aria-current={active ? 'page' : undefined}
-      className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm ${active ? 'bg-primary-subtle font-medium text-primary' : 'text-ink hover:bg-canvas'}`}>
+      className={`flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-sm ${active ? 'bg-primary-subtle font-medium text-primary' : 'text-ink hover:bg-canvas'}`}>
       <span className={soon && !active ? 'text-muted' : ''}>{label}</span>
       {soon ? <span className="badge bg-canvas text-[10px] text-muted">Soon</span> : null}
       {count ? <span className="badge bg-warning/10 text-warning" title={`${count} need attention`}>{count}</span> : null}

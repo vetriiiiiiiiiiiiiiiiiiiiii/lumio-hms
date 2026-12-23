@@ -1,6 +1,6 @@
 import { portalProfileWhere } from '../common/auth/portal-profile';
-import { Controller, Get, Post } from '@nestjs/common';
-import { addFamilyProfileSchema, type AddFamilyProfileInput } from '@lumio/validation';
+import { Controller, Get, Post, Put } from '@nestjs/common';
+import { addFamilyProfileSchema, portalHealthSchema, type AddFamilyProfileInput, type PortalHealthInput } from '@lumio/validation';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentAuth, ReqCtx, SelfAccess } from '../common/auth/decorators';
 import { ApiZodBody, ZodBody } from '../common/http/zod';
@@ -32,6 +32,21 @@ export class PatientsController {
   @ApiZodBody(addFamilyProfileSchema)
   addProfile(@CurrentAuth() auth: AuthContext, @ZodBody(addFamilyProfileSchema) body: AddFamilyProfileInput, @ReqCtx() req: AppRequest) {
     return this.profiles.add(auth, body, clientInfo(req));
+  }
+
+  @Get('me/health-profile')
+  @SelfAccess('self.profile.manage')
+  @ApiOperation({ summary: 'My answers to the new-patient health questions (null when not answered yet)' })
+  healthProfile(@CurrentAuth() auth: AuthContext) {
+    return this.profiles.health(auth);
+  }
+
+  @Put('me/health-profile')
+  @SelfAccess('self.profile.manage')
+  @ApiOperation({ summary: 'Answer or update the health questions, with address and emergency contact' })
+  @ApiZodBody(portalHealthSchema)
+  saveHealthProfile(@CurrentAuth() auth: AuthContext, @ZodBody(portalHealthSchema) body: PortalHealthInput, @ReqCtx() req: AppRequest) {
+    return this.profiles.saveHealth(auth, body, clientInfo(req));
   }
 
   @Get('me')

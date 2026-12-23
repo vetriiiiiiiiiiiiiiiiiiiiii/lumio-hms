@@ -12,8 +12,12 @@ export interface PatientProfile {
   dateOfBirth: string;
   gender: string | null;
   status: string;
+  addressLine1: string | null;
+  city: string | null;
+  state: string | null;
+  postalCode: string | null;
   createdAt: string;
-  contacts: Array<{ id: string; type: 'PHONE' | 'EMAIL' | 'EMERGENCY_CONTACT'; value: string; isPrimary: boolean; verifiedAt: string | null }>;
+  contacts: Array<{ id: string; type: 'PHONE' | 'EMAIL' | 'EMERGENCY_CONTACT'; value: string; isPrimary: boolean; verifiedAt: string | null; name: string | null; relationship: string | null }>;
   consents: Array<{ id: string; type: string; status: string; version: string; grantedAt: string }>;
 }
 

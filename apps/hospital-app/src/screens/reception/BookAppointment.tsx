@@ -78,7 +78,7 @@ export function BookAppointment({ hospital, patient: initial, onClose, onBooked,
         </div>
         <div className="grid grid-cols-2 gap-4">
           <Select label="Channel" name="channel" value={channel} onChange={(e) => setChannel(e.target.value as Channel)}>
-            <option value="PHONE">Phone call</option><option value="STAFF">At the desk</option>{canCheckIn ? <option value="WALK_IN">Walk-in (join today's queue now)</option> : null}
+            <option value="PHONE">Phone call</option><option value="STAFF">At the desk</option>{canCheckIn ? <option value="WALK_IN">Walk-in (now)</option> : null}
           </Select>
           <Select label="Doctor" name="doctor" value={doctorId} onChange={(e) => setDoctorId(e.target.value)} required>
             <option value="">{doctors === null ? 'Loading…' : doctors.length ? 'Choose a doctor' : 'No doctors set up yet'}</option>

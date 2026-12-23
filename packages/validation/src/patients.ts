@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { healthAnswersSchema } from './health';
 import { birthDateSchema, emailSchema, isoDateSchema, personNameSchema, phoneSchema, uuid } from './common';
 
 export const genderSchema = z.enum(['FEMALE', 'MALE', 'OTHER', 'UNDISCLOSED']);
@@ -20,6 +21,8 @@ export const staffPatientRegistrationSchema = z.object({
   emergencyContactPhone: phoneSchema.optional(),
   emergencyContactRelationship: optionalText(50),
   preferredLanguage: z.enum(['en', 'ta']).optional(),
+  /** The patient's answers to the health questions, when reception asked them. */
+  health: healthAnswersSchema.optional(),
   /** Set after the user has reviewed the possible duplicates the API returned. */
   acknowledgePossibleDuplicates: z.boolean().default(false),
   /** Consent to the registration terms, confirmed verbally or on paper by the patient. */

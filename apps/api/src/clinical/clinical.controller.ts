@@ -2,6 +2,8 @@ import { Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put } from 
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   allergySchema,
+  healthAnswersSchema,
+  type HealthAnswers,
   clinicalAccessQuerySchema,
   clinicalNoteSchema,
   consultationAmendSchema,
@@ -191,6 +193,20 @@ export class ClinicalController {
   @ApiZodBody(allergySchema)
   async addAllergy(@Param('patientId', uuidPipe) patientId: string, @ZodBody(allergySchema) body: AllergyInput, @CurrentAuth() auth: AuthContext, @CurrentHospital() scope: HospitalScope, @ReqCtx() req: AppRequest) {
     return this.records.addAllergy(await this.ctx(auth, scope, req), patientId, body);
+  }
+
+  @Get('patients/:patientId/health-profile')
+  @HospitalAccess('patient.clinical.read')
+  @ApiZodQuery(clinicalAccessQuerySchema)
+  async healthProfile(@Param('patientId', uuidPipe) patientId: string, @ZodQuery(clinicalAccessQuerySchema) q: ClinicalAccessQuery, @CurrentAuth() auth: AuthContext, @CurrentHospital() scope: HospitalScope, @ReqCtx() req: AppRequest) {
+    return this.records.healthProfile(await this.ctx(auth, scope, req), patientId, q.breakGlassReason);
+  }
+
+  @Put('patients/:patientId/health-profile')
+  @HospitalAccess('patient.read')
+  @ApiZodBody(healthAnswersSchema)
+  async updateHealthProfile(@Param('patientId', uuidPipe) patientId: string, @ZodBody(healthAnswersSchema) body: HealthAnswers, @CurrentAuth() auth: AuthContext, @CurrentHospital() scope: HospitalScope, @ReqCtx() req: AppRequest) {
+    return this.records.updateHealthProfile(await this.ctx(auth, scope, req), patientId, body);
   }
 
   @Post('allergies/:id/status')

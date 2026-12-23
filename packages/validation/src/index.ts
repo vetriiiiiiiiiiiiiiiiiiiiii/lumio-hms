@@ -10,3 +10,4 @@ export * from './billing';
 export * from './ipd';
 export * from './communication';
 export * from './admin';
+export * from './health';

@@ -1,3 +1,4 @@
+import { withReported } from '../clinical/health-profile';
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { Injectable, Logger } from '@nestjs/common';
@@ -98,13 +99,13 @@ export class DocumentsService {
   async prescription(id: string) {
     const p = await this.prisma.prescription.findFirst({
       where: { id, finalizedAt: { not: null } },
-      include: { ...PRESCRIPTION_INCLUDE, patient: { select: { globalPatientId: true, fullName: true, dateOfBirth: true, gender: true, allergies: { where: { status: 'ACTIVE' }, select: { allergen: true } } } }, visit: { select: { visitNumber: true } } },
+      include: { ...PRESCRIPTION_INCLUDE, patient: { select: { globalPatientId: true, fullName: true, dateOfBirth: true, gender: true, allergies: { where: { status: 'ACTIVE' }, select: { allergen: true } }, healthProfile: { select: { allergies: true } } } }, visit: { select: { visitNumber: true } } },
     });
     if (!p) return null;
     const v = toPrescriptionView(p);
     return this.save({
       kind: 'PRESCRIPTION', sourceId: id, sourceKey: `rx:${id}:v${p.version}`, hospitalId: p.hospitalId, patientId: p.patientId, number: p.prescriptionNumber, title: 'Prescription', releasedToPatient: true,
-      build: (c) => prescriptionSpec({ ...v, patient: { ...p.patient, dateOfBirth: p.patient.dateOfBirth.toISOString().slice(0, 10) }, visit: p.visit, allergies: p.patient.allergies.map((a) => a.allergen) }, c),
+      build: (c) => prescriptionSpec({ ...v, patient: { ...p.patient, dateOfBirth: p.patient.dateOfBirth.toISOString().slice(0, 10) }, visit: p.visit, allergies: withReported(p.patient.allergies, p.patient.healthProfile?.allergies ?? [], (allergen) => ({ allergen })).map((a) => a.allergen) }, c),
     });
   }
 

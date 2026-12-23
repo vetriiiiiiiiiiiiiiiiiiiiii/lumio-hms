@@ -18,5 +18,5 @@ export default tseslint.config(
     rules: { 'no-console': 'off' },
   },
   // A hook inside a callback compiles but breaks the screen when it opens (React error #321).
-  { files: ['apps/hospital-app/src/**/*.{ts,tsx}', 'apps/web/src/**/*.{ts,tsx}'], plugins: { 'react-hooks': reactHooks }, rules: { 'react-hooks/rules-of-hooks': 'error' } },
+  { files: ['apps/hospital-app/src/**/*.{ts,tsx}', 'apps/web/src/**/*.{ts,tsx}', 'packages/ui/react/**/*.tsx'], plugins: { 'react-hooks': reactHooks }, rules: { 'react-hooks/rules-of-hooks': 'error' } },
 );

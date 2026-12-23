@@ -134,6 +134,7 @@ Phase 3 adds: `CARE_RELATIONSHIP_REQUIRED`, `NOT_TREATING_DOCTOR`, `NOT_HOSPITAL
 ### Patient portal (self)
 | Method | Path | Notes |
 |---|---|---|
+| GET/PUT | `/patients/me/health-profile` | `self.profile.manage` | Health answers, address and emergency contact of the active profile; blank contact details keep what is on file |
 | GET | `/patients/me/appointments` | `{ upcoming, past }` across all hospitals |
 | POST | `/patients/me/appointment-holds` | Hold a slot for 5 minutes (max 2 active). `rescheduleOf` when moving a booking |
 | DELETE | `/patients/me/appointment-holds/{holdId}` | Release a hold |
@@ -169,6 +170,7 @@ patient's `CROSS_HOSPITAL_SHARING` consent; allergies are always shared.
 | POST | `/visits/:id/notes` | `consultation.read` + (`consultation.write` or `nursing.observation.write`) | Append-only |
 | GET/POST | `/patients/:id/vitals` · POST `/vitals/:id/entered-in-error` | read: `patient.clinical.read`; write: `consultation.write` or `nursing.observation.write` | |
 | GET/POST | `/patients/:id/allergies` · POST `/allergies/:id/status` | same as vitals | |
+| GET/PUT | `/patients/:id/health-profile` | read `patient.clinical.read`; write same as vitals | The patient's own answers to the new-patient questions. Reception sends them once, as `health` in POST `/patients`, and cannot read them |
 | GET/POST | `/patients/:id/medical-history` · POST `/medical-history/:id/status` | same as vitals | |
 | GET | `/patients/:id/timeline` | `patient.clinical.read` | `kinds`, `from`, `to`, `allHospitals`, `limit` |
 | POST | `/consultations/:id/prescriptions` · PUT/DELETE `/prescriptions/:id` · POST `/prescriptions/:id/revise` | `prescription.create` | Drafts and revisions |

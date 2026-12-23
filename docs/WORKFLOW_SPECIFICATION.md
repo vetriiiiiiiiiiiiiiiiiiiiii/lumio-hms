@@ -272,3 +272,10 @@ by someone with `inventory.manage`, as a WRITE_OFF ledger row.
 Platform overview (counts per hospital, usage, AI cost, message delivery, errors, background work — no
 patient data), platform accounts (disable/enable with reason; sessions end at once), hospitals
 (activate/suspend), and support access requests.
+
+## New-patient questions
+
+Reception asks them in the *Health* step of registration, or the patient answers at `/patient/health`; every question may be skipped.
+They are the patient's word, not a clinical record: the doctor sees them under *Told by the patient*, can update them, and records a
+reported allergy with one click. Until then a reported allergy still stops a matching prescription (the doctor changes it or gives a
+reason) and warns the pharmacist. Reception cannot read the answers after registering. Changes are audited without the answers.

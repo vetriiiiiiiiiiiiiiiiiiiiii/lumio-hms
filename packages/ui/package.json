@@ -2,22 +2,26 @@
   "name": "@lumio/ui",
   "version": "0.1.0",
   "private": true,
-  "description": "Lumio HMS design tokens and Tailwind preset. React components are added with the first frontend app (Phase 2).",
+  "description": "Lumio HMS design tokens, Tailwind theme and the React pieces shared by the website and the hospital app.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
     "dist",
     "tokens.css",
-    "theme.css"
+    "theme.css",
+    "react"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint src"
+    "lint": "eslint src react"
   },
   "devDependencies": {
     "@lumio/config": "workspace:*",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "@lumio/validation": "workspace:*",
+    "@types/react": "^19.2.0",
+    "react": "19.3.1"
   },
   "exports": {
     ".": {
@@ -25,6 +29,10 @@
       "default": "./dist/index.js"
     },
     "./theme.css": "./theme.css",
-    "./tokens.css": "./tokens.css"
+    "./tokens.css": "./tokens.css",
+    "./health-questions": "./react/HealthQuestions.tsx"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
   }
 }

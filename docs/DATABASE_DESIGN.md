@@ -111,6 +111,8 @@ a doctor on leave has no slots; deleting extra hours that have bookings is refus
   duration and quantity positive; a referral has exactly one kind of target; "entered in error"
   requires a reason (diagnoses, allergies, vitals).
 * Partial unique indexes: one active primary diagnosis per consultation (`diagnoses_primary_uq`);
+  `patient_health_profiles` holds one row of the patient's own answers; allergies may be listed only with the answer YES
+  (`patient_health_profiles_allergies_chk`), and `answeredVia` is PATIENT or STAFF;
   one active allergy per patient per allergen, case-insensitive (`allergies_active_uq`); one open
   follow-up per visit (`follow_ups_open_uq`).
 * Triggers: `consultation_versions` and `clinical_notes` are append-only (UPDATE/DELETE raise).

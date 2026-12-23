@@ -463,23 +463,24 @@ model User {
   createdAt         DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime   @updatedAt @db.Timestamptz(3)
 
-  mfa                MfaConfiguration?
-  mfaRecoveryCodes   MfaRecoveryCode[]
-  roles              UserRole[]             @relation("UserRoleUser")
-  rolesGranted       UserRole[]             @relation("UserRoleGrantedBy")
-  hospitalAccess     UserHospitalAccess[]   @relation("MembershipUser")
-  sessions           Session[]
-  tokens             UserToken[]
-  loginAudits        LoginAudit[]
-  staffRecords       Staff[]
+  mfa                   MfaConfiguration?
+  mfaRecoveryCodes      MfaRecoveryCode[]
+  roles                 UserRole[]             @relation("UserRoleUser")
+  rolesGranted          UserRole[]             @relation("UserRoleGrantedBy")
+  hospitalAccess        UserHospitalAccess[]   @relation("MembershipUser")
+  sessions              Session[]
+  tokens                UserToken[]
+  loginAudits           LoginAudit[]
+  staffRecords          Staff[]
   /// The patient profiles this account manages: itself and up to two family members (3 in all).
-  portalAccounts     PatientPortalAccount[]
-  supportRequested   SupportAccessGrant[]   @relation("SupportRequestedBy")
-  supportApproved    SupportAccessGrant[]   @relation("SupportApprovedBy")
-  documentAccessLogs DocumentAccessLog[]
-  passkeys           PasskeyCredential[]
-  passkeyChallenges  PasskeyChallenge[]
-  stockExpiryAlerts  StockExpiryAlert[]
+  portalAccounts        PatientPortalAccount[]
+  supportRequested      SupportAccessGrant[]   @relation("SupportRequestedBy")
+  supportApproved       SupportAccessGrant[]   @relation("SupportApprovedBy")
+  documentAccessLogs    DocumentAccessLog[]
+  passkeys              PasskeyCredential[]
+  passkeyChallenges     PasskeyChallenge[]
+  stockExpiryAlerts     StockExpiryAlert[]
+  healthProfilesUpdated PatientHealthProfile[] @relation("HealthProfileUpdatedBy")
 
   @@index([userType, status])
   @@map("users")
@@ -740,6 +741,7 @@ model Patient {
   diagnoses               Diagnosis[]
   allergies               Allergy[]
   medicalHistory          MedicalHistoryEntry[]
+  healthProfile           PatientHealthProfile?
   clinicalNotes           ClinicalNote[]
   prescriptions           Prescription[]
   followUps               FollowUp[]
@@ -805,6 +807,35 @@ model PatientIdentifier {
   @@unique([type, value])
   @@index([patientId])
   @@map("patient_identifiers")
+}
+
+/// The patient's own answers to the new-patient health questions; not a clinician's record. Reported
+/// allergies count in every allergy check. Shared across hospitals like allergies.
+model PatientHealthProfile {
+  patientId        String   @id @db.Uuid
+  bloodGroup       String?
+  /// YES, NO or UNKNOWN. Allergies are listed only with YES (CHECK).
+  hasAllergies     String?
+  allergies        String[] @default([])
+  /// Codes from HEALTH_CONDITIONS in @lumio/validation.
+  conditions       String[] @default([])
+  otherConditions  String?
+  currentMedicines String?
+  pastSurgeries    String?
+  familyHistory    String?
+  pregnant         String?
+  tobacco          String?
+  alcohol          String?
+  /// PATIENT (portal) or STAFF (asked at the hospital).
+  answeredVia      String
+  updatedById      String?  @db.Uuid
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
+
+  patient   Patient @relation(fields: [patientId], references: [id])
+  updatedBy User?   @relation("HealthProfileUpdatedBy", fields: [updatedById], references: [id])
+
+  @@map("patient_health_profiles")
 }
 
 /// Consent records are append-only in practice: withdrawal sets withdrawnAt + status.

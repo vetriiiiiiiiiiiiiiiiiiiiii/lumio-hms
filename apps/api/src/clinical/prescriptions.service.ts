@@ -6,6 +6,7 @@ import { AuditService } from '../audit/audit.service';
 import { Errors } from '../common/http/app-exception';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { allergyConflicts } from './allergy';
+import { reportedAllergens, withReported } from './health-profile';
 import { CareAccessService } from './care-access.service';
 import { has, requireStaff, type ClinicalCtx, type Tx } from './context';
 import { clinicalEvent } from './events';
@@ -123,7 +124,7 @@ export class PrescriptionsService {
     if (p.status !== 'DRAFT') throw Errors.conflict('This prescription is not a draft', 'PRESCRIPTION_FINALIZED');
     if (p.items.length === 0) throw Errors.badRequest('Add at least one medicine', 'PRESCRIPTION_EMPTY');
     const allergies = await tx.allergy.findMany({ where: { patientId: p.patientId, status: 'ACTIVE', category: 'DRUG' }, select: { allergen: true } });
-    const conflicts = allergyConflicts(p.items, allergies.map((a) => a.allergen));
+    const conflicts = allergyConflicts(p.items, withReported(allergies, await reportedAllergens(tx, p.patientId), (allergen) => ({ allergen })).map((a) => a.allergen));
     if (conflicts.length && !input.overrideAllergyReason) {
       throw Errors.conflict(
         `Possible allergy: ${conflicts.map((c) => `${c.medicine} (allergic to ${c.allergen})`).join('; ')}. Change the medicine or give an override reason.`,
@@ -227,6 +228,7 @@ export class PrescriptionsService {
     if (!p) throw Errors.notFound('Prescription');
     await this.care.assertRead(ctx, p.patientId, 'prescription_print', breakGlassReason);
     const allergies = await this.prisma.allergy.findMany({ where: { patientId: p.patientId, status: 'ACTIVE' }, select: { allergen: true, severity: true } });
+    const reported = await reportedAllergens(this.prisma, p.patientId);
     return {
       ...toPrescriptionView(p),
       hospital: p.hospital,
@@ -234,7 +236,7 @@ export class PrescriptionsService {
       visit: { visitNumber: p.visit.visitNumber, department: p.visit.department.name },
       diagnoses: p.consultation.diagnoses,
       followUpInstructions: p.consultation.followUpInstructions,
-      allergies,
+      allergies: withReported<{ allergen: string; severity: string }>(allergies, reported, (allergen) => ({ allergen, severity: 'UNKNOWN' })),
       /** Only finalized prescriptions are valid documents; drafts print with a watermark. */
       isFinal: p.status === 'FINALIZED',
     };

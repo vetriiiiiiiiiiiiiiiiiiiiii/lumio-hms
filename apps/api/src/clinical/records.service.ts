@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@lumio/db';
-import type { AllergyInput, EnteredInErrorInput, MedicalHistoryInput, RecordStatusInput, VitalInput } from '@lumio/validation';
+import type { AllergyInput, EnteredInErrorInput, HealthAnswers, MedicalHistoryInput, RecordStatusInput, VitalInput } from '@lumio/validation';
 import { AuditService } from '../audit/audit.service';
 import { Errors } from '../common/http/app-exception';
 import { dbScope } from '../common/prisma/db-scope';
@@ -8,6 +8,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { CareAccessService } from './care-access.service';
 import { has, requireStaff, type ClinicalCtx } from './context';
 import { clinicalEvent } from './events';
+import { loadHealthProfile, saveHealthProfile } from './health-profile';
 import { toVitalView } from './views';
 
 /** Vitals, allergies and medical history: patient-level records written by doctors and nurses. */
@@ -145,6 +146,24 @@ export class RecordsService {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw Errors.conflict('This allergy is already recorded', 'ALLERGY_EXISTS');
       throw e;
     }
+  }
+
+  /** The patient's own answers to the health questions (null when never asked). */
+  async healthProfile(ctx: ClinicalCtx, patientId: string, breakGlassReason?: string) {
+    await this.care.assertRead(ctx, patientId, 'health_profile', breakGlassReason);
+    return { profile: await loadHealthProfile(this.prisma, patientId) };
+  }
+
+  /** A nurse or the treating doctor asks the questions again, or corrects an answer with the patient. */
+  async updateHealthProfile(ctx: ClinicalCtx, patientId: string, input: HealthAnswers) {
+    const staffId = this.writer(ctx);
+    await this.activePatient(patientId);
+    await this.assertWriteAccess(ctx, staffId, patientId);
+    return this.prisma.$transaction(async (tx) => {
+      const profile = await saveHealthProfile(tx, patientId, input, { userId: ctx.auth.userId, via: 'STAFF' });
+      await clinicalEvent(this.audit, tx, ctx, 'patient.health_profile_updated', 'Patient', patientId, { via: 'STAFF', allergies: profile.allergies.length });
+      return { profile };
+    });
   }
 
   async setAllergyStatus(ctx: ClinicalCtx, id: string, input: RecordStatusInput) {

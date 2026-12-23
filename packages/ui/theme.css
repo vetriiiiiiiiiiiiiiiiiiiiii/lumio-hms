@@ -1,4 +1,6 @@
 /* Lumio HMS Tailwind v4 theme. Import after `@import "tailwindcss";` in each app. */
+@source "./react";
+
 @theme {
   --color-primary: #087f68;
   --color-primary-hover: #066b58;

@@ -19,7 +19,7 @@ export const phoneSchema = z
   .trim()
   .regex(/^\+?[\d\s-]{8,20}$/, 'Enter a valid phone number');
 
-export const personNameSchema = z.string().trim().min(1).max(150);
+export const personNameSchema = z.string().trim().min(1, 'Enter the full name').max(150);
 
 export const isoDateSchema = z.iso.date();
 

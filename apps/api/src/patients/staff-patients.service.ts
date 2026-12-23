@@ -7,6 +7,7 @@ import { APP_CONFIG, type AppConfig } from '../common/config/env';
 import { AppException, Errors } from '../common/http/app-exception';
 import type { AuthContext, ClientInfo, HospitalScope } from '../common/http/request-context';
 import { dbScope } from '../common/prisma/db-scope';
+import { mergeHealthProfiles, saveHealthProfile } from '../clinical/health-profile';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { DUPLICATE_THRESHOLD, normalizeName, scoreCandidate, type DuplicateReason } from './duplicates';
 
@@ -150,7 +151,8 @@ export class StaffPatientsService {
         },
         select: SUMMARY_SELECT,
       });
-      await this.audit.record(this.auditEntry(scope, auth, client, 'patient.registered', patient.id, { source: input.source, duplicatesAcknowledged: candidates.length }), tx);
+      if (input.health) await saveHealthProfile(tx, patient.id, input.health, { userId: auth.userId, via: 'STAFF' });
+      await this.audit.record(this.auditEntry(scope, auth, client, 'patient.registered', patient.id, { source: input.source, healthQuestions: Boolean(input.health), duplicatesAcknowledged: candidates.length }), tx);
       return { patient: toSummary(patient, { mask: false }), possibleDuplicatesAcknowledged: candidates.length };
     });
   }
@@ -338,12 +340,19 @@ export class StaffPatientsService {
           appointments: (await tx.appointment.updateMany({ where: { patientId: merged.id }, data: { patientId: survivor.id } })).count,
           visits: (await tx.visit.updateMany({ where: { patientId: merged.id }, data: { patientId: survivor.id } })).count,
         };
+        // Safety first: every allergy, condition and health answer of the closed record follows the person.
+        const known = new Set((await tx.allergy.findMany({ where: { patientId: survivor.id, status: 'ACTIVE' }, select: { allergen: true } })).map((a) => a.allergen.trim().toLowerCase()));
+        const theirs = await tx.allergy.findMany({ where: { patientId: merged.id, status: { not: 'ENTERED_IN_ERROR' } }, select: { id: true, allergen: true, status: true } });
+        const carried = theirs.filter((a) => a.status !== 'ACTIVE' || !known.has(a.allergen.trim().toLowerCase()));
+        const allergies = (await tx.allergy.updateMany({ where: { id: { in: carried.map((a) => a.id) } }, data: { patientId: survivor.id } })).count;
+        const medicalHistory = (await tx.medicalHistoryEntry.updateMany({ where: { patientId: merged.id }, data: { patientId: survivor.id } })).count;
+        await mergeHealthProfiles(tx, survivor.id, merged.id);
         await tx.appointmentSlotHold.updateMany({ where: { patientId: merged.id, status: 'ACTIVE' }, data: { status: 'RELEASED' } });
         if (merged.portalAccount) await tx.patientPortalAccount.update({ where: { id: merged.portalAccount.id }, data: { patientId: survivor.id } });
         await tx.patient.update({ where: { id: merged.id }, data: { status: 'MERGED', mergedIntoId: survivor.id } });
         await tx.patientMergeHistory.create({ data: { survivingPatientId: survivor.id, mergedPatientId: merged.id, reason: r.reason, requestedById: r.requestedById, approvedById: auth.userId, snapshot } });
         await tx.patientMergeRequest.update({ where: { id: r.id }, data: { status: 'APPROVED', decidedById: auth.userId, decidedAt: new Date(), decisionNote: input.note ?? null } });
-        await this.audit.record(this.auditEntry(scope, auth, client, 'patient.merged', merged.id, { mergeRequestId: r.id, survivingPatientId: survivor.id, moved }), tx);
+        await this.audit.record(this.auditEntry(scope, auth, client, 'patient.merged', merged.id, { mergeRequestId: r.id, survivingPatientId: survivor.id, moved: { ...moved, allergies, medicalHistory } }), tx);
         return { status: 'APPROVED' as const, survivingPatientId: survivor.id, moved };
       });
     });

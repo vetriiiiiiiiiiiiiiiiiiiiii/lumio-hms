@@ -1,3 +1,4 @@
+import type { HealthProfile } from '@lumio/ui/health-questions';
 export interface Vital {
   id: string;
   visitId: string | null;
@@ -85,6 +86,8 @@ export interface Workspace {
     gender: string | null;
     allergies: Array<{ id: string; allergen: string; category: string; reaction: string | null; severity: string }>;
     conditions: Array<{ id: string; description: string; since: string | null }>;
+    /** The patient's own answers at registration; null when never asked. */
+    healthProfile: HealthProfile | null;
   };
   consultation: Consultation | null;
   diagnoses: Diagnosis[];

@@ -3,6 +3,14 @@
 Read this first when resuming work. Update it at the end of every session.
 
 ## Current state
+**New-patient questions, easier screens (2026-12-23):** registration is step by step at reception (patient → contact → health → confirm;
+the duplicate check runs after the first step) and on the website (sign up, then `/patient/health`). Answers are in `patient_health_profiles`
+(migration `20261223230000_patient_health_profile`), marked as told by the patient, not a clinician's record. Reported allergies count in the
+prescribing and dispensing checks. The doctor sees "Told by the patient" and can record a reported allergy in one click. Merging two
+patients now also carries allergies, medical history and answers (before, allergies stayed on the closed record). Patient home has large
+action tiles; the staff app has a menu on phones and a *Larger text* switch. Shared React pieces live in `packages/ui/react`.
+3,721 e2e pass. Not in installers v0.3.2.
+
 **Lab verifier merged into the lab (2026-12-23, owner's decision):** the `LAB_VERIFIER` role is gone; `LAB_TECHNICIAN` enters, checks and
 releases results, in one step on screen. The four-eyes rule (`SELF_VERIFICATION`) was removed; the audit entry `lab.result.verified` records
 `enteredBySamePerson`. Migration `20261223200000_lab_verifier_into_lab` moves existing verifiers to lab staff and disables the demo verifier

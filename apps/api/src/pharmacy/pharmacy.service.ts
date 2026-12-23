@@ -7,6 +7,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { clinicalEvent } from '../clinical/events';
 import { num, requireAny, requireStaff, type ClinicalCtx, type Db, type Tx } from '../clinical/context';
 import { allergyConflicts } from '../clinical/allergy';
+import { reportedAllergens, withReported } from '../clinical/health-profile';
 import { courseQuantity, isEquivalent } from './assist';
 import { hospitalToday, toMedicineView } from './inventory.service';
 import { fefoPlan, isExpired, moveStock, reserveUpTo, unreserve } from './stock';
@@ -168,7 +169,8 @@ export class PharmacyService {
 
   /** Active allergies from every hospital, as the doctor sees them: a missed allergy is worse than a shared one. */
   private async allergies(db: Db, patientId: string) {
-    return db.allergy.findMany({ where: { patientId, status: 'ACTIVE' }, select: { allergen: true, reaction: true, severity: true }, orderBy: { createdAt: 'asc' } });
+    const recorded = await db.allergy.findMany({ where: { patientId, status: 'ACTIVE' }, select: { allergen: true, reaction: true, severity: true }, orderBy: { createdAt: 'asc' } });
+    return withReported<{ allergen: string; reaction: string | null; severity: string }>(recorded, await reportedAllergens(db, patientId), (allergen) => ({ allergen, reaction: 'Told by the patient, not confirmed', severity: 'UNKNOWN' }));
   }
 
   /** What the pharmacist should know before preparing. Nothing here changes the prescription. */

@@ -1,13 +1,16 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { nextReadableId, Prisma } from '@lumio/db';
 import type { PortalProfile } from '@lumio/types';
-import type { AddFamilyProfileInput } from '@lumio/validation';
+import type { AddFamilyProfileInput, PortalHealthInput } from '@lumio/validation';
 import { AuditService } from '../audit/audit.service';
 import { APP_CONFIG, type AppConfig } from '../common/config/env';
 import { AppException, Errors } from '../common/http/app-exception';
 import type { AuthContext, ClientInfo } from '../common/http/request-context';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { portalProfileWhere } from '../common/auth/portal-profile';
+import { loadHealthProfile, saveHealthProfile } from '../clinical/health-profile';
 import { normalizeName } from './duplicates';
+import { normalizePhone } from '@lumio/shared-utils';
 
 /** An account holds its own profile and up to two family members: 3 in all (also enforced in the database). */
 export const MAX_PROFILES = 3;
@@ -42,6 +45,38 @@ export class PortalProfilesService {
   async list(auth: AuthContext): Promise<PortalProfile[]> {
     const rows = await this.prisma.patientPortalAccount.findMany({ where: { userId: auth.userId }, select: PROFILE_SELECT, orderBy: { createdAt: 'asc' } });
     return rows.sort((a, b) => Number(b.relationship === 'SELF') - Number(a.relationship === 'SELF')).map(view);
+  }
+
+  private async activeProfile(auth: AuthContext) {
+    const a = await this.prisma.patientPortalAccount.findFirst({ where: portalProfileWhere(auth), select: { patientId: true } });
+    if (!a) throw Errors.notFound('Patient profile');
+    return a.patientId;
+  }
+
+  async health(auth: AuthContext) {
+    return { profile: await loadHealthProfile(this.prisma, await this.activeProfile(auth)) };
+  }
+
+  /** Blank contact details leave what is on file; the health answers are replaced as a whole. */
+  async saveHealth(auth: AuthContext, input: PortalHealthInput, client: ClientInfo) {
+    const patientId = await this.activeProfile(auth);
+    const phone = input.emergencyContactPhone ? normalizePhone(input.emergencyContactPhone) : null;
+    if (input.emergencyContactPhone && !phone) throw Errors.badRequest('Enter a valid emergency contact phone', 'VALIDATION_FAILED');
+    return this.prisma.$transaction(async (tx) => {
+      const about = { gender: input.gender, addressLine1: input.addressLine1, city: input.city, state: input.state, postalCode: input.postalCode };
+      const changed = Object.entries(about).filter(([, v]) => v !== undefined).map(([k]) => k);
+      if (changed.length) await tx.patient.update({ where: { id: patientId }, data: about });
+      if (phone && input.emergencyContactName) {
+        const data = { value: input.emergencyContactPhone!, normalizedValue: phone, name: input.emergencyContactName, relationship: input.emergencyContactRelationship ?? null };
+        const old = await tx.patientContact.findFirst({ where: { patientId, type: 'EMERGENCY_CONTACT' }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+        if (old) await tx.patientContact.update({ where: { id: old.id }, data });
+        else await tx.patientContact.create({ data: { patientId, type: 'EMERGENCY_CONTACT', ...data } });
+        changed.push('emergencyContact');
+      }
+      const profile = await saveHealthProfile(tx, patientId, input, { userId: auth.userId, via: 'PATIENT' });
+      await this.audit.record({ actorType: 'PATIENT', actorUserId: auth.userId, action: 'patient.health_profile_updated', entityType: 'Patient', entityId: patientId, metadata: { via: 'PATIENT', changed, allergies: profile.allergies.length }, ...client }, tx);
+      return { profile };
+    });
   }
 
   async add(auth: AuthContext, input: AddFamilyProfileInput, client: ClientInfo): Promise<PortalProfile> {

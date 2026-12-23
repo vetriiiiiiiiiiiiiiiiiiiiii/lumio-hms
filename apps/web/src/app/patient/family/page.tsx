@@ -57,9 +57,9 @@ export default function FamilyPage() {
     }
   }
 
-  const bookFor = (p: PortalProfile) => {
+  const openFor = (p: PortalProfile, page: string) => {
     setActiveProfile(p.relationship === 'SELF' ? null : p.id);
-    window.location.assign('/patient/book');
+    window.location.assign(page);
   };
 
   return (
@@ -87,13 +87,13 @@ export default function FamilyPage() {
                   <p className="font-medium text-navy">{p.fullName} <span className="text-sm font-normal text-muted">· {RELATIONSHIP_LABEL[p.relationship]}</span></p>
                   <p className="text-xs text-muted">{p.globalPatientId} · born {dob.format(new Date(`${p.dateOfBirth}T00:00:00Z`))}</p>
                 </div>
-                <button className="btn-secondary" onClick={() => bookFor(p)}>Book for {p.relationship === 'SELF' ? 'yourself' : p.fullName.split(' ')[0]}</button>
+                <button className="btn-secondary" onClick={() => openFor(p, '/patient/book')}>Book for {p.relationship === 'SELF' ? 'yourself' : p.fullName.split(' ')[0]}</button>
               </div>
             ))
           )}
         </section>
 
-        {added ? <p className="rounded-lg border border-success/40 bg-success/10 p-3 text-sm text-navy">{added.fullName} was added with patient ID {added.globalPatientId}.</p> : null}
+        {added ? <p className="rounded-lg border border-success/40 bg-success/10 p-3 text-sm text-navy">{added.fullName} was added with patient ID {added.globalPatientId}. <button type="button" className="font-semibold text-primary underline" onClick={() => openFor(added, '/patient/health')}>Answer the health questions for {added.fullName.split(' ')[0]}</button></p> : null}
 
         {profiles && profiles.length < MAX ? (
           <form onSubmit={submit} className="card space-y-4 p-5" noValidate>

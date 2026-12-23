@@ -3,6 +3,7 @@ import { useLiveRefresh } from '../../lib/live';
 import { api, ApiError } from '../../lib/api';
 import type { Diagnosis, Prescription, Vital, Workspace as WS } from '../../lib/clinical';
 import { age, Empty, ErrorBox, Field, fmtDateTime, fmtTime, Modal, PageHeader, Select, StageBadge, StatusBadge, Tabs, titleCase, useAction, type Journey } from '../../components/ui';
+import { askPregnancy, healthBody, healthForm, healthLines, healthProblem, HealthQuestions } from '@lumio/ui/health-questions';
 import type { Hospital } from '../Workspace';
 import { Investigations } from './Investigations';
 import { PrescriptionCard, PrescriptionEditor } from './Prescription';
@@ -127,7 +128,8 @@ export function ConsultationWorkspace({ hospital, visitId, onBack }: { hospital:
   const [tab, setTab] = useState<'consult' | 'timeline'>('consult');
   const [form, setForm] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
-  const [modal, setModal] = useState<null | 'vitals' | 'finalize' | 'amend' | 'allergy' | 'history' | 'followup' | 'referral'>(null);
+  const [modal, setModal] = useState<null | 'vitals' | 'finalize' | 'amend' | 'allergy' | 'history' | 'health' | 'followup' | 'referral'>(null);
+  const [prefill, setPrefill] = useState('');
   const [vitalInError, setVitalInError] = useState<Vital | null>(null);
   const act = useAction();
   const base = `/hospitals/${hospital.hospitalId}`;
@@ -175,6 +177,8 @@ export function ConsultationWorkspace({ hospital, visitId, onBack }: { hospital:
   if (error) return <div className="max-w-5xl"><button className="btn-ghost mb-2" onClick={onBack}>← Back</button><ErrorBox error={error} /></div>;
   if (!ws) return <div className="card h-64 animate-pulse" />;
 
+  const known = new Set(ws.patient.allergies.map((a) => a.allergen.trim().toLowerCase()));
+  const reported = (ws.patient.healthProfile?.allergies ?? []).filter((a) => !known.has(a.trim().toLowerCase()));
   const draftRx = ws.prescriptions.find((p) => p.status === 'DRAFT') ?? null;
   const otherRx = ws.prescriptions.filter((p) => p.status !== 'DRAFT');
 
@@ -200,9 +204,12 @@ export function ConsultationWorkspace({ hospital, visitId, onBack }: { hospital:
         <div className="mt-3 flex flex-wrap gap-2 text-sm">
           {ws.patient.allergies.length ? ws.patient.allergies.map((a) => (
             <span key={a.id} className="badge bg-critical/10 text-critical" title={a.reaction ?? ''}>⚠ {a.allergen} ({titleCase(a.severity)})</span>
-          )) : <span className="badge bg-canvas text-muted">No known allergies recorded</span>}
+          )) : reported.length ? null : <span className="badge bg-canvas text-muted">{ws.patient.healthProfile?.hasAllergies === 'NO' ? 'Patient says: no allergies' : 'No known allergies recorded'}</span>}
+          {reported.map((a) => ws.permissions.canRecordVitals ? (
+            <button key={a} className="badge bg-critical/10 text-critical underline" title="Told by the patient. Click to record it as an allergy." onClick={() => { setPrefill(a); setModal('allergy'); }}>⚠ {a} (patient says)</button>
+          ) : <span key={a} className="badge bg-critical/10 text-critical">⚠ {a} (patient says)</span>)}
           {ws.patient.conditions.map((x) => <span key={x.id} className="badge bg-warning/10 text-ink">{x.description}{x.since ? ` (since ${x.since})` : ''}</span>)}
-          {ws.permissions.canRecordVitals ? <><button className="text-xs text-primary underline" onClick={() => setModal('allergy')}>Add allergy</button><button className="text-xs text-primary underline" onClick={() => setModal('history')}>Add history</button></> : null}
+          {ws.permissions.canRecordVitals ? <><button className="text-xs text-primary underline" onClick={() => { setPrefill(''); setModal('allergy'); }}>Add allergy</button><button className="text-xs text-primary underline" onClick={() => setModal('history')}>Add history</button></> : null}
         </div>
       </div>
 
@@ -249,6 +256,15 @@ export function ConsultationWorkspace({ hospital, visitId, onBack }: { hospital:
           </div>
 
           <aside className="space-y-4">
+            <div className="card p-4 text-sm">
+              <div className="mb-2 flex items-center justify-between"><h3 className="font-semibold text-navy">Told by the patient</h3>{ws.permissions.canRecordVitals ? <button className="text-xs text-primary underline" onClick={() => setModal('health')}>{ws.patient.healthProfile ? 'Update' : 'Ask now'}</button> : null}</div>
+              {ws.patient.healthProfile ? (
+                <>
+                  <dl className="space-y-1.5">{healthLines(ws.patient.healthProfile).map(([k, v]) => <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="whitespace-pre-wrap text-ink">{v}</dd></div>)}</dl>
+                  <p className="mt-2 text-xs text-muted">{ws.patient.healthProfile.answeredVia === 'PATIENT' ? 'Answered online by the patient or their family' : `Asked by ${ws.patient.healthProfile.updatedBy ?? 'staff'}`}, {fmtDateTime(ws.patient.healthProfile.updatedAt)}. Not checked by a doctor.</p>
+                </>
+              ) : <p className="text-muted">The health questions were not answered at registration.</p>}
+            </div>
             {c && editable ? (
               <div className="card p-4">
                 <button className="btn-primary w-full" disabled={act.busy} onClick={async () => { if ((await act.run(async () => { await saveDraft(); await saveRx.current?.(); await load(); return true; })) === true) setModal('finalize'); }}>Close file &amp; send to pharmacy</button>
@@ -271,7 +287,8 @@ export function ConsultationWorkspace({ hospital, visitId, onBack }: { hospital:
       {modal === 'vitals' ? <RecordVitals hospital={hospital} patientId={ws.patient.id} visitId={visitId} patientName={ws.patient.fullName} onClose={() => setModal(null)} onSaved={() => { setModal(null); void load(); }} /> : null}
       {modal === 'finalize' && c ? <FinalizeDialog base={base} consultationId={c.id} draft={draftRx} onClose={() => setModal(null)} onDone={(r) => { setModal(null); setSent(r); void load(); setTimeout(() => document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' }), 50); }} /> : null}
       {modal === 'amend' && c ? <AmendDialog base={base} c={c} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); }} /> : null}
-      {modal === 'allergy' ? <AllergyDialog base={base} patientId={ws.patient.id} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); }} /> : null}
+      {modal === 'health' ? <HealthDialog base={base} patient={ws.patient} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); }} /> : null}
+      {modal === 'allergy' ? <AllergyDialog base={base} allergen={prefill} patientId={ws.patient.id} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); }} /> : null}
       {modal === 'history' ? <HistoryDialog base={base} patientId={ws.patient.id} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); }} /> : null}
       {modal === 'followup' ? <FollowUpDialog base={base} visitId={visitId} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); }} /> : null}
       {modal === 'referral' ? <ReferralDialog hospital={hospital} visitId={visitId} myStaffId={ws.visit.doctor.staffId} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); }} /> : null}
@@ -399,8 +416,29 @@ function AmendDialog({ base, c, onClose, onDone }: { base: string; c: NonNullabl
   );
 }
 
-function AllergyDialog({ base, patientId, onClose, onDone }: { base: string; patientId: string; onClose: () => void; onDone: () => void }) {
-  const [f, setF] = useState({ allergen: '', category: 'DRUG', reaction: '', severity: 'UNKNOWN' });
+function HealthDialog({ base, patient, onClose, onDone }: { base: string; patient: WS['patient']; onClose: () => void; onDone: () => void }) {
+  const [f, setF] = useState(() => healthForm(patient.healthProfile));
+  const [problem, setProblem] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
+  return (
+    <Modal title={`Health questions: ${patient.fullName}`} onClose={onClose}>
+      <form className="space-y-4" onSubmit={async (e) => {
+        e.preventDefault();
+        const p = healthProblem(f);
+        setProblem(p);
+        if (!p && (await run(() => api(`${base}/patients/${patient.id}/health-profile`, { method: 'PUT', body: healthBody(f) ?? {} }))) !== undefined) onDone();
+      }}>
+        <HealthQuestions value={f} onChange={setF} pregnancy={askPregnancy(patient.gender, patient.dateOfBirth)} />
+        <ErrorBox error={error} />
+        {problem ? <p role="alert" className="text-sm text-critical">{problem}</p> : null}
+        <div className="flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy}>Save answers</button></div>
+      </form>
+    </Modal>
+  );
+}
+
+function AllergyDialog({ base, allergen, patientId, onClose, onDone }: { base: string; allergen: string; patientId: string; onClose: () => void; onDone: () => void }) {
+  const [f, setF] = useState({ allergen, category: 'DRUG', reaction: '', severity: 'UNKNOWN' });
   const { busy, error, run } = useAction();
   return (
     <Modal title="Add allergy" onClose={onClose}>

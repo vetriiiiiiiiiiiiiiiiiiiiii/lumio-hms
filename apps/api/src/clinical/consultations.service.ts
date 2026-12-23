@@ -18,6 +18,7 @@ import { CareAccessService } from './care-access.service';
 import { has, requireStaff, type ClinicalCtx, type Tx } from './context';
 import { clinicalEvent } from './events';
 import { PrescriptionsService } from './prescriptions.service';
+import { loadHealthProfile } from './health-profile';
 import { journeysFor, pendingTests, visitsWithVitals } from './journey';
 import { toDiagnosisView, toNoteView, toPrescriptionView, toVitalView, PRESCRIPTION_INCLUDE } from './views';
 
@@ -73,7 +74,7 @@ export class ConsultationsService {
 
   private async workspaceData(ctx: ClinicalCtx, visit: Awaited<ReturnType<ConsultationsService['loadVisit']>>) {
     const visitId = visit.id;
-    const [patient, consultation, vitals, notes, prescriptions, followUp, referrals] = await Promise.all([
+    const [patient, healthProfile, consultation, vitals, notes, prescriptions, followUp, referrals] = await Promise.all([
       this.prisma.patient.findUniqueOrThrow({
         where: { id: visit.patientId },
         select: {
@@ -90,6 +91,7 @@ export class ConsultationsService {
           },
         },
       }),
+      loadHealthProfile(this.prisma, visit.patientId),
       this.prisma.consultation.findUnique({ where: { visitId }, include: { diagnoses: { orderBy: { createdAt: 'asc' } } } }),
       this.prisma.vital.findMany({ where: { visitId }, orderBy: { recordedAt: 'desc' }, include: { recordedBy: { select: { user: { select: { fullName: true } } } } } }),
       this.prisma.clinicalNote.findMany({ where: { visitId }, orderBy: { createdAt: 'asc' }, include: { author: { select: { user: { select: { fullName: true } } } } } }),
@@ -113,7 +115,7 @@ export class ConsultationsService {
         doctor: { staffId: visit.doctor.id, fullName: visit.doctor.user.fullName },
         appointment: visit.appointment ? { ...visit.appointment, startAt: visit.appointment.startAt.toISOString() } : null,
       },
-      patient: { ...patient, dateOfBirth: patient.dateOfBirth.toISOString().slice(0, 10), conditions: patient.medicalHistory, medicalHistory: undefined },
+      patient: { ...patient, dateOfBirth: patient.dateOfBirth.toISOString().slice(0, 10), conditions: patient.medicalHistory, medicalHistory: undefined, healthProfile },
       consultation: consultation ? this.toView(consultation) : null,
       diagnoses: consultation ? consultation.diagnoses.map(toDiagnosisView) : [],
       vitals: vitals.map(toVitalView),

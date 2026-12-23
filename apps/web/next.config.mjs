@@ -4,6 +4,8 @@ const API_INTERNAL_URL = process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:4000'
 export default {
   poweredByHeader: false,
   reactStrictMode: true,
+  // Shared React pieces are TypeScript source.
+  transpilePackages: ['@lumio/ui'],
   // In production nginx sends /api straight to the API; this rewrite covers local dev and
   // deployments without nginx. NOTE: rewrites are fixed at build time, so set
   // API_INTERNAL_URL when running `next build` on the server. The browser always talks to its own origin (no CORS).

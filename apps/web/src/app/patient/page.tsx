@@ -11,6 +11,17 @@ import { signOut, usePatient, type DirectoryHospital } from '@/lib/patient';
 const dateFmt = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 
+const ACTIONS: Array<[href: string, title: string, text: string, main?: boolean]> = [
+  ['/patient/book', 'Book a doctor', 'Choose a doctor and time', true],
+  ['/patient/appointments', 'My appointments', 'See, change or cancel'],
+  ['/patient/reports', 'Test reports', 'Lab and scan results'],
+  ['/patient/records', 'Visits & prescriptions', 'What the doctor wrote'],
+  ['/patient/medicines', 'Medicines', 'Pharmacy token and status'],
+  ['/patient/bills', 'Bills & payments', 'Bills and receipts'],
+  ['/patient/family', 'Family', 'Add or choose a person'],
+  ['/patient/health', 'Health details', 'Allergies, illnesses, contacts'],
+];
+
 export default function PatientDashboard() {
   const { me, profile, error } = usePatient();
   const [hospitals, setHospitals] = useState<DirectoryHospital[] | null>(null);
@@ -18,6 +29,10 @@ export default function PatientDashboard() {
   const [upcoming, setUpcoming] = useState<MyAppointment[] | null>(null);
 
   const [unread, setUnread] = useState(0);
+  const [answered, setAnswered] = useState(true);
+  useEffect(() => {
+    if (profile) api<{ profile: unknown }>('/patients/me/health-profile').then((r) => setAnswered(r.profile !== null)).catch(() => undefined);
+  }, [profile]);
   useEffect(() => {
     if (profile) api<{ unread: number }>('/patients/me/notifications?limit=1').then((r) => setUnread(r.unread)).catch(() => undefined);
   }, [profile]);
@@ -64,6 +79,27 @@ export default function PatientDashboard() {
               </div>
             ) : null}
 
+            <div>
+              <h1 className="text-2xl font-semibold tracking-tight text-navy">Hello, {me.fullName.split(' ')[0]}</h1>
+              <p className="mt-1 text-sm text-muted">{profile.fullName === me.fullName ? 'What would you like to do?' : `You are looking at ${profile.fullName}’s records.`}</p>
+            </div>
+
+            {!answered ? (
+              <div className="flex flex-col gap-3 rounded-lg border border-primary/30 bg-primary-subtle p-4 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm text-navy"><b>Tell the doctor about {profile.fullName === me.fullName ? 'your' : `${profile.fullName.split(' ')[0]}’s`} health.</b> Allergies, medicines and past illnesses. Takes about 2 minutes.</p>
+                <Link href="/patient/health" className="btn-primary shrink-0">Answer now</Link>
+              </div>
+            ) : null}
+
+            <nav aria-label="Main actions" className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              {ACTIONS.map(([href, title, text, main]) => (
+                <Link key={href} href={href} className={`flex min-h-24 flex-col justify-center rounded-lg border p-4 transition-colors ${main ? 'border-primary bg-primary text-white hover:bg-primary-hover' : 'border-line bg-surface hover:border-primary'}`}>
+                  <span className={`text-base font-semibold ${main ? '' : 'text-navy'}`}>{title}</span>
+                  <span className={`mt-0.5 text-xs ${main ? 'text-white/90' : 'text-muted'}`}>{text}</span>
+                </Link>
+              ))}
+            </nav>
+
             <div className="grid gap-6 lg:grid-cols-3">
               <section className="card overflow-hidden lg:col-span-1">
                 <div className="bg-navy px-5 py-4 text-white">
@@ -83,8 +119,8 @@ export default function PatientDashboard() {
               <section className="lg:col-span-2">
                 <div className="card p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-base font-semibold text-navy">Appointments</h2>
-                    <span className="flex gap-2"><Link href="/patient/family" className="btn-ghost">Family</Link><Link href="/patient/appointments" className="btn-ghost">View all</Link><Link href="/patient/book" className="btn-primary">Book an appointment</Link></span>
+                    <h2 className="text-base font-semibold text-navy">Next appointments</h2>
+                    <Link href="/patient/appointments" className="btn-ghost">View all</Link>
                   </div>
                   {upcoming === null ? <div className="mt-3 h-12 animate-pulse rounded bg-canvas" /> : upcoming.length === 0 ? <p className="mt-2 text-sm text-muted">No upcoming appointments.</p> : (
                     <ul className="mt-3 divide-y divide-line">{upcoming.slice(0, 3).map((a) => (
@@ -92,7 +128,7 @@ export default function PatientDashboard() {
                     ))}</ul>
                   )}
                 </div>
-                <div className="mt-6"><h2 className="text-base font-semibold text-navy">My health records</h2><span className="mt-2 flex flex-wrap gap-2"><Link href="/patient/reports" className="btn-secondary">Lab & scan reports</Link><Link href="/patient/medicines" className="btn-secondary">Medicines</Link><Link href="/patient/bills" className="btn-secondary">Bills</Link><Link href="/patient/stays" className="btn-secondary">Hospital stays</Link><Link href="/patient/records" className="btn-secondary">Visits, prescriptions & journey</Link><Link href="/patient/documents" className="btn-secondary">Documents (PDF)</Link></span></div>
+                <p className="mt-3 flex flex-wrap gap-2"><Link href="/patient/documents" className="btn-secondary">All documents (PDF)</Link><Link href="/patient/stays" className="btn-secondary">Hospital stays</Link></p>
               </section>
             </div>
 
