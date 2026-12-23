@@ -1,7 +1,7 @@
 {
   "name": "@lumio/hospital-app",
   "productName": "Lumio HMS",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "description": "Lumio HMS hospital app \u2014 one React UI shipped as an Electron desktop app (Windows/macOS) and a Capacitor Android app",
   "author": "Lumio Digital Enterprises",

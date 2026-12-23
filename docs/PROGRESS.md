@@ -9,7 +9,7 @@ the duplicate check runs after the first step) and on the website (sign up, then
 prescribing and dispensing checks. The doctor sees "Told by the patient" and can record a reported allergy in one click. Merging two
 patients now also carries allergies, medical history and answers (before, allergies stayed on the closed record). Patient home has large
 action tiles; the staff app has a menu on phones and a *Larger text* switch. Shared React pieces live in `packages/ui/react`.
-3,721 e2e pass. Not in installers v0.3.2.
+3,721 e2e pass. In installers from v0.3.3.
 
 **Lab verifier merged into the lab (2026-12-23, owner's decision):** the `LAB_VERIFIER` role is gone; `LAB_TECHNICIAN` enters, checks and
 releases results, in one step on screen. The four-eyes rule (`SELF_VERIFICATION`) was removed; the audit entry `lab.result.verified` records
