@@ -32,6 +32,9 @@ and database, and writes `/etc/lumio-hms/lumio-hms.env` with generated secrets (
 later runs). It then installs the services, `/usr/local/sbin/lumio-hms-deploy` and the nginx site,
 and runs the first deploy. It stops if ports 3100 or 4100 are already taken.
 
+Lost the demo password? `sudo bash /opt/lumio-hms/infrastructure/deploy/reset-demo-password.sh` gives every
+`@lumio.local` account one new password, prints it once and signs those accounts out. Real accounts are not touched.
+
 **Back up `/etc/lumio-hms/lumio-hms.env` somewhere safe.** Losing `FIELD_ENCRYPTION_KEY` disables
 all MFA enrolments. To send real emails, set `RESEND_API_KEY` there (and verify the domain in
 Resend), then run `systemctl restart lumio-hms-api`.

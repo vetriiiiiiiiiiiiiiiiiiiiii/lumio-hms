@@ -16,7 +16,8 @@
     "migrate:deploy": "prisma migrate deploy",
     "migrate:status": "prisma migrate status",
     "seed": "node dist/seed/run.js",
-    "seed:demo": "node dist/seed/run.js --demo"
+    "seed:demo": "node dist/seed/run.js --demo",
+    "seed:reset-demo-password": "node dist/seed/run.js --reset-demo-password"
   },
   "dependencies": {
     "@lumio/permissions": "workspace:*",
