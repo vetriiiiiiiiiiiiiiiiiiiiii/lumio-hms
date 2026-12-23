@@ -8,7 +8,7 @@ import { Errors } from '../common/http/app-exception';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { OutboundVoiceProvider, SmsProvider, WhatsAppProvider, type ChannelSendResult } from './channels';
-import { EmailProvider } from './email.provider';
+import { EmailProvider, type EmailAttachment } from './email.provider';
 import { DEFAULT_TEMPLATES, render, TEXT_EVENTS, VOICE_EVENTS, type TemplateVars } from './templates';
 
 /** Minutes to wait before attempt 2, 3, 4, 5; after the 5th failure the delivery is FAILED. */
@@ -23,6 +23,15 @@ export interface OutboxEvent {
   hospitalId: string | null;
   payload: Prisma.JsonValue;
 }
+
+/** Details for the patient's email only (never the portal list, SMS or WhatsApp): short lines and PDF copies. */
+export interface EmailContent {
+  lines: string[];
+  attachments: EmailAttachment[];
+  /** True when something was left out because of its size. */
+  omitted: boolean;
+}
+export type EmailContentSource = (ev: OutboxEvent, patientId: string) => Promise<EmailContent>;
 
 interface Recipient {
   patientId: string;
@@ -43,7 +52,8 @@ const rupees = (v: Prisma.Decimal | number | string) => `₹${Number(v).toLocale
 /**
  * Patient notifications. Every patient-facing event becomes one Notification (deduplicated by the event id),
  * shown in the portal at once and delivered on other channels by the delivery worker with retries.
- * Messages never carry clinical details; they point to the signed-in portal.
+ * SMS, WhatsApp and portal messages never carry clinical details. The email may also carry the documents
+ * themselves (EMAIL_PATIENT_DOCUMENTS), added when it is sent and never stored with the notification.
  */
 @Injectable()
 export class NotificationService {
@@ -59,6 +69,12 @@ export class NotificationService {
     private readonly voice: OutboundVoiceProvider,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
+
+  private emailContent: EmailContentSource | null = null;
+  /** The documents module supplies what an email may carry; it depends on this module, not the reverse. */
+  setEmailContentSource(source: EmailContentSource) {
+    this.emailContent = source;
+  }
 
   // ───────────────────────── Fan-out ─────────────────────────
 
@@ -94,12 +110,33 @@ export class NotificationService {
         for (const id of ids) out.push(...(await this.appointmentRecipient(id, 'appointment.schedule_affected')));
         return out;
       }
+      case 'lab.order.created': {
+        const o = await this.prisma.labOrder.findUnique({ where: { id: ev.aggregateId }, select: { patientId: true, orderNumber: true, orderedBy: { select: { user: { select: { fullName: true } } } } } });
+        return one(o?.patientId, ev.eventType, '/patient/reports', { reference: o?.orderNumber, doctorName: o?.orderedBy.user.fullName });
+      }
+      case 'radiology.order.created':
+      case 'radiology.order.scheduled': {
+        const o = await this.prisma.radiologyOrder.findUnique({ where: { id: ev.aggregateId }, select: { patientId: true, orderNumber: true, hospital: { select: { timezone: true } }, orderedBy: { select: { user: { select: { fullName: true } } } } } });
+        const at = s('scheduledAt');
+        return one(o?.patientId, ev.eventType, '/patient/reports', { reference: o?.orderNumber, doctorName: o?.orderedBy.user.fullName, ...(o && at ? this.when(new Date(at), o.hospital.timezone) : {}) });
+      }
+      case 'consultation.finalized': {
+        const c = await this.prisma.consultation.findUnique({ where: { id: ev.aggregateId }, select: { patientId: true, releasedToPatient: true, doctor: { select: { user: { select: { fullName: true } } } } } });
+        // The doctor chose not to share the summary: say nothing about it.
+        return c?.releasedToPatient ? one(c.patientId, ev.eventType, '/patient/records', { doctorName: c.doctor.user.fullName }) : [];
+      }
+      case 'pharmacy.token.created':
+        return one(s('patientId'), ev.eventType, '/patient/medicines', { tokenNumber: p.token != null ? String(p.token) : undefined });
+      case 'pharmacy.dispensed': {
+        const d = await this.prisma.dispensation.findUnique({ where: { id: ev.aggregateId }, select: { patientId: true, dispenseNumber: true } });
+        return one(d?.patientId, ev.eventType, '/patient/medicines', { reference: d?.dispenseNumber });
+      }
       case 'lab.report.released':
         return one(s('patientId'), ev.eventType, '/patient/reports', { reference: s('reportNumber') });
       case 'radiology.report.verified':
         return one(s('patientId'), 'radiology.report.released', '/patient/reports', { reference: s('reportNumber') });
       case 'prescription.created':
-        return one(s('patientId'), ev.eventType, '/patient/prescriptions');
+        return one(s('patientId'), ev.eventType, '/patient/records');
       case 'pharmacy.medicine.ready':
         return one(s('patientId'), ev.eventType, '/patient/medicines', { tokenNumber: p.token != null ? String(p.token) : undefined });
       case 'billing.invoice.created': {
@@ -233,6 +270,14 @@ export class NotificationService {
     return out;
   }
 
+  /** Reminders have no event behind them, so they carry nothing extra. */
+  private async contentFor(eventId: string, patientId: string): Promise<EmailContent> {
+    const none: EmailContent = { lines: [], attachments: [], omitted: false };
+    if (!this.emailContent || !this.config.EMAIL_PATIENT_DOCUMENTS || !/^[0-9a-f-]{36}$/i.test(eventId)) return none;
+    const ev = await this.prisma.transactionalOutbox.findUnique({ where: { id: eventId } });
+    return ev ? this.emailContent(ev, patientId) : none;
+  }
+
   private async sendOne(id: string): Promise<'sent' | 'failed' | 'skipped' | 'retrying'> {
     const d = await this.prisma.notificationDelivery.findUniqueOrThrow({
       where: { id },
@@ -266,8 +311,17 @@ export class NotificationService {
       else {
         const tpl = await this.template(n.hospitalId, n.eventType, 'EMAIL');
         const subject = tpl.subject ? render(tpl.subject, vars) : n.title;
-        const text = `${tpl.overridden ? render(tpl.body, vars) : n.body}\n\nSign in to the patient portal for details: ${vars.portalUrl ?? this.config.PUBLIC_PORTAL_URL}\n\nThis is an automated message from ${vars.hospitalName ?? 'Lumio HMS'}.`;
-        const r = await this.email.send({ to, subject, text, html: emailHtml(subject, text, vars.portalUrl), template: `notification:${n.eventType}`, idempotencyKey: d.id });
+        const extra = await this.contentFor(n.dedupeKey, n.patientId);
+        const details = [
+          extra.lines.join('\n'),
+          extra.attachments.length ? `Attached: ${extra.attachments.map((a) => a.fileName).join(', ')}` : '',
+          extra.omitted ? 'Some files were too large to attach. They are in the patient portal.' : '',
+        ].filter(Boolean);
+        const text = `${[tpl.overridden ? render(tpl.body, vars) : n.body, ...details].join('\n\n')}\n\nSign in to the patient portal for details: ${vars.portalUrl ?? this.config.PUBLIC_PORTAL_URL}\n\nThis is an automated message from ${vars.hospitalName ?? 'Lumio HMS'}.`;
+        const r = await this.email.send({ to, subject, text, html: emailHtml(subject, text, vars.portalUrl), template: `notification:${n.eventType}`, idempotencyKey: d.id, ...(extra.attachments.length ? { attachments: extra.attachments } : {}) });
+        if (r.status === 'SENT' && extra.attachments.length) {
+          await this.audit.record({ actorType: 'SYSTEM', action: 'document.emailed', entityType: 'Notification', entityId: n.id, hospitalId: n.hospitalId, metadata: { patientId: n.patientId, files: extra.attachments.length } });
+        }
         result = r.status === 'SENT' ? r : r.status === 'NOT_CONFIGURED' ? { status: 'NOT_CONFIGURED', reason: 'Email is not configured (RESEND_API_KEY)' } : { status: 'FAILED', error: r.error, retryable: true };
       }
     } else if (d.channel === 'SMS' || d.channel === 'WHATSAPP') {
@@ -464,7 +518,7 @@ function esc(s: string) {
 }
 
 function emailHtml(subject: string, text: string, link?: string) {
-  const paras = text.split(/\n{2,}/).map((p) => `<p style="margin:0 0 12px">${esc(p)}</p>`).join('');
+  const paras = text.split(/\n{2,}/).map((p) => `<p style="margin:0 0 12px">${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
   const button = link ? `<p style="margin:16px 0"><a href="${esc(link)}" style="background:#087F68;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none">Open the patient portal</a></p>` : '';
   return `<!doctype html><html><body style="font-family:Inter,Arial,sans-serif;color:#18252E;background:#F5F7F8;padding:24px"><div style="max-width:520px;margin:auto;background:#fff;border:1px solid #E3E9EC;border-radius:8px;padding:24px"><h1 style="font-size:18px;color:#172B3A;margin:0 0 16px">${esc(subject)}</h1>${paras}${button}</div></body></html>`;
 }

@@ -1,3 +1,4 @@
+import { pendingTests } from '../clinical/journey';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { nextReadableId, Prisma, type Appointment, type AppointmentSource } from '@lumio/db';
 import { AuditService } from '../audit/audit.service';
@@ -375,7 +376,18 @@ export class BookingEngine implements OnModuleInit, OnModuleDestroy {
   }
 
   async changeStatus(id: string, hospitalId: string, organizationId: string, to: 'IN_CONSULTATION' | 'COMPLETED' | 'NO_SHOW', actor: Actor, reason?: string) {
-    return this.prisma.$transaction((tx) => this.changeStatusInTx(tx, id, hospitalId, organizationId, to, actor, reason));
+    return this.prisma.$transaction(async (tx) => {
+      if (to === 'COMPLETED') await this.assertCanCloseFromQueue(tx, id, hospitalId);
+      return this.changeStatusInTx(tx, id, hospitalId, organizationId, to, actor, reason);
+    });
+  }
+
+  /** Closing from the queue would lock the doctor out of a visit that is still going on. */
+  private async assertCanCloseFromQueue(tx: Tx, appointmentId: string, hospitalId: string) {
+    const visit = await tx.visit.findFirst({ where: { appointmentId, hospitalId, status: 'OPEN' }, select: { id: true, consultation: { select: { status: true } } } });
+    if (!visit) return;
+    if (visit.consultation?.status === 'DRAFT') throw Errors.conflict('The doctor has not finished this consultation. It closes when the doctor finalizes it.', 'CONSULTATION_OPEN');
+    if (await pendingTests(tx, visit.id)) throw Errors.conflict('Tests or scans are still pending for this visit', 'TESTS_PENDING');
   }
 
   /** Same as changeStatus, inside the caller's transaction (used by consultations). */

@@ -179,7 +179,7 @@ export class LabService {
         'LabOrder',
         order.id,
         { orderNumber: order.orderNumber, patientId: visit.patientId, visitId: visit.id, tests: lines.length, priority: input.priority },
-        { eventType: 'lab.order.created', payload: { orderId: order.id, orderNumber: order.orderNumber, priority: input.priority } },
+        { eventType: 'lab.order.created', payload: { orderId: order.id, orderNumber: order.orderNumber, priority: input.priority, patientId: visit.patientId } },
       );
       return this.view(ctx, await this.loadOrder(tx, ctx, order.id), 'lab');
     });

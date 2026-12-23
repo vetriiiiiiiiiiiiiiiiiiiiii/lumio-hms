@@ -3,10 +3,7 @@ import Link from 'next/link';
 export function Logo({ href = '/' }: { href?: string }) {
   return (
     <Link href={href} className="flex items-center gap-2.5" aria-label="Lumio HMS home">
-      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
-        <rect width="28" height="28" rx="6" fill="#087F68" />
-        <path d="M14 7v14M7 14h14" stroke="#fff" strokeWidth="3.2" strokeLinecap="round" />
-      </svg>
+      <img src="/brand/lumio-mark.png" width={32} height={32} alt="" />
       <span className="text-[15px] font-semibold tracking-tight text-navy">
         Lumio <span className="font-normal text-muted">HMS</span>
       </span>

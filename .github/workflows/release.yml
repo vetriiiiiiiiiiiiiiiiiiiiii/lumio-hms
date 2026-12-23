@@ -93,6 +93,9 @@ jobs:
         run: |
           pnpm exec cap add android
           pnpm exec cap sync android
+          # App icon (build/android holds the launcher images; the logo sits on black).
+          cp -R build/android/mipmap-* android/app/src/main/res/
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources><color name="ic_launcher_background">#000000</color></resources>\n' > android/app/src/main/res/values/ic_launcher_background.xml
       - name: Build APK (release-signed when the keystore secrets exist)
         working-directory: apps/hospital-app/android
         env:

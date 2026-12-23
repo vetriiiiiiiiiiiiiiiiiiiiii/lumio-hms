@@ -7,10 +7,10 @@ import { FormError } from '@/components/form';
 import { api, download } from '@/lib/api';
 import { usePatient } from '@/lib/patient';
 
-type Kind = 'PRESCRIPTION' | 'LAB_REPORT' | 'RADIOLOGY_REPORT' | 'INVOICE' | 'PAYMENT_RECEIPT' | 'DISCHARGE_SUMMARY';
+type Kind = 'PRESCRIPTION' | 'LAB_REPORT' | 'RADIOLOGY_REPORT' | 'INVOICE' | 'PAYMENT_RECEIPT' | 'DISCHARGE_SUMMARY' | 'CONSULTATION_SUMMARY';
 interface Doc { id: string; kind: Kind; title: string; number: string; version: number; status: 'CURRENT' | 'SUPERSEDED' | 'CANCELLED'; fileName: string; sizeBytes: number; generatedAt: string; hospital: { id: string; name: string } }
 
-const KIND: Record<Kind, string> = { PRESCRIPTION: 'Prescriptions', LAB_REPORT: 'Lab reports', RADIOLOGY_REPORT: 'Scan reports', DISCHARGE_SUMMARY: 'Discharge summaries', INVOICE: 'Bills', PAYMENT_RECEIPT: 'Receipts' };
+const KIND: Record<Kind, string> = { CONSULTATION_SUMMARY: 'Visit summaries', PRESCRIPTION: 'Prescriptions', LAB_REPORT: 'Lab reports', RADIOLOGY_REPORT: 'Scan reports', DISCHARGE_SUMMARY: 'Discharge summaries', INVOICE: 'Bills', PAYMENT_RECEIPT: 'Receipts' };
 const when = (iso: string) => new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }).format(new Date(iso));
 
 /** Document centre: the PDF copies the hospital saved when each record was finalized. */

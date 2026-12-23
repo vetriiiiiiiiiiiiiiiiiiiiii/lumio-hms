@@ -3,7 +3,7 @@ import { useLiveRefresh } from '../../lib/live';
 import type { MeResponse } from '@lumio/types';
 import { api } from '../../lib/api';
 import type { Doctor } from '../../lib/types';
-import { age, Empty, ErrorBox, fmtTime, PageHeader, Select, StatusBadge, titleCase, useAction } from '../../components/ui';
+import { age, Empty, ErrorBox, fmtTime, PageHeader, Select, StageBadge, StatusBadge, titleCase, useAction, type Journey } from '../../components/ui';
 import { RecordVitals } from '../doctor/Vitals';
 import type { Hospital } from '../Workspace';
 
@@ -12,6 +12,7 @@ interface QueueItem {
   visitNumber: string;
   tokenNumber: number;
   queuePosition: number | null;
+  journey: Journey | null;
   visitStatus: string;
   checkedInAt: string;
   patient: { id: string; globalPatientId: string; fullName: string; dateOfBirth: string; gender: string | null };
@@ -36,7 +37,7 @@ export function Queue({ hospital, me }: { hospital: Hospital; me: MeResponse }) 
   useEffect(() => { if (myDoctor && !doctorId) setDoctorId(myDoctor.staffId); }, [myDoctor, doctorId]);
 
   const load = useCallback(() => api<{ items: QueueItem[] }>(`${base}/queue${doctorId ? `?doctorStaffId=${doctorId}` : ''}`).then((r) => { setItems(r.items); setError(null); }).catch(setError), [base, doctorId]);
-  useLiveRefresh(['appointments', 'clinical'], load);
+  useLiveRefresh(['appointments', 'clinical', 'lab', 'radiology', 'pharmacy'], load);
   useEffect(() => { void load(); const t = setInterval(load, 20_000); return () => clearInterval(t); }, [load]);
 
   const act = useAction();
@@ -54,7 +55,7 @@ export function Queue({ hospital, me }: { hospital: Hospital; me: MeResponse }) 
       <ErrorBox error={error ?? act.error} />
       {items === null ? <div className="card h-40 animate-pulse" /> : items.length === 0 ? <div className="card"><Empty title="Nobody in the queue yet" body="Patients appear here when reception checks them in." /></div> : (
         <div className="space-y-4">
-          {withDoctor.length ? <QueueTable title="With the doctor" rows={withDoctor} action={(q) => canRun(q) ? <button className="btn-primary h-8 px-3 text-xs" disabled={act.busy} onClick={() => setStatus(q, 'COMPLETED')}>Complete</button> : null} /> : null}
+          {withDoctor.length ? <QueueTable title="With the doctor, or at lab / scan" rows={withDoctor} action={(q) => canRun(q) ? <button className="btn-primary h-8 px-3 text-xs" disabled={act.busy} onClick={() => setStatus(q, 'COMPLETED')}>Complete</button> : null} /> : null}
           <QueueTable title={`Waiting (${waiting.length})`} rows={waiting} action={(q) => (<span className="flex justify-end gap-1">
             {canVitals ? <button className="btn-secondary h-8 px-3 text-xs" onClick={() => setVitalsFor(q)}>Vitals</button> : null}
             {canRun(q) ? <button className="btn-primary h-8 px-3 text-xs" disabled={act.busy} onClick={() => setStatus(q, 'IN_CONSULTATION')}>Call in</button> : null}
@@ -80,7 +81,7 @@ function QueueTable({ title, rows, action, empty }: { title: string; rows: Queue
               <td><span className="font-medium text-navy">{q.patient.fullName}</span><span className="block text-xs text-muted"><span className="font-mono">{q.patient.globalPatientId}</span> · {age(q.patient.dateOfBirth)} y{q.patient.gender ? ` · ${titleCase(q.patient.gender)}` : ''} · {q.visitNumber}</span></td>
               <td>{q.doctor.fullName}<span className="block text-xs text-muted">{q.department.name}</span></td>
               <td>{fmtTime(q.checkedInAt)}{q.appointment ? <span className="block text-xs text-muted">{q.appointment.source === 'WALK_IN' ? 'Walk-in' : `Booked ${fmtTime(q.appointment.startAt)}`}</span> : null}</td>
-              <td>{q.appointment ? <StatusBadge status={q.appointment.status} /> : null}</td>
+              <td>{q.journey && q.appointment?.status !== 'NO_SHOW' ? <StageBadge journey={q.journey} /> : q.appointment ? <StatusBadge status={q.appointment.status} /> : null}</td>
               {action ? <td className="text-right">{action(q)}</td> : null}
             </tr>
           ))}</tbody>

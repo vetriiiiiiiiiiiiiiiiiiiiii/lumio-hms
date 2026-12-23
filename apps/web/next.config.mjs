@@ -14,6 +14,10 @@ export default {
       { source: '/app', destination: '/app/index.html' },
     ];
   },
+  // Links in prescription messages sent before 2026-12-23.
+  async redirects() {
+    return [{ source: '/patient/prescriptions', destination: '/patient/records', permanent: false }];
+  },
   async headers() {
     return [
       {

@@ -33,6 +33,8 @@ export const envSchema = z
     STAFF_APP_URL: z.url(),
     EMAIL_FROM: z.string().min(3),
     RESEND_API_KEY: z.string().optional().transform((v) => (v ? v : undefined)),
+    /** Attach the documents themselves (prescription, reports, bills...) to patient emails. Off: emails only link to the portal. */
+    EMAIL_PATIENT_DOCUMENTS: bool.default(true),
     /** Background workers (outbox relay, notification delivery, reminders, voice retention). Off in tests, which drive them directly. */
     WORKERS_ENABLED: bool.optional(),
     /** 'postgres' when more than one API server runs: live updates reach clients on every server. */

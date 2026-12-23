@@ -38,7 +38,11 @@ export const consultationAmendSchema = z
   .refine((v) => Object.keys(v).length > 1, { message: 'Change at least one field' });
 export type ConsultationAmendInput = z.output<typeof consultationAmendSchema>;
 
-export const finalizeConsultationSchema = z.object({ releasedToPatient: z.boolean().default(true) });
+export const finalizeConsultationSchema = z.object({
+  releasedToPatient: z.boolean().default(true),
+  /** Close the visit although ordered tests or scans have no verified results yet. */
+  closeWithPendingTests: z.boolean().default(false),
+});
 export type FinalizeConsultationInput = z.output<typeof finalizeConsultationSchema>;
 
 const int = (min: number, max: number) => z.number().int().min(min).max(max);

@@ -2,6 +2,12 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { maskEmail } from '@lumio/shared-utils';
 import { APP_CONFIG, type AppConfig } from '../common/config/env';
 
+export interface EmailAttachment {
+  fileName: string;
+  contentType: string;
+  content: Buffer;
+}
+
 export interface EmailMessage {
   to: string;
   subject: string;
@@ -11,6 +17,7 @@ export interface EmailMessage {
   template: string;
   /** Passed to the provider so a retried send is delivered once. */
   idempotencyKey?: string;
+  attachments?: EmailAttachment[];
 }
 
 export type EmailSendResult =
@@ -47,8 +54,11 @@ export class ResendEmailProvider extends EmailProvider {
           'Content-Type': 'application/json',
           ...(message.idempotencyKey ? { 'Idempotency-Key': message.idempotencyKey } : {}),
         },
-        body: JSON.stringify({ from: this.config.EMAIL_FROM, to: [message.to], subject: message.subject, html: message.html, text: message.text }),
-        signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify({ from: this.config.EMAIL_FROM, to: [message.to], subject: message.subject, html: message.html, text: message.text,
+          ...(message.attachments?.length ? { attachments: message.attachments.map((a) => ({ filename: a.fileName, content: a.content.toString('base64'), content_type: a.contentType })) } : {}),
+        }),
+        // Attachments take longer to upload.
+        signal: AbortSignal.timeout(message.attachments?.length ? 60_000 : 10_000),
       });
       if (!res.ok) {
         const error = `HTTP ${res.status}`;

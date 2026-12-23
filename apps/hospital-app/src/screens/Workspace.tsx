@@ -14,6 +14,7 @@ import { AuditLog } from './AuditLog';
 import { Account } from './Account';
 import { ComingSoon } from './ComingSoon';
 import { PlatformHospitals } from './PlatformHospitals';
+import { FrontDesk } from './reception/FrontDesk';
 import { Appointments } from './reception/Appointments';
 import { Doctors } from './reception/Doctors';
 import { Merges } from './reception/Merges';
@@ -68,6 +69,7 @@ const NAV: Array<{ section: string; items: NavItem[] }> = [
   {
     section: 'Front desk',
     items: [
+      { id: 'frontdesk', label: 'Front desk', permission: 'appointment.checkin' },
       { id: 'appointments', label: 'Appointments', permission: 'appointment.read' },
       { id: 'queue', label: 'OPD queue', permission: 'queue.read' },
       { id: 'patients', label: 'Patients', permission: 'patient.search' },
@@ -108,7 +110,7 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
   ].filter((x) => x.ok);
   const [hospitalId, setHospitalId] = useState<string | null>(me.hospitals[0]?.hospitalId ?? null);
   const hospital = me.hospitals.find((h) => h.hospitalId === hospitalId) ?? null;
-  const firstView = (h: Hospital | null) => !h ? (isPlatform ? (PLATFORM_NAV[0]?.id ?? 'account') : 'account') : h.roles.includes('SUPPORT_ACCESS') ? (h.permissions.includes('reports.read') ? 'dashboard' : 'overview') : h.permissions.includes('reports.read') ? 'dashboard' : h.permissions.includes('hospital.settings.manage') ? 'overview' : h.permissions.includes('prescription.create') ? 'consult' : h.permissions.includes('appointment.read') ? 'appointments' : h.permissions.includes('lab.result.enter') || h.permissions.includes('lab.result.verify') ? 'lab' : h.permissions.includes('radiology.schedule.manage') || h.permissions.includes('radiology.report.write') ? 'radiology' : h.permissions.includes('nursing.observation.write') ? 'wards' : h.permissions.includes('pharmacy.dispense') ? 'pharmacy' : h.permissions.includes('billing.payment.receive') ? 'billing' : h.permissions.includes('inventory.manage') ? 'inventory' : h.permissions.includes('queue.read') ? 'queue' : 'overview';
+  const firstView = (h: Hospital | null) => !h ? (isPlatform ? (PLATFORM_NAV[0]?.id ?? 'account') : 'account') : h.roles.includes('SUPPORT_ACCESS') ? (h.permissions.includes('reports.read') ? 'dashboard' : 'overview') : h.permissions.includes('reports.read') ? 'dashboard' : h.permissions.includes('hospital.settings.manage') ? 'overview' : h.permissions.includes('prescription.create') ? 'consult' : h.permissions.includes('appointment.checkin') ? 'frontdesk' : h.permissions.includes('appointment.read') ? 'appointments' : h.permissions.includes('lab.result.enter') || h.permissions.includes('lab.result.verify') ? 'lab' : h.permissions.includes('radiology.schedule.manage') || h.permissions.includes('radiology.report.write') ? 'radiology' : h.permissions.includes('nursing.observation.write') ? 'wards' : h.permissions.includes('pharmacy.dispense') ? 'pharmacy' : h.permissions.includes('billing.payment.receive') ? 'billing' : h.permissions.includes('inventory.manage') ? 'inventory' : h.permissions.includes('queue.read') ? 'queue' : 'overview';
   const [view, setView] = useState<string>(firstView(hospital));
   const [online, setOnline] = useState(true);
   const [offline, setOffline] = useState<OfflineState>({ offline: false });
@@ -290,6 +292,7 @@ export function Workspace({ me, onSignOut, onReload }: { me: MeResponse; onSignO
            view === 'departments' ? <Departments hospital={hospital} /> :
            view === 'staff' ? <Staff hospital={hospital} me={me} /> :
            view === 'audit' ? <AuditLog hospital={hospital} /> :
+           view === 'frontdesk' ? <FrontDesk hospital={hospital} /> :
            view === 'appointments' ? <Appointments hospital={hospital} /> :
            view === 'queue' ? <Queue hospital={hospital} me={me} /> :
            view === 'patients' ? <Patients hospital={hospital} /> :

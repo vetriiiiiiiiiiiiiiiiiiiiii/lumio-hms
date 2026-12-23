@@ -25,6 +25,7 @@ through `/etc/lumio-hms/lumio-hms.env` on the server (docs/DEPLOYMENT.md), never
 | `STAFF_APP_URL` | ✓ | | Base URL for staff links (https in production) |
 | `EMAIL_FROM` | ✓ | | Sender, e.g. `Lumio HMS <no-reply@yourdomain>` (domain verified in Resend) |
 | `RESEND_API_KEY` | | | Without it, emails are **not sent** and the API logs that explicitly |
+| `EMAIL_PATIENT_DOCUMENTS` | | `true` | Patient emails carry the documents themselves as PDF attachments (prescription, visit summary, lab and scan reports, bill, receipt, discharge summary) plus test and medicine names. `false`: emails only link to the portal |
 | `WORKERS_ENABLED` | | on except tests | Background jobs: outbox relay, notification delivery, reminders, voice retention, socket revocation |
 | `OUTBOX_POLL_MS` | | `2000` | How often the outbox relay and delivery loop run |
 | `SMS_PROVIDER` | | `none` | `msg91` sends SMS through MSG91 (needs `MSG91_AUTH_KEY` and DLT templates set per message type) |

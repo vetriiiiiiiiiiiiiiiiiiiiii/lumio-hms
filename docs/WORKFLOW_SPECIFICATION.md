@@ -109,6 +109,20 @@ one (status `RESCHEDULED`); the patient portal moves via a new hold with the sam
 7. Access: only staff with a care relationship see the record. Anyone else must give an emergency
    reason, which is audited and reviewable.
 
+8. **Where the patient is** (`journey.stage` on the doctor's list and the OPD queue): `WAITING` →
+   `WITH_DOCTOR` → `AT_TESTS` (n of m verified) → `RESULTS_READY` → `WITH_DOCTOR` (once reviewed) →
+   `AT_PHARMACY` → `MEDICINES_READY` → `DONE`. It is worked out from the orders, prescriptions and
+   dispensations (`apps/api/src/clinical/journey.ts`), never stored.
+9. A visit is not closed while tests are pending: finalizing returns `TESTS_PENDING` unless the doctor
+   sends `closeWithPendingTests`. Closing from the queue is refused while the doctor's consultation is
+   a draft (`CONSULTATION_OPEN`) or tests are pending.
+10. **Front desk** (hospital app, `appointment.checkin`): find or register, walk-in, book, check in, and
+   see everyone in the building by stage on one screen.
+11. **Emails to the patient**: check-in token, tests ordered, scan ordered and scheduled, each report,
+   visit summary (only if released), prescription, pharmacy token, medicines ready, medicines collected,
+   bill, receipt. Documents are attached as PDFs (`EMAIL_PATIENT_DOCUMENTS`). SMS, WhatsApp and the
+   portal's message list still carry no clinical details.
+
 ## W14 Patient journey timeline ✅
 Built only from saved records (appointments, visits, consultations, diagnoses, vitals,
 prescriptions, follow-ups, referrals, allergies, notes). Filterable by kind and date. Other

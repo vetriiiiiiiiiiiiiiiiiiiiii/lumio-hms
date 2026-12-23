@@ -51,7 +51,7 @@ export function BookAppointment({ hospital, patient: initial, onClose, onBooked,
           <p><span className="text-muted">Doctor:</span> {booked.doctor.fullName} · {booked.department.name}</p>
           <p><span className="text-muted">When:</span> {fmtDateTime(booked.startAt)}</p>
           {booked.visit ? <p className="rounded-md bg-primary-subtle px-3 py-2 text-primary">Token <span className="text-lg font-bold">{booked.visit.tokenNumber}</span> · Visit {booked.visit.visitNumber}</p> : null}
-          {channel === 'PHONE' ? <p className="text-xs text-muted">Read the reference number to the caller. SMS/email confirmations start once a provider is configured.</p> : null}
+          {channel === 'PHONE' ? <p className="text-xs text-muted">Read the reference number to the caller.</p> : null}
         </div>
         <div className="mt-5 flex justify-end"><button className="btn-primary" onClick={() => onBooked(booked)} autoFocus>Done</button></div>
       </Modal>

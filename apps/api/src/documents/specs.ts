@@ -80,6 +80,46 @@ export function prescriptionSpec(p: PrescriptionData, c: Ctx): DocSpec {
   };
 }
 
+// ───────────── Consultation (visit) summary ─────────────
+
+export interface ConsultationData {
+  visitNumber: string;
+  version: number;
+  department: string;
+  doctor: string;
+  visitedAt: string;
+  finalizedAt: string;
+  patient: { globalPatientId: string; fullName: string; dateOfBirth: string; gender: string | null };
+  chiefComplaint: string | null;
+  assessment: string | null;
+  plan: string | null;
+  followUpInstructions: string | null;
+  diagnoses: Array<{ description: string; type: string }>;
+  followUpDate: string | null;
+}
+
+/** The same fields the patient sees in the portal; examination notes and history stay with the hospital. */
+export function consultationSpec(d: ConsultationData, c: Ctx): DocSpec {
+  const blocks: Block[] = [];
+  const section = (heading: string, text: string | null) => { if (text) blocks.push({ kind: 'heading', text: heading }, { kind: 'para', text }); };
+  section('Reason for the visit', d.chiefComplaint);
+  section('Diagnosis', d.diagnoses.map((x) => `${x.description} (${x.type.toLowerCase()})`).join('\n') || null);
+  section('Assessment', d.assessment);
+  section('Plan', d.plan);
+  section('Instructions for you', d.followUpInstructions);
+  section('Next visit', d.followUpDate ? `Around ${fmtDob(d.followUpDate)}` : null);
+  return {
+    ...base(c),
+    title: 'Visit summary',
+    number: d.visitNumber,
+    status: d.version > 1 ? `Corrected · version ${d.version}` : 'Final',
+    meta: [['Visit date', fmtDate(d.visitedAt, c.timeZone)], ['Department', d.department]],
+    patient: [['Patient', d.patient.fullName], ['Patient ID', d.patient.globalPatientId], ['Date of birth', fmtDob(d.patient.dateOfBirth)], ['Sex', sex(d.patient.gender)], ['Doctor', d.doctor]],
+    blocks,
+    signatures: [['Doctor', `${d.doctor}, ${fmtDateTime(d.finalizedAt, c.timeZone)}`]],
+  };
+}
+
 // ───────────── Laboratory report ─────────────
 
 const FLAG: Record<string, string> = { NORMAL: '', LOW: 'L', HIGH: 'H', ABNORMAL: '*', CRITICAL_LOW: 'LL (critical)', CRITICAL_HIGH: 'HH (critical)' };

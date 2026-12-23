@@ -16,6 +16,7 @@ import { BookingEngine } from '../scheduling/booking.engine';
 import { CareAccessService } from './care-access.service';
 import { has, requireStaff, type ClinicalCtx, type Tx } from './context';
 import { clinicalEvent } from './events';
+import { journeysFor, pendingTests } from './journey';
 import { toDiagnosisView, toNoteView, toPrescriptionView, toVitalView, PRESCRIPTION_INCLUDE } from './views';
 
 const CONTENT_FIELDS = ['chiefComplaint', 'historyOfPresentIllness', 'pastHistory', 'examinationFindings', 'assessment', 'plan', 'followUpInstructions'] as const;
@@ -201,7 +202,10 @@ export class ConsultationsService {
     return s as Prisma.InputJsonValue;
   }
 
-  /** Finalize: needs a chief complaint and an assessment or diagnosis, and no unfinished prescriptions. Completes the visit. */
+  /**
+   * Finalize: needs a chief complaint and an assessment or diagnosis, and no unfinished prescriptions. Completes the visit,
+   * so it stops while tests are pending (the patient still has to come back) unless the doctor says to close anyway.
+   */
   async finalize(ctx: ClinicalCtx, id: string, input: FinalizeConsultationInput) {
     return this.prisma.$transaction(async (tx) => {
       const c = await this.lockConsultation(tx, ctx, id);
@@ -214,6 +218,8 @@ export class ConsultationsService {
       if (missing.length) throw Errors.badRequest(`Add ${missing.join(' and ')} before finalizing`, 'CONSULTATION_INCOMPLETE');
       const drafts = await tx.prescription.count({ where: { consultationId: id, status: 'DRAFT' } });
       if (drafts) throw Errors.conflict('Finalize or discard the draft prescription first', 'DRAFT_PRESCRIPTION_OPEN');
+      const pending = input.closeWithPendingTests ? 0 : await pendingTests(tx, c.visitId);
+      if (pending) throw Errors.conflict(`${pending} test${pending === 1 ? ' or scan has' : 's or scans have'} no verified result yet. Wait for the results, or choose to close the visit anyway.`, 'TESTS_PENDING');
       const updated = await tx.consultation.update({ where: { id }, data: { status: 'FINALIZED', finalizedAt: new Date(), releasedToPatient: input.releasedToPatient } });
       await tx.consultationVersion.create({ data: { consultationId: id, version: updated.version, snapshot: this.snapshot(updated, diagnoses), createdById: staffId } });
       const visit = await tx.visit.findUniqueOrThrow({ where: { id: c.visitId }, include: { appointment: { select: { id: true, status: true } } } });
@@ -247,7 +253,10 @@ export class ConsultationsService {
       const updated = await tx.consultation.update({ where: { id }, data: { ...Object.fromEntries(changed), version: c.version + 1 } });
       const diagnoses = await tx.diagnosis.findMany({ where: { consultationId: id } });
       await tx.consultationVersion.create({ data: { consultationId: id, version: updated.version, snapshot: this.snapshot(updated, diagnoses), reason, createdById: staffId } });
-      await clinicalEvent(this.audit, tx, ctx, 'consultation.amended', 'Consultation', id, { version: updated.version, fields: changed.map(([k]) => k).join(',') });
+      await clinicalEvent(this.audit, tx, ctx, 'consultation.amended', 'Consultation', id, { version: updated.version, fields: changed.map(([k]) => k).join(',') }, {
+        eventType: 'consultation.amended',
+        payload: { consultationId: id, visitId: c.visitId, patientId: c.patientId },
+      });
       return this.toView(updated);
     });
   }
@@ -346,7 +355,8 @@ export class ConsultationsService {
         department: { select: { name: true } },
       },
     });
-    const [referrals, drafts] = await Promise.all([
+    const [journeys, referrals, drafts] = await Promise.all([
+      journeysFor(this.prisma, visits.map((v) => v.id)),
       this.prisma.referral.findMany({
         where: { hospitalId: ctx.scope.hospitalId, status: 'OPEN', OR: [{ toDoctorStaffId: staffId }, { toDoctorStaffId: null, toDepartment: { staff: { some: { staffId } } } }] },
         orderBy: { createdAt: 'asc' },
@@ -366,6 +376,7 @@ export class ConsultationsService {
         patient: { ...v.patient, dateOfBirth: v.patient.dateOfBirth.toISOString().slice(0, 10) },
         appointment: v.appointment ? { ...v.appointment, startAt: v.appointment.startAt.toISOString() } : null,
         consultation: v.consultation,
+        journey: journeys.get(v.id) ?? null,
       })),
       openReferrals: referrals.map((r) => ({ id: r.id, urgency: r.urgency, reason: r.reason, createdAt: r.createdAt.toISOString(), patient: r.patient, from: r.fromDoctor.user.fullName })),
       draftConsultations: drafts,

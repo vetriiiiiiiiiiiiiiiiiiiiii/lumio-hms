@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useLiveRefresh } from '../../lib/live';
 import { api, ApiError } from '../../lib/api';
 import type { Diagnosis, Vital, Workspace as WS } from '../../lib/clinical';
-import { age, Empty, ErrorBox, Field, fmtDateTime, fmtTime, Modal, PageHeader, Select, StatusBadge, Tabs, titleCase, useAction } from '../../components/ui';
+import { age, Empty, ErrorBox, Field, fmtDateTime, fmtTime, Modal, PageHeader, Select, StageBadge, StatusBadge, Tabs, titleCase, useAction, type Journey } from '../../components/ui';
 import type { Hospital } from '../Workspace';
 import { Investigations } from './Investigations';
 import { PrescriptionCard, PrescriptionEditor } from './Prescription';
@@ -21,6 +21,7 @@ interface Worklist {
     patient: { id: string; globalPatientId: string; fullName: string; dateOfBirth: string; gender: string | null };
     appointment: { id: string; status: string; startAt: string; source: string; reason: string | null } | null;
     consultation: { id: string; status: string } | null;
+    journey: Journey | null;
   }>;
   openReferrals: Array<{ id: string; urgency: string; reason: string; createdAt: string; patient: { id: string; globalPatientId: string; fullName: string }; from: string }>;
   draftConsultations: number;
@@ -36,7 +37,10 @@ export function Consultations({ hospital }: { hospital: Hospital }) {
   useEffect(() => { if (!visitId) { void load(); const t = setInterval(load, 20_000); return () => clearInterval(t); } }, [load, visitId]);
 
   if (visitId) return <ConsultationWorkspace hospital={hospital} visitId={visitId} onBack={() => setVisitId(null)} />;
-  const waiting = data?.visits.filter((v) => v.visitStatus === 'OPEN') ?? [];
+  const open = data?.visits.filter((v) => v.visitStatus === 'OPEN') ?? [];
+  const back = open.filter((v) => v.journey?.stage === 'RESULTS_READY');
+  const atTests = open.filter((v) => v.journey?.stage === 'AT_TESTS');
+  const waiting = open.filter((v) => !back.includes(v) && !atTests.includes(v));
   const done = data?.visits.filter((v) => v.visitStatus !== 'OPEN') ?? [];
   return (
     <div className="max-w-5xl">
@@ -44,22 +48,9 @@ export function Consultations({ hospital }: { hospital: Hospital }) {
       <ErrorBox error={error} />
       {data === null ? <div className="card h-40 animate-pulse" /> : (
         <div className="space-y-4">
-          <div className="card overflow-hidden">
-            <div className="border-b border-line px-5 py-3"><h2 className="font-semibold text-navy">Waiting and in progress ({waiting.length})</h2></div>
-            {waiting.length === 0 ? <Empty title="No patients waiting" body="Patients appear here when reception checks them in to your queue." /> : (
-              <table className="data"><thead><tr><th className="w-16">Token</th><th>Patient</th><th>Arrived</th><th>Reason</th><th>Status</th><th /></tr></thead>
-                <tbody>{waiting.map((v) => (
-                  <tr key={v.visitId}>
-                    <td className="text-xl font-bold text-primary">{v.tokenNumber}</td>
-                    <td><span className="font-medium text-navy">{v.patient.fullName}</span><span className="block text-xs text-muted">{v.patient.globalPatientId} · {age(v.patient.dateOfBirth)} y{v.patient.gender ? ` · ${titleCase(v.patient.gender)}` : ''}</span></td>
-                    <td>{fmtTime(v.checkedInAt)}<span className="block text-xs text-muted">{v.appointment?.source === 'WALK_IN' ? 'Walk-in' : v.appointment ? `Booked ${fmtTime(v.appointment.startAt)}` : ''}</span></td>
-                    <td className="max-w-48 text-sm">{v.appointment?.reason ?? '—'}</td>
-                    <td>{v.consultation ? <StatusBadge status={v.consultation.status === 'DRAFT' ? 'IN_CONSULTATION' : 'COMPLETED'} /> : <StatusBadge status={v.appointment?.status ?? 'CHECKED_IN'} />}</td>
-                    <td className="text-right"><button className="btn-primary h-8 px-3 text-xs" onClick={() => setVisitId(v.visitId)}>{v.consultation ? 'Continue' : 'Start'}</button></td>
-                  </tr>
-                ))}</tbody></table>
-            )}
-          </div>
+          {back.length ? <VisitTable title={`Results ready: see again (${back.length})`} rows={back} onOpen={setVisitId} /> : null}
+          <VisitTable title={`Waiting and in progress (${waiting.length})`} rows={waiting} onOpen={setVisitId} empty={<Empty title="No patients waiting" body="Patients appear here when reception checks them in to your queue." />} />
+          {atTests.length ? <VisitTable title={`At lab or scan (${atTests.length})`} rows={atTests} onOpen={setVisitId} /> : null}
           {data.openReferrals.length ? (
             <div className="card overflow-hidden">
               <div className="border-b border-line px-5 py-3"><h2 className="font-semibold text-navy">Referrals to you ({data.openReferrals.length})</h2></div>
@@ -70,11 +61,32 @@ export function Consultations({ hospital }: { hospital: Hospital }) {
             <div className="card overflow-hidden">
               <div className="border-b border-line px-5 py-3"><h2 className="font-semibold text-navy">Seen today ({done.length})</h2></div>
               <ul className="divide-y divide-line">{done.map((v) => (
-                <li key={v.visitId} className="flex items-center justify-between px-5 py-2 text-sm"><span><b className="text-primary">{v.tokenNumber}</b> · {v.patient.fullName} <span className="text-muted">{v.patient.globalPatientId}</span></span><button className="btn-ghost h-7 px-2 text-xs" onClick={() => setVisitId(v.visitId)}>Open</button></li>
+                <li key={v.visitId} className="flex items-center justify-between px-5 py-2 text-sm"><span><b className="text-primary">{v.tokenNumber}</b> · {v.patient.fullName} <span className="text-muted">{v.patient.globalPatientId}</span>{v.journey ? <span className="ml-2"><StageBadge journey={v.journey} /></span> : null}</span><button className="btn-ghost h-7 px-2 text-xs" onClick={() => setVisitId(v.visitId)}>Open</button></li>
               ))}</ul>
             </div>
           ) : null}
         </div>
+      )}
+    </div>
+  );
+}
+
+function VisitTable({ title, rows, onOpen, empty }: { title: string; rows: Worklist['visits']; onOpen: (visitId: string) => void; empty?: React.ReactNode }) {
+  return (
+    <div className="card overflow-hidden">
+      <div className="border-b border-line px-5 py-3"><h2 className="font-semibold text-navy">{title}</h2></div>
+      {rows.length === 0 ? empty : (
+        <table className="data"><thead><tr><th className="w-16">Token</th><th>Patient</th><th>Arrived</th><th>Reason</th><th>Status</th><th /></tr></thead>
+          <tbody>{rows.map((v) => (
+            <tr key={v.visitId}>
+              <td className="text-xl font-bold text-primary">{v.tokenNumber}</td>
+              <td><span className="font-medium text-navy">{v.patient.fullName}</span><span className="block text-xs text-muted">{v.patient.globalPatientId} · {age(v.patient.dateOfBirth)} y{v.patient.gender ? ` · ${titleCase(v.patient.gender)}` : ''}</span></td>
+              <td>{fmtTime(v.checkedInAt)}<span className="block text-xs text-muted">{v.appointment?.source === 'WALK_IN' ? 'Walk-in' : v.appointment ? `Booked ${fmtTime(v.appointment.startAt)}` : ''}</span></td>
+              <td className="max-w-48 text-sm">{v.appointment?.reason ?? '—'}</td>
+              <td>{v.journey ? <StageBadge journey={v.journey} /> : <StatusBadge status={v.appointment?.status ?? 'CHECKED_IN'} />}</td>
+              <td className="text-right"><button className="btn-primary h-8 px-3 text-xs" onClick={() => onOpen(v.visitId)}>{v.journey?.stage === 'RESULTS_READY' ? 'See results' : v.consultation ? 'Continue' : 'Start'}</button></td>
+            </tr>
+          ))}</tbody></table>
       )}
     </div>
   );
@@ -345,13 +357,15 @@ function ReasonDialog({ title, label, onClose, submit, onDone }: { title: string
 
 function FinalizeDialog({ base, consultationId, onClose, onDone }: { base: string; consultationId: string; onClose: () => void; onDone: () => void }) {
   const [release, setRelease] = useState(true);
+  const [closeAnyway, setCloseAnyway] = useState(false);
   const { busy, error, run } = useAction();
   return (
     <Modal title="Finalize consultation" onClose={onClose}>
       <ErrorBox error={error} />
       <p className="my-3 text-sm">This completes the visit. Later changes are amendments with a reason; the original stays on record.</p>
-      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={release} onChange={(e) => setRelease(e.target.checked)} /> Show the summary (complaint, assessment, plan, instructions and diagnoses) to the patient in their portal</label>
-      <div className="mt-4 flex justify-end gap-2"><button className="btn-secondary" onClick={onClose}>Back</button><button className="btn-primary" disabled={busy} onClick={async () => { if ((await run(() => api(`${base}/consultations/${consultationId}/finalize`, { body: { releasedToPatient: release } }))) !== undefined) onDone(); }}>{busy ? 'Finalizing…' : 'Finalize'}</button></div>
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={release} onChange={(e) => setRelease(e.target.checked)} /> Show the summary (complaint, assessment, plan, instructions and diagnoses) to the patient in their portal and by email</label>
+      {error instanceof ApiError && error.code === 'TESTS_PENDING' ? <label className="mt-2 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={closeAnyway} onChange={(e) => setCloseAnyway(e.target.checked)} /> Close the visit without waiting for the pending tests or scans</label> : null}
+      <div className="mt-4 flex justify-end gap-2"><button className="btn-secondary" onClick={onClose}>Back</button><button className="btn-primary" disabled={busy} onClick={async () => { if ((await run(() => api(`${base}/consultations/${consultationId}/finalize`, { body: { releasedToPatient: release, closeWithPendingTests: closeAnyway } }))) !== undefined) onDone(); }}>{busy ? 'Finalizing…' : 'Finalize'}</button></div>
     </Modal>
   );
 }

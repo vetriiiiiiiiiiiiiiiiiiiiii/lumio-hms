@@ -178,7 +178,7 @@ export class RadiologyService {
           'RadiologyOrder',
           o.id,
           { orderNumber: o.orderNumber, patientId: visit.patientId, visitId, modality: s.modality, priority: input.priority },
-          { eventType: 'radiology.order.created', payload: { orderId: o.id, orderNumber: o.orderNumber, priority: input.priority, modality: s.modality } },
+          { eventType: 'radiology.order.created', payload: { orderId: o.id, orderNumber: o.orderNumber, priority: input.priority, modality: s.modality, patientId: visit.patientId } },
         );
       }
       const rows = await tx.radiologyOrder.findMany({ where: { id: { in: created } }, include: RAD_INCLUDE, orderBy: { createdAt: 'asc' } });
@@ -293,7 +293,7 @@ export class RadiologyService {
         'RadiologyOrder',
         id,
         { orderNumber: o.orderNumber, scheduledAt: start.toISOString(), overrode: clashes.map((c) => c.orderNumber).join(',') || null },
-        { eventType: 'radiology.order.scheduled', payload: { orderId: id, scheduledAt: start.toISOString() } },
+        { eventType: 'radiology.order.scheduled', payload: { orderId: id, orderNumber: o.orderNumber, scheduledAt: start.toISOString(), patientId: o.patientId } },
       );
       return this.view(await this.load(tx, ctx, id), 'staff');
     });

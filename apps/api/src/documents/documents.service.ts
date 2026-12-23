@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { Readable } from 'node:stream';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma, type DocumentKind } from '@lumio/db';
 import { BillingService } from '../billing/billing.service';
@@ -10,8 +11,9 @@ import type { ClientInfo } from '../common/http/request-context';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { InvestigationsService } from '../diagnostics/investigations.service';
 import { StorageService } from '../diagnostics/storage.service';
+import type { EmailContent, OutboxEvent as NotifiedEvent } from '../notifications/notification.service';
 import { renderPdf, type DocSpec } from './pdf';
-import { dischargeSpec, invoiceSpec, labSpec, prescriptionSpec, radiologySpec, receiptSpec, type Ctx } from './specs';
+import { consultationSpec, dischargeSpec, invoiceSpec, labSpec, prescriptionSpec, radiologySpec, receiptSpec, type Ctx } from './specs';
 
 /** Which staff permissions may open each kind of saved document. Clinical kinds also need a care relationship. */
 export const KIND_ACCESS: Record<DocumentKind, { perms: Array<Parameters<typeof has>[1]>; clinical: boolean }> = {
@@ -19,6 +21,7 @@ export const KIND_ACCESS: Record<DocumentKind, { perms: Array<Parameters<typeof 
   LAB_REPORT: { perms: ['lab.order.read', 'consultation.read'], clinical: true },
   RADIOLOGY_REPORT: { perms: ['radiology.order.read', 'consultation.read'], clinical: true },
   DISCHARGE_SUMMARY: { perms: ['admission.read', 'consultation.read'], clinical: true },
+  CONSULTATION_SUMMARY: { perms: ['consultation.read'], clinical: true },
   INVOICE: { perms: ['billing.invoice.read'], clinical: false },
   PAYMENT_RECEIPT: { perms: ['billing.invoice.read'], clinical: false },
 };
@@ -31,6 +34,15 @@ interface OutboxEvent {
   id: string;
   eventType: string;
   payload: Prisma.JsonValue;
+}
+
+/** Resend accepts 40 MB per email after encoding; mailboxes often accept about 25 MB. */
+const EMAIL_ATTACHMENT_BYTES = 15 * 1024 * 1024;
+
+async function readAll(stream: Readable): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const c of stream) chunks.push(c as Buffer);
+  return Buffer.concat(chunks);
 }
 
 /**
@@ -58,6 +70,9 @@ export class DocumentsService {
       case 'prescription.created':
         if (p.supersedesId) await this.setStatus('PRESCRIPTION', p.supersedesId, 'SUPERSEDED');
         return (await this.prescription(p.prescriptionId!)) ? 1 : 0;
+      case 'consultation.finalized':
+      case 'consultation.amended':
+        return (await this.consultation(p.consultationId!)) ? 1 : 0;
       case 'prescription.cancelled':
         return this.setStatus('PRESCRIPTION', p.prescriptionId!, 'CANCELLED');
       case 'lab.report.released':
@@ -90,6 +105,35 @@ export class DocumentsService {
     return this.save({
       kind: 'PRESCRIPTION', sourceId: id, sourceKey: `rx:${id}:v${p.version}`, hospitalId: p.hospitalId, patientId: p.patientId, number: p.prescriptionNumber, title: 'Prescription', releasedToPatient: true,
       build: (c) => prescriptionSpec({ ...v, patient: { ...p.patient, dateOfBirth: p.patient.dateOfBirth.toISOString().slice(0, 10) }, visit: p.visit, allergies: p.patient.allergies.map((a) => a.allergen) }, c),
+    });
+  }
+
+  /** Only when the doctor released the summary to the patient. An amendment makes a new copy. */
+  async consultation(id: string) {
+    const c = await this.prisma.consultation.findUnique({
+      where: { id },
+      include: {
+        diagnoses: { where: { status: { not: 'ENTERED_IN_ERROR' } }, orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
+        patient: { select: { globalPatientId: true, fullName: true, dateOfBirth: true, gender: true } },
+        doctor: { select: { user: { select: { fullName: true } } } },
+        visit: { select: { visitNumber: true, checkedInAt: true, department: { select: { name: true } }, followUps: { where: { status: { in: ['PLANNED', 'BOOKED'] } }, take: 1, select: { recommendedDate: true } } } },
+      },
+    });
+    if (!c || c.status !== 'FINALIZED' || !c.releasedToPatient) return null;
+    return this.save({
+      kind: 'CONSULTATION_SUMMARY', sourceId: id, sourceKey: `con:${id}:v${c.version}`, hospitalId: c.hospitalId, patientId: c.patientId, number: c.visit.visitNumber, title: 'Visit summary', releasedToPatient: true,
+      build: (x) =>
+        consultationSpec(
+          {
+            visitNumber: c.visit.visitNumber, version: c.version, department: c.visit.department.name, doctor: c.doctor.user.fullName,
+            visitedAt: c.visit.checkedInAt.toISOString(), finalizedAt: c.finalizedAt!.toISOString(),
+            patient: { ...c.patient, dateOfBirth: c.patient.dateOfBirth.toISOString().slice(0, 10) },
+            chiefComplaint: c.chiefComplaint, assessment: c.assessment, plan: c.plan, followUpInstructions: c.followUpInstructions,
+            diagnoses: c.diagnoses.map((d) => ({ description: d.description, type: d.type })),
+            followUpDate: c.visit.followUps[0]?.recommendedDate.toISOString().slice(0, 10) ?? null,
+          },
+          x,
+        ),
     });
   }
 
@@ -217,11 +261,80 @@ export class DocumentsService {
     const has = async (kind: DocumentKind) => new Set((await this.prisma.document.findMany({ where: { kind }, select: { sourceId: true }, distinct: ['sourceId'] })).map((d) => d.sourceId));
     const skip = async (kind: DocumentKind, ids: string[]) => { const s = await has(kind); return ids.filter((i) => !s.has(i)); };
     await run('prescriptions', await skip('PRESCRIPTION', (await this.prisma.prescription.findMany({ where: { finalizedAt: { not: null }, status: { not: 'CANCELLED' } }, select: { id: true } })).map((r) => r.id)), (id) => this.prescription(id));
+    await run('consultations', await skip('CONSULTATION_SUMMARY', (await this.prisma.consultation.findMany({ where: { status: 'FINALIZED', releasedToPatient: true }, select: { id: true } })).map((r) => r.id)), (id) => this.consultation(id));
     await run('labReports', await skip('LAB_REPORT', (await this.prisma.labOrder.findMany({ where: { report: { isNot: null } }, select: { id: true } })).map((r) => r.id)), (id) => this.lab(id));
     await run('radiologyReports', await skip('RADIOLOGY_REPORT', (await this.prisma.radiologyOrder.findMany({ where: { releasedVersion: { not: null } }, select: { id: true } })).map((r) => r.id)), (id) => this.radiology(id));
     await run('invoices', await skip('INVOICE', (await this.prisma.invoice.findMany({ where: { status: { not: 'DRAFT' } }, select: { id: true } })).map((r) => r.id)), (id) => this.invoice(id));
     await run('receipts', await skip('PAYMENT_RECEIPT', (await this.prisma.payment.findMany({ select: { id: true } })).map((r) => r.id)), (id) => this.receipt(id));
     await run('dischargeSummaries', await skip('DISCHARGE_SUMMARY', (await this.prisma.dischargeSummary.findMany({ where: { status: 'FINAL', releasedToPatient: true }, select: { admissionId: true } })).map((r) => r.admissionId)), (id) => this.discharge(id));
+    return out;
+  }
+
+  // ─────────── Email ───────────
+
+  /** What the patient's email about this event carries. Only current, released copies of this patient. */
+  async emailContent(ev: NotifiedEvent, patientId: string): Promise<EmailContent> {
+    const p = (ev.payload ?? {}) as Record<string, string | null | undefined>;
+    const out: EmailContent = { lines: [], attachments: [], omitted: false };
+    let room = EMAIL_ATTACHMENT_BYTES;
+    const attach = async (f: { storageKey: string; fileName: string; contentType: string; sizeBytes: number }) => {
+      if (f.sizeBytes > room) {
+        out.omitted = true;
+        return;
+      }
+      const stream = await this.storage.open(f.storageKey);
+      if (!stream) throw new Error(`Stored file missing for ${f.fileName}`);
+      out.attachments.push({ fileName: f.fileName, contentType: f.contentType, content: await readAll(stream) });
+      room -= f.sizeBytes;
+    };
+    const document = async (kind: DocumentKind, sourceId: string | null | undefined) => {
+      if (!sourceId) return;
+      const d = await this.prisma.document.findFirst({ where: { kind, sourceId, patientId, status: 'CURRENT', releasedToPatient: true }, select: { storageKey: true, fileName: true, sizeBytes: true } });
+      if (d) await attach({ ...d, contentType: 'application/pdf' });
+    };
+    switch (ev.eventType) {
+      case 'prescription.created':
+        await document('PRESCRIPTION', p.prescriptionId);
+        break;
+      case 'consultation.finalized':
+        await document('CONSULTATION_SUMMARY', p.consultationId);
+        break;
+      case 'lab.report.released':
+        await document('LAB_REPORT', p.orderId);
+        break;
+      case 'radiology.report.verified': {
+        await document('RADIOLOGY_REPORT', p.orderId);
+        // Pictures and PDFs open anywhere; DICOM files need a viewer, so they stay in the portal.
+        const files = await this.prisma.radiologyAttachment.findMany({ where: { orderId: p.orderId!, order: { patientId, releasedVersion: { not: null } }, OR: [{ contentType: { startsWith: 'image/' } }, { contentType: 'application/pdf' }] }, orderBy: { createdAt: 'asc' } });
+        for (const f of files) await attach(f);
+        break;
+      }
+      case 'billing.invoice.created':
+        await document('INVOICE', p.invoiceId ?? ev.aggregateId);
+        break;
+      case 'billing.payment.received':
+        await document('PAYMENT_RECEIPT', p.paymentId);
+        break;
+      case 'discharge_summary.released':
+        await document('DISCHARGE_SUMMARY', p.admissionId);
+        break;
+      case 'lab.order.created': {
+        const items = await this.prisma.labOrderItem.findMany({ where: { orderId: ev.aggregateId, status: { not: 'CANCELLED' }, order: { patientId } }, select: { testName: true }, orderBy: { createdAt: 'asc' } });
+        out.lines.push(...items.map((i) => `• ${i.testName}`));
+        break;
+      }
+      case 'radiology.order.created':
+      case 'radiology.order.scheduled': {
+        const o = await this.prisma.radiologyOrder.findFirst({ where: { id: ev.aggregateId, patientId }, select: { serviceName: true, service: { select: { preparationInstructions: true } } } });
+        if (o) out.lines.push(`• ${o.serviceName}`, ...(o.service.preparationInstructions ? [`How to prepare: ${o.service.preparationInstructions}`] : []));
+        break;
+      }
+      case 'pharmacy.dispensed': {
+        const items = await this.prisma.dispensationItem.findMany({ where: { dispensationId: ev.aggregateId, quantityDispensed: { gt: 0 }, dispensation: { patientId } }, select: { quantityDispensed: true, prescriptionItem: { select: { medicineName: true, strength: true, dose: true, frequency: true, sortOrder: true } } }, orderBy: { prescriptionItem: { sortOrder: 'asc' } } });
+        out.lines.push(...items.map((i) => `• ${[i.prescriptionItem.medicineName, i.prescriptionItem.strength].filter(Boolean).join(' ')} × ${i.quantityDispensed}: ${i.prescriptionItem.dose}, ${i.prescriptionItem.frequency}`));
+        break;
+      }
+    }
     return out;
   }
 

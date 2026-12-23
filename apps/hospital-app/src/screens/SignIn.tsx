@@ -1,3 +1,4 @@
+import logo from '../assets/lumio-logo.png';
 import { useEffect, useRef, useState } from 'react';
 import type { LoginResponse } from '@lumio/types';
 import { api, ApiError, auth, checkServer, defaultServer, getServer, isWebApp, setServer } from '../lib/api';
@@ -97,8 +98,8 @@ export function SignIn({ onSignedIn, sessionEnded }: { onSignedIn: () => Promise
 
   return (
     <div className="flex h-full">
-      <aside className="hidden w-[42%] flex-col justify-between bg-navy p-10 text-white lg:flex">
-        <div className="[&_span]:text-white"><Logo /></div>
+      <aside className="hidden w-[42%] flex-col justify-between bg-black p-10 text-white lg:flex">
+        <img src={logo} width={300} alt="Lumio Hospital Management" className="-ml-3 max-w-full" />
         <div>
           <h1 className="text-3xl font-semibold leading-tight tracking-tight">One connected hospital.</h1>
           <p className="mt-3 max-w-sm text-white/70">Reception, clinical, diagnostics, pharmacy and billing in one place, for every Lumio hospital you work in.</p>

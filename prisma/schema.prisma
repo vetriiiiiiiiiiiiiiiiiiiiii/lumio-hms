@@ -3357,6 +3357,7 @@ enum DocumentKind {
   INVOICE
   PAYMENT_RECEIPT
   DISCHARGE_SUMMARY
+  CONSULTATION_SUMMARY
 }
 
 enum DocumentStatus {

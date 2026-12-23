@@ -1,3 +1,4 @@
+import mark from '../assets/lumio-mark.png';
 import { useCallback, useState } from 'react';
 import { ApiError } from '../lib/api';
 
@@ -72,10 +73,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
 export function Logo() {
   return (
     <div className="flex items-center gap-2.5">
-      <svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true">
-        <rect width="28" height="28" rx="6" fill="#087F68" />
-        <path d="M14 7v14M7 14h14" stroke="#fff" strokeWidth="3.2" strokeLinecap="round" />
-      </svg>
+      <img src={mark} width={32} height={32} alt="" />
       <span className="text-[15px] font-semibold tracking-tight text-navy">Lumio <span className="font-normal text-muted">HMS</span></span>
     </div>
   );
@@ -113,6 +111,23 @@ const STATUS_STYLE: Record<string, string> = {
 };
 export function StatusBadge({ status }: { status: string }) {
   return <span className={`badge ${STATUS_STYLE[status] ?? 'bg-canvas text-muted'}`}>{status === 'CHECKED_IN' ? 'Waiting' : titleCase(status)}</span>;
+}
+
+export interface Journey { stage: 'WAITING' | 'WITH_DOCTOR' | 'AT_TESTS' | 'RESULTS_READY' | 'AT_PHARMACY' | 'MEDICINES_READY' | 'DONE' | 'CANCELLED'; testsOrdered: number; testsDone: number }
+const STAGE: Record<Journey['stage'], [string, string]> = {
+  WAITING: ['Waiting for doctor', 'bg-warning/10 text-warning'],
+  WITH_DOCTOR: ['With doctor', 'bg-navy/10 text-navy'],
+  AT_TESTS: ['At lab / scan', 'bg-warning/10 text-warning'],
+  RESULTS_READY: ['Results ready: see doctor', 'bg-success/10 text-success'],
+  AT_PHARMACY: ['At pharmacy', 'bg-primary-subtle text-primary'],
+  MEDICINES_READY: ['Medicines ready', 'bg-success/10 text-success'],
+  DONE: ['Done', 'bg-canvas text-muted'],
+  CANCELLED: ['Cancelled', 'bg-canvas text-muted'],
+};
+/** Where the patient is now: doctor, lab/scan, back to the doctor, pharmacy. */
+export function StageBadge({ journey }: { journey: Journey }) {
+  const [label, style] = STAGE[journey.stage];
+  return <><span className={`badge ${style}`}>{label}</span>{journey.stage === 'AT_TESTS' ? <span className="mt-0.5 block text-xs text-muted">{journey.testsDone} of {journey.testsOrdered} ready</span> : null}</>;
 }
 
 export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: Array<{ id: T; label: string; count?: number }> }) {

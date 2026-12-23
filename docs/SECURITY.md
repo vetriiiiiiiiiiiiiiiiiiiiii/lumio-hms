@@ -135,6 +135,11 @@ transcripts require consent and have retention limits.
 * **FHIR export** is audited (`patient.fhir_exported`). Staff exports need clinical access plus a care
   relationship or an audited emergency reason and contain only that hospital's records; patient exports
   contain only what was released to them.
+* **Documents by email (owner's decision, 2026-12-23):** patient emails attach the PDFs. Email is not
+  end-to-end encrypted and an address may be mistyped or shared, so review this before real patients;
+  `EMAIL_PATIENT_DOCUMENTS=false` returns to portal links only. Only current, released copies of that
+  patient are attached, nothing clinical is stored with the message, and each send is audited
+  (`document.emailed`). Patients can turn email off in their preferences. The address need not be verified.
 * **One email for staff and patient**: adding a patient profile to a staff account needs the current
   password; inviting an existing patient's email as staff keeps their patient profile and emails them.
 
