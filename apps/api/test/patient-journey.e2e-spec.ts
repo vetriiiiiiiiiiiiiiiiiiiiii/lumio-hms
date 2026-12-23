@@ -68,6 +68,14 @@ describe('Patient journey (e2e)', () => {
     visitId = a.visit.id;
     appointmentId = a.id;
     expect((await doctorStage()).stage).toBe('WAITING');
+    // The nurse sees who still needs vitals; the doctor sees when they are done.
+    const vitals = async () => [((await get('/queue', c.reception).expect(200)).body.items as Array<{ visitId: string; vitalsRecorded: boolean }>).find((v) => v.visitId === visitId)!.vitalsRecorded, ((await get('/doctor/worklist', c.doc).expect(200)).body.visits as Array<{ visitId: string; vitalsRecorded: boolean }>).find((v) => v.visitId === visitId)!.vitalsRecorded];
+    expect(await vitals()).toEqual([false, false]);
+    const nurse = await role(['NURSE']);
+    const v = (await post(`/patients/${p.patientId}/vitals`, nurse, { visitId, pulseBpm: 80 }).expect(201)).body;
+    expect(await vitals()).toEqual([true, true]);
+    await ctx.prisma.vital.update({ where: { id: v.id }, data: { enteredInError: true, errorReason: 'Wrong patient', errorMarkedAt: new Date(), errorMarkedById: c.doctor.staffId } });
+    expect(await vitals()).toEqual([false, false]);
     expect((await mails()).get('patient.checked_in')?.text).toMatch(/token number is \d+/);
   });
 
@@ -124,18 +132,25 @@ describe('Patient journey (e2e)', () => {
     await post(`/lab-orders/${labOrder.id}/review`, c.doc).expect(201);
     await post(`/radiology-orders/${scanId}/review`, c.doc).expect(201);
     expect((await doctorStage()).stage).toBe('WITH_DOCTOR');
-    const rx = (await post(`/consultations/${consultationId}/prescriptions`, c.doc, { items: [{ medicineName: 'Paracetamol', strength: '500 mg', dose: '1 tablet', route: 'Oral', frequency: 'Twice a day', durationDays: 5, quantity: 10 }] }).expect(201)).body;
-    await post(`/prescriptions/${rx.id}/finalize`, c.doc).expect(201);
-    await post(`/consultations/${consultationId}/finalize`, c.doc).expect(201);
+    // The doctor sees the pharmacy's live stock and picks from it.
+    const seen = (await get('/pharmacy/formulary?q=paracet&inStock=true', c.doc).expect(200)).body;
+    expect(seen).toMatchObject([{ id: medicineId, genericName: 'Paracetamol', available: 100 }]);
+    const rx = (await post(`/consultations/${consultationId}/prescriptions`, c.doc, { items: [{ medicineId, medicineName: 'Paracetamol', strength: '500 mg', dose: '1 tablet', route: 'Oral', frequency: 'Twice a day', durationDays: 5, quantity: 10 }] }).expect(201)).body;
+    // Closing the file finalizes the draft and puts it at the pharmacy with a token.
+    const closed = (await post(`/consultations/${consultationId}/finalize`, c.doc, { finalizePrescription: true }).expect(201)).body;
+    expect(closed.pharmacy).toEqual({ tokens: [expect.any(Number)], waiting: 0 });
     expect((await doctorStage()).stage).toBe('AT_PHARMACY');
     const m = await mails();
     isPdf(m.get('prescription.created'), /^Prescription/);
     isPdf(m.get('consultation.finalized'), /^Visit summary/);
     // The pharmacy sees it with no one sending it over.
     const q = (await get('/pharmacy/queue', pharmacist).expect(200)).body;
-    expect(q.incoming.map((x: { prescriptionId: string }) => x.prescriptionId)).toContain(rx.id);
-    dispensationId = (await post('/pharmacy/dispensations', pharmacist, { prescriptionId: rx.id }).expect(201)).body.id;
-    expect((await mails()).get('pharmacy.token.created')?.text).toMatch(/pharmacy token is \d+/);
+    const mine = q.dispensations.find((x: { prescription: { id: string } }) => x.prescription.id === rx.id);
+    expect(mine).toMatchObject({ status: 'QUEUED', token: closed.pharmacy.tokens[0], createdBy: expect.any(String) });
+    dispensationId = mine.id;
+    const s = (await get(`/pharmacy/dispensations/${dispensationId}/suggestions`, pharmacist).expect(200)).body[mine.items[0].id];
+    expect(s[0]).toMatchObject({ id: medicineId, chosenByDoctor: true });
+    expect(m.get('pharmacy.token.created')?.text).toMatch(/pharmacy token is \d+/);
   });
 
   it('7. the pharmacy prepares and hands over: the journey is done', async () => {
@@ -146,6 +161,21 @@ describe('Patient journey (e2e)', () => {
     await post(`/pharmacy/dispensations/${dispensationId}/dispense`, pharmacist).expect(201);
     expect((await doctorStage()).stage).toBe('DONE');
     expect((await mails()).get('pharmacy.dispensed')?.text).toContain('Paracetamol 500 mg × 10');
+  });
+
+  it('8. billing sees the finished patient with everything still to pay, until it is paid', async () => {
+    const billing = await role(['BILLING_STAFF']);
+    const row = async () => ((await get('/billing/due', billing).expect(200)).body.items as Array<Record<string, unknown> & { visitId: string }>).find((i) => i.visitId === visitId);
+    const charges = (await get(`/billing/visits/${visitId}/charges`, billing).expect(200)).body.charges as Array<{ sourceType: string; lineTotal: number }>;
+    expect(charges.map((x) => x.sourceType).sort()).toEqual(expect.arrayContaining(['LAB_TEST', 'MEDICINE', 'RADIOLOGY']));
+    const total = charges.reduce((s, x) => s + x.lineTotal, 0);
+    expect(await row()).toMatchObject({ unbilled: total, onInvoices: 0, due: total, draftInvoiceId: null, journey: { stage: 'DONE' } });
+    const inv = (await post('/billing/invoices', billing, { patientId: p.patientId, visitId }).expect(201)).body;
+    expect(await row()).toMatchObject({ unbilled: 0, onInvoices: total, due: total, draftInvoiceId: inv.id });
+    await post(`/billing/invoices/${inv.id}/finalize`, billing).expect(201);
+    expect(await row()).toMatchObject({ draftInvoiceId: null, openInvoiceId: inv.id });
+    await post(`/billing/invoices/${inv.id}/payments`, billing, { amount: total, method: 'UPI', reference: 'UPI-JOURNEY', idempotencyKey: 'journey-pay-1' }).expect(201);
+    expect(await row()).toBeUndefined();
   });
 
   it('keeps clinical details out of the stored messages, and records that documents were emailed', async () => {

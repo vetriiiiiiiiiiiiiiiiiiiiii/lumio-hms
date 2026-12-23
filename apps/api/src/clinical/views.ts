@@ -87,6 +87,7 @@ export function toPrescriptionView(p: PrescriptionRow) {
       quantity: num(i.quantity),
       timing: i.timing,
       instructions: i.instructions,
+      medicineId: i.medicineId,
     })),
   };
 }

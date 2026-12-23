@@ -66,6 +66,13 @@ export async function journeysFor(db: Tx | PrismaService, visitIds: string[]): P
   );
 }
 
+/** Visits that already have a set of vitals (entries marked as errors do not count). */
+export async function visitsWithVitals(db: Tx | PrismaService, visitIds: string[]): Promise<Set<string>> {
+  if (visitIds.length === 0) return new Set();
+  const rows = await db.vital.findMany({ where: { visitId: { in: visitIds }, enteredInError: false }, select: { visitId: true }, distinct: ['visitId'] });
+  return new Set(rows.map((r) => r.visitId!));
+}
+
 /** Tests and scans ordered in the visit whose results are not verified yet. */
 export async function pendingTests(db: Tx | PrismaService, visitId: string): Promise<number> {
   const j = (await journeysFor(db, [visitId])).get(visitId);

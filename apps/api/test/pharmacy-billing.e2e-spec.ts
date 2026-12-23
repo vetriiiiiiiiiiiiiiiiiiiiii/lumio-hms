@@ -495,6 +495,136 @@ describe('Pharmacy, inventory and billing (e2e)', () => {
     });
   });
 
+  describe('pharmacist assistance', () => {
+    const start = async (items: unknown[], patientId?: string) => {
+      const rx = await prescribe(items, patientId);
+      return (await post('/pharmacy/dispensations', pharmacist, { prescriptionId: rx.prescriptionId, warehouseId: pharmA }).expect(201)).body as { id: string; items: Array<{ id: string }> };
+    };
+    const assist = async (id: string) => (await get(`/pharmacy/dispensations/${id}/assist`, pharmacist).expect(200)).body;
+
+    it('works out the full course only when the doctor’s wording is clear', async () => {
+      const d = await start([med('Paracetamol', { quantity: undefined }), med('Ibuprofen', { quantity: undefined, frequency: 'When required' })]);
+      const a = await assist(d.id);
+      expect(d.items.map((i) => a.items[i.id].courseQuantity)).toEqual([15, null]);
+      expect(a.allergies).toEqual([]);
+    });
+
+    it('lists other brands of the same medicine and strength', async () => {
+      const other = (await post('/medicines', inv, { code: 'PCMX', genericName: 'Paracetamol', brandName: 'Zeta', strength: '500mg', form: 'tablet', unit: 'tablet', sellingPrice: 3 }).expect(201)).body.id;
+      const strong = (await post('/medicines', inv, { code: 'PCM9', genericName: 'Paracetamol', brandName: 'Zeta Forte', strength: '900 mg', form: 'Tablet', unit: 'tablet', sellingPrice: 3 }).expect(201)).body.id;
+      const d = await start([med('Calpol')]);
+      const s = (await get(`/pharmacy/dispensations/${d.id}/suggestions`, pharmacist).expect(200)).body[d.items[0]!.id] as Array<{ id: string; equivalentIds: string[] }>;
+      const calpol = s.find((m) => m.id === meds.PCM500)!;
+      expect(calpol.equivalentIds).toContain(other);
+      expect(calpol.equivalentIds).not.toContain(strong);
+    });
+
+    it('stops a medicine the patient is allergic to, even under a brand name, until it is checked', async () => {
+      // Its own medicine, so the stock counted by other tests does not change.
+      const taxim = (await post('/medicines', inv, { code: 'CEF200', genericName: 'Cefixime', brandName: 'Taxim', strength: '200 mg', form: 'Tablet', unit: 'tablet', sellingPrice: 8 }).expect(201)).body.id;
+      const supplierId = (await ctx.prisma.supplier.findFirstOrThrow({ where: { hospitalId: c.hospA.id } })).id;
+      await post('/inventory/receipts', inv, { warehouseId: pharmA, supplierId, items: [{ medicineId: taxim, batchNumber: 'CEF-1', expiryDate: '2030-01-31', quantity: 10, purchasePrice: 5, sellingPrice: 8 }] }).expect(201);
+      const patient = await createPatient(ctx.prisma);
+      const d = await start([med('Taxim', { strength: '200 mg' })], patient.id);
+      await ctx.prisma.allergy.create({ data: { patientId: patient.id, hospitalId: c.hospB.id, allergen: 'Cefixime', category: 'DRUG', recordedById: c.doctor.staffId } });
+      expect((await assist(d.id)).allergies).toMatchObject([{ allergen: 'Cefixime' }]);
+      const line = { itemId: d.items[0]!.id, medicineId: taxim, quantity: 1 };
+      expect((await post(`/pharmacy/dispensations/${d.id}/prepare`, pharmacist, { items: [line] }).expect(409)).body.error.code).toBe('ALLERGY_CONFLICT');
+      expect((await ctx.prisma.dispensation.findUniqueOrThrow({ where: { id: d.id } })).status).toBe('QUEUED');
+      await post(`/pharmacy/dispensations/${d.id}/prepare`, pharmacist, { items: [{ ...line, allergyChecked: true }] }).expect(201);
+      expect((await ctx.prisma.auditLog.findFirstOrThrow({ where: { action: 'pharmacy.prepared', entityId: d.id } })).metadata).toMatchObject({ allergyChecked: 1 });
+      await post(`/pharmacy/dispensations/${d.id}/dispense`, pharmacist, { identityChecked: true, counselled: true }).expect(201);
+      expect((await ctx.prisma.auditLog.findFirstOrThrow({ where: { action: 'pharmacy.dispensed', entityId: d.id } })).metadata).toMatchObject({ identityChecked: true, counselled: true });
+      // The next prescription for the same medicine shows what was already collected.
+      const con = await ctx.prisma.consultation.findFirstOrThrow({ where: { visit: { patientId: patient.id } } });
+      const rx2 = (await post(`/consultations/${con.id}/prescriptions`, c.doc, { items: [med('Cefixime', { strength: '200 mg' })] }).expect(201)).body;
+      await post(`/prescriptions/${rx2.id}/finalize`, c.doc, { overrideAllergyReason: 'Tolerated before' }).expect(201);
+      const again = (await post('/pharmacy/dispensations', pharmacist, { prescriptionId: rx2.id, warehouseId: pharmA }).expect(201)).body;
+      expect((await assist(again.id)).doctorOverrideReason).toBe('Tolerated before');
+      expect((await assist(again.id)).items[again.items[0]!.id].recent).toMatchObject([{ quantity: 1 }]);
+    });
+
+    it('is only for pharmacy staff of the same hospital', async () => {
+      const d = await start([med('Paracetamol')]);
+      await get(`/pharmacy/dispensations/${d.id}/assist`, c.reception).expect(403);
+      await get(`/pharmacy/dispensations/${d.id}/assist`, pharmacistB, c.hospB.id).expect(404);
+    });
+  });
+
+  describe('doctor and pharmacy together', () => {
+    const open = async (items: unknown[], patientId?: string) => {
+      const pid = patientId ?? (await createPatient(ctx.prisma)).id;
+      const visitId = await walkIn(pid);
+      const con = (await post(`/visits/${visitId}/consultation`, c.doc).expect(201)).body.id as string;
+      await patch(`/consultations/${con}`, c.doc, { chiefComplaint: 'Fever', assessment: 'Viral fever' }).expect(200);
+      const rx = (await post(`/consultations/${con}/prescriptions`, c.doc, { items }).expect(201)).body.id as string;
+      return { pid, visitId, con, rx };
+    };
+    const close = (con: string) => post(`/consultations/${con}/finalize`, c.doc, { finalizePrescription: true });
+    const token = (rx: string) => ctx.prisma.dispensation.findUnique({ where: { prescriptionId: rx } });
+    let taxim: string;
+    beforeAll(async () => {
+      taxim = (await ctx.prisma.medicine.findFirstOrThrow({ where: { hospitalId: c.hospA.id, code: 'CEF200' } })).id;
+    });
+
+    it('shows the doctor only stock that can be given: no expired, reserved or store-room stock', async () => {
+      const m = (await post('/medicines', inv, { code: 'FRM1', genericName: 'Formularin', strength: '10 mg', form: 'Tablet', unit: 'tablet', sellingPrice: 4 }).expect(201)).body.id;
+      const find = async (stockOnly = false) => (await get(`/pharmacy/formulary?q=formularin&inStock=${stockOnly}`, c.doc).expect(200)).body;
+      expect(await find()).toMatchObject([{ available: 0, price: 4 }]);
+      expect(await find(true)).toEqual([]);
+      const add = async (warehouseId: string, batchNumber: string, days: number, quantity: number, reserved = 0) => {
+        const b = await ctx.prisma.medicineBatch.create({ data: { hospitalId: c.hospA.id, medicineId: m, batchNumber, expiryDate: new Date(`${day(days)}T00:00:00Z`), purchasePrice: 1, sellingPrice: 4 } });
+        await ctx.prisma.stockBalance.create({ data: { warehouseId, batchId: b.id, quantity, reserved } });
+      };
+      await add(pharmA, 'OLD', -3, 50);
+      await add(storeA, 'STORE', 300, 70);
+      await add(pharmA, 'GOOD', 300, 20, 5);
+      expect(await find(true)).toMatchObject([{ available: 15 }]);
+      await ctx.prisma.stockBalance.deleteMany({ where: { batch: { medicineId: m } } });
+    });
+
+    it('refuses a picked medicine from another hospital', async () => {
+      const { con, rx } = await open([med('Paracetamol')]);
+      const foreign = await ctx.prisma.medicine.create({ data: { hospitalId: c.hospB.id, code: 'FOR1', genericName: 'Foreign', form: 'Tablet', unit: 'tablet', sellingPrice: 1 } });
+      expect((await put(`/prescriptions/${rx}`, c.doc, { items: [med('Foreign', { medicineId: foreign.id })] }).expect(400)).body.error.code).toBe('MEDICINE_NOT_AVAILABLE');
+      await ctx.prisma.medicine.delete({ where: { id: foreign.id } });
+      await close(con).expect(201);
+    });
+
+    it('closing with an allergy conflict closes nothing and sends nothing', async () => {
+      const patient = await createPatient(ctx.prisma);
+      const { con, rx, visitId } = await open([med('Cefixime', { medicineId: taxim })], patient.id);
+      await ctx.prisma.allergy.create({ data: { patientId: patient.id, hospitalId: c.hospA.id, allergen: 'Cefixime', category: 'DRUG', recordedById: c.doctor.staffId } });
+      expect((await close(con).expect(409)).body.error.code).toBe('ALLERGY_CONFLICT');
+      expect((await ctx.prisma.visit.findUniqueOrThrow({ where: { id: visitId } })).status).toBe('OPEN');
+      expect((await ctx.prisma.prescription.findUniqueOrThrow({ where: { id: rx } })).status).toBe('DRAFT');
+      expect(await token(rx)).toBeNull();
+    });
+
+    it('withdraws the old token when the doctor changes the prescription, and sends the new one', async () => {
+      const { con, rx } = await open([med('Taxim', { medicineId: taxim, strength: '200 mg' })]);
+      await close(con).expect(201);
+      const old = (await token(rx))!;
+      const items = (await get(`/pharmacy/dispensations/${old.id}`, pharmacist).expect(200)).body.items;
+      await post(`/pharmacy/dispensations/${old.id}/prepare`, pharmacist, { items: [{ itemId: items[0].id, medicineId: taxim, quantity: 2 }] }).expect(201);
+      const reserved = async () => (await ctx.prisma.stockBalance.aggregate({ where: { batch: { medicineId: taxim } }, _sum: { reserved: true } }))._sum.reserved;
+      expect(await reserved()).toBe(2);
+      const next = (await post(`/prescriptions/${rx}/revise`, c.doc).expect(201)).body.id;
+      await post(`/prescriptions/${next}/finalize`, c.doc).expect(201);
+      expect((await token(rx))!.status).toBe('CANCELLED');
+      expect(await reserved()).toBe(0);
+      expect((await post(`/pharmacy/dispensations/${old.id}/dispense`, pharmacist).expect(409)).body.error.code).toBe('INVALID_STATUS_TRANSITION');
+      expect(await token(next)).toMatchObject({ status: 'QUEUED' });
+      await post(`/prescriptions/${next}/cancel`, c.doc, { reason: 'Not needed any more' }).expect(201);
+      expect((await token(next))!.status).toBe('CANCELLED');
+    });
+
+    it('keeps the stock list from staff who neither prescribe nor dispense', async () => {
+      await get('/pharmacy/formulary', c.reception).expect(403);
+      await get('/pharmacy/formulary', c.doc, c.hospB.id).expect(403);
+    });
+  });
+
   describe('medicine trays', () => {
     const tray = (a: Actor, location: string, extra: Record<string, unknown> = {}) => put('/inventory/trays', a, { warehouseId: pharmA, medicineId: meds.PCM500, location, ...extra });
 

@@ -245,9 +245,10 @@ Error codes: `CODE_TAKEN`, `DUPLICATE_TEST`, `DUPLICATE_SERVICE`, `DUPLICATE_PAR
 | POST | `/stock-transfers/:id/approve` (not by the requester) | `inventory.transfer.approve` |
 | POST | `/stock-transfers/:id/dispatch`, `/cancel` (sending hospital), `/receive` (receiving hospital) | `inventory.manage` |
 | GET | `/pharmacy/queue?status=waiting\|QUEUED\|READY\|DISPENSED\|CANCELLED\|all&q=&date=` | `pharmacy.prescription.read` |
+| GET | `/pharmacy/formulary?q=&inStock=` (medicines with free, unexpired pharmacy stock) | `hospital.read` + (`prescription.create` or `pharmacy.prescription.read`) |
 | POST | `/pharmacy/dispensations` (token for a finalized prescription), `/:id/cancel` | `pharmacy.token.manage` |
-| GET | `/pharmacy/dispensations/:id`, `/:id/suggestions` | `pharmacy.prescription.read` |
-| POST | `/pharmacy/dispensations/:id/prepare` (FEFO reservation), `/:id/dispense` | `pharmacy.dispense` |
+| GET | `/pharmacy/dispensations/:id`, `/:id/suggestions` (with other brands of the same generic, strength and form), `/:id/assist` (allergies, course quantity, already collected) | `pharmacy.prescription.read` |
+| POST | `/pharmacy/dispensations/:id/prepare` (FEFO reservation), `/:id/dispense` (optional `identityChecked`, `counselled`, audited) | `pharmacy.dispense` — 409 `ALLERGY_CONFLICT` unless the line has `allergyChecked` |
 
 Patient portal: `GET /patients/me/medicines` (`self.records.read`) — token and status only, no batch data.
 
@@ -256,6 +257,7 @@ Patient portal: `GET /patients/me/medicines` (`self.records.read`) — token and
 |---|---|---|
 | GET | `/services` | `hospital.read` + (`billing.invoice.read`, `billing.invoice.create` or `hospital.settings.manage`) |
 | POST / PATCH | `/services`, `/services/:id` | `hospital.settings.manage` |
+| GET | `/due` (today's outpatients who still owe something, with their stage) | `billing.invoice.read` |
 | GET | `/patients/:patientId/visits` (recent visits here with unbilled amount), `/visits/:visitId/charges` | `hospital.read` + (`billing.invoice.read` or `billing.invoice.create`) |
 | GET | `/invoices?status=DRAFT\|FINALIZED\|CANCELLED\|unpaid\|all&q=&patientId=&from=&to=`, `/invoices/:id` | `billing.invoice.read` |
 | POST | `/invoices`, `/invoices/:id/visit-charges`, `/invoices/:id/items`, `/invoices/:id/finalize`, `/invoices/:id/cancel`; DELETE `/invoices/:id/items/:itemId` | `billing.invoice.create` (cancelling a finalized invoice also needs `billing.refund.process`) |

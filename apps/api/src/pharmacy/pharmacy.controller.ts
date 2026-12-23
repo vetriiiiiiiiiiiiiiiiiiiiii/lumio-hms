@@ -3,7 +3,9 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   cancelDispensationSchema,
   createDispensationSchema,
+  dispenseSchema,
   expiryQuerySchema,
+  formularyQuerySchema,
   medicineTraySchema,
   goodsReceiptSchema,
   ledgerQuerySchema,
@@ -19,8 +21,10 @@ import {
   transferQuerySchema,
   type CancelDispensationInput,
   type CreateDispensationInput,
+  type DispenseInput,
   type GoodsReceiptInput,
   type ExpiryQuery,
+  type FormularyQuery,
   type MedicineTrayInput,
   type LedgerQuery,
   type MedicineInput,
@@ -236,6 +240,14 @@ export class PharmacyController {
     return this.pharmacy.queue(await this.ctx(a, s, r), q);
   }
 
+  @Get('pharmacy/formulary')
+  @HospitalAccess('hospital.read')
+  @ApiZodQuery(formularyQuerySchema)
+  @ApiOperation({ summary: 'Medicines with free pharmacy stock, for prescribing (doctors and pharmacy staff)' })
+  async formulary(@ZodQuery(formularyQuerySchema) q: FormularyQuery, @CurrentAuth() a: AuthContext, @CurrentHospital() s: HospitalScope, @ReqCtx() r: AppRequest) {
+    return this.pharmacy.formulary(await this.ctx(a, s, r), q);
+  }
+
   @Post('pharmacy/dispensations')
   @HospitalAccess('pharmacy.token.manage')
   @ApiZodBody(createDispensationSchema)
@@ -257,6 +269,13 @@ export class PharmacyController {
     return this.pharmacy.suggestions(await this.ctx(a, s, r), id);
   }
 
+  @Get('pharmacy/dispensations/:id/assist')
+  @HospitalAccess('pharmacy.prescription.read')
+  @ApiOperation({ summary: 'Checks for the pharmacist: allergies, course quantity, medicines already collected' })
+  async assist(@Param('id', uuidPipe) id: string, @CurrentAuth() a: AuthContext, @CurrentHospital() s: HospitalScope, @ReqCtx() r: AppRequest) {
+    return this.pharmacy.assist(await this.ctx(a, s, r), id);
+  }
+
   @Post('pharmacy/dispensations/:id/prepare')
   @HospitalAccess('pharmacy.dispense')
   @ApiZodBody(prepareDispensationSchema)
@@ -267,8 +286,9 @@ export class PharmacyController {
 
   @Post('pharmacy/dispensations/:id/dispense')
   @HospitalAccess('pharmacy.dispense')
-  async dispense(@Param('id', uuidPipe) id: string, @CurrentAuth() a: AuthContext, @CurrentHospital() s: HospitalScope, @ReqCtx() r: AppRequest) {
-    return this.pharmacy.dispense(await this.ctx(a, s, r), id);
+  @ApiZodBody(dispenseSchema)
+  async dispense(@Param('id', uuidPipe) id: string, @ZodBody(dispenseSchema) b: DispenseInput, @CurrentAuth() a: AuthContext, @CurrentHospital() s: HospitalScope, @ReqCtx() r: AppRequest) {
+    return this.pharmacy.dispense(await this.ctx(a, s, r), id, b);
   }
 
   @Post('pharmacy/dispensations/:id/cancel')

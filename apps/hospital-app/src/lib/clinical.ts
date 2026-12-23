@@ -23,6 +23,7 @@ export interface Diagnosis { id: string; description: string; icdCode: string | 
 
 export interface RxItem {
   id?: string;
+  medicineId?: string | null;
   medicineName: string;
   strength: string | null;
   form: string | null;

@@ -86,6 +86,13 @@ export class BillingController {
     return this.billing.visitCharges(await this.ctx(a, s, r), visitId);
   }
 
+  @Get('due')
+  @HospitalAccess('billing.invoice.read')
+  @ApiOperation({ summary: "Today's outpatients who still owe something, with where they are now" })
+  async due(@CurrentAuth() a: AuthContext, @CurrentHospital() s: HospitalScope, @ReqCtx() r: AppRequest) {
+    return this.billing.dueToday(await this.ctx(a, s, r));
+  }
+
   @Get('invoices')
   @HospitalAccess('billing.invoice.read')
   @ApiZodQuery(invoiceQuerySchema)

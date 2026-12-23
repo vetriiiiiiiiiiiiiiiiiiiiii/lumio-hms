@@ -3,6 +3,13 @@
 Read this first when resuming work. Update it at the end of every session.
 
 ## Current state
+**Doctor and pharmacy linked; guided patient flow (2026-12-23):** doctors prescribe from live pharmacy stock (`/pharmacy/formulary`,
+`prescription_items.medicineId`, migration `20261223170000_prescribe_from_stock`); closing the file finalizes the prescription and issues the
+pharmacy token in one transaction. Revising or cancelling a prescription now withdraws a token not yet handed over (before, the old one could
+still be dispensed). Pharmacist assistance: allergies, course quantity, equivalent brands, recent supply, labels, hand-over checks.
+Queue shows who needs vitals; front desk shows the next stop and what is owed; billing opens on *To collect today*.
+Not built: IPD deposits, insurance/TPA pre-authorisation, counter sales without a prescription. 3,914 e2e pass.
+
 **Trays, and a broken Laboratory screen (2026-12-23):** medicines have a tray per store, shown while preparing a prescription
 (migration `20261223140000_medicine_trays`). Fixed React error #321: a hook inside a callback stopped the Laboratory worklist
 loading for everyone, in the browser version and in installers v0.3.0–v0.3.2. API tests could not see it; ESLint now

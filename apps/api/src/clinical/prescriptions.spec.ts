@@ -1,4 +1,4 @@
-import { allergyConflicts } from './prescriptions.service';
+import { allergyConflicts } from './allergy';
 import { toVitalView } from './views';
 
 describe('allergyConflicts', () => {

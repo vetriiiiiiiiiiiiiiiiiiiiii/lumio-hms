@@ -320,3 +320,6 @@ minutes after the row reached the server.
 
 ## Planned (later migrations)
 None outstanding from the original plan; interoperability (FHIR, DICOMweb) reads existing tables.
+
+**Prescribing from stock.** `prescription_items.medicineId` is the catalogue medicine the doctor picked (nullable: typed by hand). The name, strength and
+form on the row stay the clinical record; the link only preselects the medicine at the pharmacy.

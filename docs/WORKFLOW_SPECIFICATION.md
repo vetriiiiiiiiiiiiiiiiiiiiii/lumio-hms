@@ -116,6 +116,8 @@ one (status `RESCHEDULED`); the patient portal moves via a new hold with the sam
 9. A visit is not closed while tests are pending: finalizing returns `TESTS_PENDING` unless the doctor
    sends `closeWithPendingTests`. Closing from the queue is refused while the doctor's consultation is
    a draft (`CONSULTATION_OPEN`) or tests are pending.
+   Before the doctor, the queue shows who still needs vitals (`vitalsRecorded`); this guides the nurse and never
+   blocks the doctor. After the last stop, billing's *To collect today* list and the front desk show who still owes.
 10. **Front desk** (hospital app, `appointment.checkin`): find or register, walk-in, book, check in, and
    see everyone in the building by stage on one screen.
 11. **Emails to the patient**: check-in token, tests ordered, scan ordered and scheduled, each report,
@@ -158,8 +160,18 @@ records only.
    the correction is verified. There is no PACS/DICOM viewer: DICOM files can only be downloaded.
 
 ## W17 Pharmacy dispensing ✅
-1. A finalized prescription appears as *new* at the pharmacy of the prescribing hospital.
-2. The pharmacist issues a token (numbered per hospital per day); the patient sees it in the portal.
+0. **While prescribing**, the doctor searches this hospital's pharmacy stock (free, unexpired, pharmacy stores only) and
+   picks from it; medicines can still be typed by hand to buy outside.
+1. **Closing the patient's file** finalizes the open prescription and issues the pharmacy token in the same transaction.
+   An allergy conflict stops the whole close. A prescription finalized before closing appears as *new* at the pharmacy.
+   If the doctor later revises or cancels it, a token not yet handed over is cancelled, its stock is freed, and the new
+   version gets its own token.
+2. For a prescription not sent yet, the pharmacist can issue a token (numbered per hospital per day); the patient sees it in the portal.
+   While preparing, the app shows the patient's allergies (all hospitals), fills the course quantity when the doctor
+   left it out and the wording is clear (never for "when required", mg or ml doses), warns about the same medicine
+   collected in the last 30 days, offers other brands with the same generic, strength and form when stock is short,
+   and prints a label per medicine. A medicine matching a recorded allergy is refused until the pharmacist confirms it
+   was checked with the doctor (audited). Hand-over in the app asks for the identity and counselling checks (audited).
 3. For each line the pharmacist chooses a catalogue medicine (suggestions match name and strength) and a
    quantity, or gives none with a note. Stock is reserved first-expiry-first-out; expired batches are never
    used. Lines end READY, SHORT (part), UNAVAILABLE (no stock) or SKIPPED. Re-preparing releases the old hold.

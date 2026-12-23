@@ -130,6 +130,20 @@ export function StageBadge({ journey }: { journey: Journey }) {
   return <><span className={`badge ${style}`}>{label}</span>{journey.stage === 'AT_TESTS' ? <span className="mt-0.5 block text-xs text-muted">{journey.testsDone} of {journey.testsOrdered} ready</span> : null}</>;
 }
 
+/** Where to send the patient next, in the words staff would use. */
+export function nextStop(j: Journey, vitalsRecorded: boolean): string {
+  switch (j.stage) {
+    case 'WAITING': return vitalsRecorded ? 'Wait for the doctor' : 'Nurse: vitals';
+    case 'WITH_DOCTOR': return 'With the doctor';
+    case 'AT_TESTS': return `Lab / scan (${j.testsDone} of ${j.testsOrdered} ready)`;
+    case 'RESULTS_READY': return 'Back to the doctor';
+    case 'AT_PHARMACY': return 'Pharmacy';
+    case 'MEDICINES_READY': return 'Collect medicines';
+    case 'DONE': return 'Finished';
+    case 'CANCELLED': return 'Cancelled';
+  }
+}
+
 export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: Array<{ id: T; label: string; count?: number }> }) {
   return (
     <div className="mb-4 flex flex-wrap gap-1 border-b border-line" role="tablist">

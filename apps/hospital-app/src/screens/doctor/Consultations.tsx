@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLiveRefresh } from '../../lib/live';
 import { api, ApiError } from '../../lib/api';
-import type { Diagnosis, Vital, Workspace as WS } from '../../lib/clinical';
+import type { Diagnosis, Prescription, Vital, Workspace as WS } from '../../lib/clinical';
 import { age, Empty, ErrorBox, Field, fmtDateTime, fmtTime, Modal, PageHeader, Select, StageBadge, StatusBadge, Tabs, titleCase, useAction, type Journey } from '../../components/ui';
 import type { Hospital } from '../Workspace';
 import { Investigations } from './Investigations';
@@ -22,6 +22,7 @@ interface Worklist {
     appointment: { id: string; status: string; startAt: string; source: string; reason: string | null } | null;
     consultation: { id: string; status: string } | null;
     journey: Journey | null;
+    vitalsRecorded: boolean;
   }>;
   openReferrals: Array<{ id: string; urgency: string; reason: string; createdAt: string; patient: { id: string; globalPatientId: string; fullName: string }; from: string }>;
   draftConsultations: number;
@@ -83,7 +84,7 @@ function VisitTable({ title, rows, onOpen, empty }: { title: string; rows: Workl
               <td><span className="font-medium text-navy">{v.patient.fullName}</span><span className="block text-xs text-muted">{v.patient.globalPatientId} · {age(v.patient.dateOfBirth)} y{v.patient.gender ? ` · ${titleCase(v.patient.gender)}` : ''}</span></td>
               <td>{fmtTime(v.checkedInAt)}<span className="block text-xs text-muted">{v.appointment?.source === 'WALK_IN' ? 'Walk-in' : v.appointment ? `Booked ${fmtTime(v.appointment.startAt)}` : ''}</span></td>
               <td className="max-w-48 text-sm">{v.appointment?.reason ?? '—'}</td>
-              <td>{v.journey ? <StageBadge journey={v.journey} /> : <StatusBadge status={v.appointment?.status ?? 'CHECKED_IN'} />}</td>
+              <td>{v.journey ? <><StageBadge journey={v.journey} />{v.journey.stage === 'WAITING' ? <span className={`mt-0.5 block text-xs ${v.vitalsRecorded ? 'text-success' : 'text-muted'}`}>{v.vitalsRecorded ? 'Vitals done' : 'Vitals not taken yet'}</span> : null}</> : <StatusBadge status={v.appointment?.status ?? 'CHECKED_IN'} />}</td>
               <td className="text-right"><button className="btn-primary h-8 px-3 text-xs" onClick={() => onOpen(v.visitId)}>{v.journey?.stage === 'RESULTS_READY' ? 'See results' : v.consultation ? 'Continue' : 'Start'}</button></td>
             </tr>
           ))}</tbody></table>
@@ -130,6 +131,9 @@ export function ConsultationWorkspace({ hospital, visitId, onBack }: { hospital:
   const [vitalInError, setVitalInError] = useState<Vital | null>(null);
   const act = useAction();
   const base = `/hospitals/${hospital.hospitalId}`;
+  // Set by the prescription editor while it holds lines that are not saved yet.
+  const saveRx = useRef<null | (() => Promise<unknown>)>(null);
+  const [sent, setSent] = useState<{ tokens: number[]; waiting: number } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -204,6 +208,8 @@ export function ConsultationWorkspace({ hospital, visitId, onBack }: { hospital:
 
       <Tabs value={tab} onChange={setTab} tabs={[{ id: 'consult', label: 'This visit' }, { id: 'timeline', label: 'Patient timeline' }]} />
       <ErrorBox error={act.error} />
+      {sent?.tokens.length ? <p className="rounded-md bg-primary-subtle px-4 py-3 text-sm text-primary" role="status">File closed. The medicines are at the pharmacy: token <b className="text-lg">{sent.tokens.join(', ')}</b></p> : null}
+      {sent?.waiting ? <p className="rounded-md bg-warning/10 px-4 py-3 text-sm" role="status">File closed. This hospital has no pharmacy set up, so give the patient the printed prescription.</p> : null}
 
       {tab === 'timeline' ? <div className="card p-5"><Timeline hospital={hospital} patientId={ws.patient.id} breakGlassReason={breakGlass} /></div> : (
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
@@ -237,7 +243,7 @@ export function ConsultationWorkspace({ hospital, visitId, onBack }: { hospital:
               <div className="card p-4">
                 <h3 className="mb-2 font-semibold text-navy">Prescription</h3>
                 <div className="space-y-2">{otherRx.map((p) => <PrescriptionCard key={p.id} hospital={hospital} p={p} canAct={ws.permissions.canFinalizePrescription} onChanged={load} />)}</div>
-                {ws.permissions.canPrescribe && (editable || draftRx) ? <div className="mt-3"><PrescriptionEditor hospital={hospital} consultationId={c.id} draft={draftRx} onChanged={load} /></div> : !otherRx.length ? <p className="text-sm text-muted">No prescription.</p> : null}
+                {ws.permissions.canPrescribe && (editable || draftRx) ? <div className="mt-3"><PrescriptionEditor hospital={hospital} consultationId={c.id} draft={draftRx} onChanged={load} saveRef={saveRx} /></div> : !otherRx.length ? <p className="text-sm text-muted">No prescription.</p> : null}
               </div>
             ) : null}
           </div>
@@ -245,8 +251,8 @@ export function ConsultationWorkspace({ hospital, visitId, onBack }: { hospital:
           <aside className="space-y-4">
             {c && editable ? (
               <div className="card p-4">
-                <button className="btn-primary w-full" disabled={act.busy} onClick={async () => { await act.run(saveDraft); setModal('finalize'); }}>Finalize consultation</button>
-                <p className="mt-2 text-xs text-muted">Completes the visit. Afterwards, changes are made as amendments and every version is kept.</p>
+                <button className="btn-primary w-full" disabled={act.busy} onClick={async () => { if ((await act.run(async () => { await saveDraft(); await saveRx.current?.(); await load(); return true; })) === true) setModal('finalize'); }}>Close file &amp; send to pharmacy</button>
+                <p className="mt-2 text-xs text-muted">Completes the visit and sends the medicines to the pharmacy. Afterwards, changes are made as amendments and every version is kept.</p>
               </div>
             ) : null}
             <div className="card p-4 text-sm">
@@ -263,7 +269,7 @@ export function ConsultationWorkspace({ hospital, visitId, onBack }: { hospital:
       )}
 
       {modal === 'vitals' ? <RecordVitals hospital={hospital} patientId={ws.patient.id} visitId={visitId} patientName={ws.patient.fullName} onClose={() => setModal(null)} onSaved={() => { setModal(null); void load(); }} /> : null}
-      {modal === 'finalize' && c ? <FinalizeDialog base={base} consultationId={c.id} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); }} /> : null}
+      {modal === 'finalize' && c ? <FinalizeDialog base={base} consultationId={c.id} draft={draftRx} onClose={() => setModal(null)} onDone={(r) => { setModal(null); setSent(r); void load(); setTimeout(() => document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' }), 50); }} /> : null}
       {modal === 'amend' && c ? <AmendDialog base={base} c={c} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); }} /> : null}
       {modal === 'allergy' ? <AllergyDialog base={base} patientId={ws.patient.id} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); }} /> : null}
       {modal === 'history' ? <HistoryDialog base={base} patientId={ws.patient.id} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); }} /> : null}
@@ -355,17 +361,19 @@ function ReasonDialog({ title, label, onClose, submit, onDone }: { title: string
   );
 }
 
-function FinalizeDialog({ base, consultationId, onClose, onDone }: { base: string; consultationId: string; onClose: () => void; onDone: () => void }) {
+function FinalizeDialog({ base, consultationId, draft, onClose, onDone }: { base: string; consultationId: string; draft: Prescription | null; onClose: () => void; onDone: (sent: { tokens: number[]; waiting: number }) => void }) {
   const [release, setRelease] = useState(true);
   const [closeAnyway, setCloseAnyway] = useState(false);
   const { busy, error, run } = useAction();
   return (
-    <Modal title="Finalize consultation" onClose={onClose}>
+    <Modal title="Close the patient's file" onClose={onClose}>
       <ErrorBox error={error} />
       <p className="my-3 text-sm">This completes the visit. Later changes are amendments with a reason; the original stays on record.</p>
+      {draft ? <div className="mb-3 rounded-md bg-canvas px-3 py-2 text-sm"><p className="font-medium text-navy">These medicines go to the pharmacy now:</p><ul className="list-disc pl-5">{draft.items.map((i) => <li key={i.id}>{i.medicineName} {i.strength} · {i.frequency}{i.durationDays ? ` · ${i.durationDays} days` : ''}</li>)}</ul></div> : null}
+      {error instanceof ApiError && error.code === 'ALLERGY_CONFLICT' ? <p className="mb-3 text-sm">Go back, then change the medicine, or click <b>Finalize prescription</b> to record why it is safe.</p> : null}
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={release} onChange={(e) => setRelease(e.target.checked)} /> Show the summary (complaint, assessment, plan, instructions and diagnoses) to the patient in their portal and by email</label>
       {error instanceof ApiError && error.code === 'TESTS_PENDING' ? <label className="mt-2 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={closeAnyway} onChange={(e) => setCloseAnyway(e.target.checked)} /> Close the visit without waiting for the pending tests or scans</label> : null}
-      <div className="mt-4 flex justify-end gap-2"><button className="btn-secondary" onClick={onClose}>Back</button><button className="btn-primary" disabled={busy} onClick={async () => { if ((await run(() => api(`${base}/consultations/${consultationId}/finalize`, { body: { releasedToPatient: release, closeWithPendingTests: closeAnyway } }))) !== undefined) onDone(); }}>{busy ? 'Finalizing…' : 'Finalize'}</button></div>
+      <div className="mt-4 flex justify-end gap-2"><button className="btn-secondary" onClick={onClose}>Back</button><button className="btn-primary" disabled={busy} onClick={async () => { const r = await run(() => api<{ pharmacy: { tokens: number[]; waiting: number } }>(`${base}/consultations/${consultationId}/finalize`, { body: { releasedToPatient: release, closeWithPendingTests: closeAnyway, finalizePrescription: Boolean(draft) } })); if (r) onDone(r.pharmacy); }}>{busy ? 'Closing…' : draft ? 'Close & send to pharmacy' : 'Close file'}</button></div>
     </Modal>
   );
 }

@@ -1638,12 +1638,16 @@ model PrescriptionItem {
   quantity       Decimal?       @db.Decimal(10, 2)
   timing         MedicineTiming @default(ANY)
   instructions   String?
+  /// Catalogue medicine the doctor picked from pharmacy stock, if any.
+  medicineId     String?        @db.Uuid
 
+  medicine     Medicine?    @relation(fields: [medicineId], references: [id])
   prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
 
   dispensationItems DispensationItem[]
 
   @@unique([prescriptionId, sortOrder])
+  @@index([medicineId])
   @@map("prescription_items")
 }
 
@@ -2228,6 +2232,7 @@ model Medicine {
   dispensationItems DispensationItem[]
   transferItems     StockTransferItem[]
   medicineTrays     MedicineTray[]
+  prescriptionItems PrescriptionItem[]
 
   @@unique([hospitalId, code])
   @@index([hospitalId, genericName])

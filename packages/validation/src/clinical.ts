@@ -42,6 +42,8 @@ export const finalizeConsultationSchema = z.object({
   releasedToPatient: z.boolean().default(true),
   /** Close the visit although ordered tests or scans have no verified results yet. */
   closeWithPendingTests: z.boolean().default(false),
+  /** Finalize the open draft prescription as part of closing. */
+  finalizePrescription: z.boolean().default(false),
 });
 export type FinalizeConsultationInput = z.output<typeof finalizeConsultationSchema>;
 
@@ -137,6 +139,8 @@ export const prescriptionItemSchema = z.object({
   quantity: z.number().positive().max(100000).optional(),
   timing: medicineTimingSchema.default('ANY'),
   instructions: optText(500),
+  /** Catalogue medicine picked from this hospital's pharmacy stock. */
+  medicineId: uuid.optional(),
 });
 export type PrescriptionItemInput = z.output<typeof prescriptionItemSchema>;
 

@@ -5,13 +5,16 @@ import { PrintButtons } from '../../components/PrintButtons';
 import { api, ApiError } from '../../lib/api';
 import { TIMINGS, timingLabel, type Prescription, type RxItem } from '../../lib/clinical';
 import { ErrorBox, fmtDateTime, Modal, useAction } from '../../components/ui';
+import { Formulary, StockBadge, type FormularyItem } from './Formulary';
 import type { Hospital } from '../Workspace';
 
 const blank = (): RxItem => ({ medicineName: '', strength: '', form: 'Tablet', dose: '1 tablet', route: 'Oral', frequency: '', durationDays: 5, quantity: null, timing: 'AFTER_FOOD', instructions: '' });
 const FREQUENCIES = ['Once daily', 'Twice daily', 'Three times a day', 'Four times a day', 'At night', 'When required', 'Once a week'];
 
 /** Draft editor: the whole list is saved at once; finalize checks the patient's drug allergies. */
-export function PrescriptionEditor({ hospital, consultationId, draft, onChanged }: { hospital: Hospital; consultationId: string; draft: Prescription | null; onChanged: () => void }) {
+export function PrescriptionEditor({ hospital, consultationId, draft, onChanged, saveRef }: { hospital: Hospital; consultationId: string; draft: Prescription | null; onChanged: () => void; saveRef?: { current: null | (() => Promise<unknown>) } }) {
+  const [touched, setTouched] = useState(false);
+  const [stock, setStock] = useState<Record<string, FormularyItem>>({});
   const [items, setItems] = useState<RxItem[]>(draft?.items.length ? draft.items : [blank()]);
   const [notes, setNotes] = useState(draft?.notes ?? '');
   const [override, setOverride] = useState<string | null>(null);
@@ -20,6 +23,7 @@ export function PrescriptionEditor({ hospital, consultationId, draft, onChanged 
   useEffect(() => {
     setItems(draft?.items.length ? draft.items : [blank()]);
     setNotes(draft?.notes ?? '');
+    setTouched(false);
   }, [draft]);
 
   const clean = () =>
@@ -36,11 +40,29 @@ export function PrescriptionEditor({ hospital, consultationId, draft, onChanged 
         quantity: i.quantity ? Number(i.quantity) : undefined,
         timing: i.timing,
         instructions: i.instructions || undefined,
+        medicineId: i.medicineId || undefined,
       }));
 
   const save = async () => {
     const body = { items: clean(), notes: notes || undefined };
     return draft ? api<Prescription>(`${base}/prescriptions/${draft.id}`, { method: 'PUT', body }) : api<Prescription>(`${base}/consultations/${consultationId}/prescriptions`, { body });
+  };
+
+  // Lets "Close file" save typed lines first, so none are lost.
+  useEffect(() => {
+    if (!saveRef) return;
+    saveRef.current = touched && clean().length > 0 ? save : null;
+    return () => { saveRef.current = null; };
+  });
+
+  /** One click on a stock line fills a prescription row; the doctor only adds how often and for how long. */
+  const pick = (m: FormularyItem) => {
+    setTouched(true);
+    setStock((s) => ({ ...s, [m.id]: m }));
+    const solid = /tablet|capsule/i.test(m.form);
+    const row: RxItem = { ...blank(), medicineId: m.id, medicineName: m.brandName ? `${m.genericName} (${m.brandName})` : m.genericName, strength: m.strength ?? '', form: m.form, dose: solid ? `1 ${m.form.toLowerCase()}` : '', route: solid || /syrup|suspension/i.test(m.form) ? 'Oral' : '' };
+    const free = items.findIndex((i) => !i.medicineName.trim());
+    setItems(free >= 0 ? items.map((i, n) => (n === free ? row : i)) : [...items, row]);
   };
 
   async function finalize(reason?: string) {
@@ -60,34 +82,38 @@ export function PrescriptionEditor({ hospital, consultationId, draft, onChanged 
     });
   }
 
-  const set = (n: number, k: keyof RxItem, v: string) => setItems(items.map((it, i) => (i === n ? { ...it, [k]: k === 'durationDays' || k === 'quantity' ? (v === '' ? null : Number(v)) : v } : it)));
+  // Typing over the name, strength or form means it is no longer the medicine picked from stock.
+  const set = (n: number, k: keyof RxItem, v: string) => { setTouched(true); setItems(items.map((it, i) => (i === n ? { ...it, ...(k === 'medicineName' || k === 'strength' ? { medicineId: null } : {}), [k]: k === 'durationDays' || k === 'quantity' ? (v === '' ? null : Number(v)) : v } : it))); };
 
   return (
     <div className="space-y-3">
       <ErrorBox error={error} />
-      <div className="overflow-x-auto">
-        <table className="data min-w-[900px]">
-          <thead><tr><th className="w-56">Medicine</th><th>Strength</th><th>Dose</th><th>Route</th><th className="w-40">Frequency</th><th className="w-20">Days</th><th className="w-20">Qty</th><th className="w-36">Timing</th><th>Instructions</th><th /></tr></thead>
-          <tbody>{items.map((it, n) => (
-            <tr key={n}>
-              <td><input className="field-input h-8" aria-label="Medicine" value={it.medicineName} onChange={(e) => set(n, 'medicineName', e.target.value)} placeholder="Generic or brand name" /></td>
-              <td><input className="field-input h-8" aria-label="Strength" value={it.strength ?? ''} onChange={(e) => set(n, 'strength', e.target.value)} placeholder="500 mg" /></td>
-              <td><input className="field-input h-8" aria-label="Dose" value={it.dose} onChange={(e) => set(n, 'dose', e.target.value)} /></td>
-              <td><input className="field-input h-8" aria-label="Route" value={it.route} onChange={(e) => set(n, 'route', e.target.value)} /></td>
-              <td><input className="field-input h-8" aria-label="Frequency" list="rx-frequencies" value={it.frequency} onChange={(e) => set(n, 'frequency', e.target.value)} /></td>
-              <td><input className="field-input h-8" aria-label="Days" type="number" min={1} value={it.durationDays ?? ''} onChange={(e) => set(n, 'durationDays', e.target.value)} /></td>
-              <td><input className="field-input h-8" aria-label="Quantity" type="number" min={0} step="0.5" value={it.quantity ?? ''} onChange={(e) => set(n, 'quantity', e.target.value)} /></td>
-              <td><select className="field-input h-8" aria-label="Timing" value={it.timing} onChange={(e) => set(n, 'timing', e.target.value)}>{TIMINGS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></td>
-              <td><input className="field-input h-8" aria-label="Instructions" value={it.instructions ?? ''} onChange={(e) => set(n, 'instructions', e.target.value)} /></td>
-              <td><button type="button" className="btn-ghost h-8 px-2 text-xs" aria-label="Remove medicine" onClick={() => setItems(items.length > 1 ? items.filter((_, i) => i !== n) : [blank()])}>✕</button></td>
-            </tr>
-          ))}</tbody>
-        </table>
+      <Formulary base={base} onPick={pick} onStock={(rows) => setStock((s) => ({ ...s, ...Object.fromEntries(rows.map((m) => [m.id, m])) }))} />
+      <div className="space-y-2">
+        {items.map((it, n) => (
+          <div key={n} className="rounded-md border border-line p-3">
+            <div className="grid grid-cols-6 gap-2 md:grid-cols-12">
+              <RxField label="Medicine" className="col-span-6"><input className="field-input h-9" aria-label="Medicine" value={it.medicineName} onChange={(e) => set(n, 'medicineName', e.target.value)} placeholder="Pick from stock above, or type a name" /></RxField>
+              <RxField label="Strength" className="col-span-2"><input className="field-input h-9" aria-label="Strength" value={it.strength ?? ''} onChange={(e) => set(n, 'strength', e.target.value)} placeholder="500 mg" /></RxField>
+              <RxField label="Dose" className="col-span-2"><input className="field-input h-9" aria-label="Dose" value={it.dose} onChange={(e) => set(n, 'dose', e.target.value)} /></RxField>
+              <RxField label="Route" className="col-span-2"><input className="field-input h-9" aria-label="Route" value={it.route} onChange={(e) => set(n, 'route', e.target.value)} /></RxField>
+              <RxField label="How often" className="col-span-3"><input className="field-input h-9" aria-label="Frequency" list="rx-frequencies" value={it.frequency} onChange={(e) => set(n, 'frequency', e.target.value)} placeholder="Three times a day" /></RxField>
+              <RxField label="When" className="col-span-3"><select className="field-input h-9" aria-label="Timing" value={it.timing} onChange={(e) => set(n, 'timing', e.target.value)}>{TIMINGS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></RxField>
+              <RxField label="Days" className="col-span-1"><input className="field-input h-9 px-2" aria-label="Days" type="number" min={1} value={it.durationDays ?? ''} onChange={(e) => set(n, 'durationDays', e.target.value)} /></RxField>
+              <RxField label="Qty" className="col-span-2"><input className="field-input h-9" aria-label="Quantity" type="number" min={0} step="0.5" value={it.quantity ?? ''} onChange={(e) => set(n, 'quantity', e.target.value)} placeholder="Auto" title="Leave empty and the pharmacy works it out from dose, frequency and days" /></RxField>
+              <RxField label="Instructions" className="col-span-3"><input className="field-input h-9" aria-label="Instructions" value={it.instructions ?? ''} onChange={(e) => set(n, 'instructions', e.target.value)} placeholder="Optional" /></RxField>
+            </div>
+            <div className="mt-2 flex items-center justify-between text-xs">
+              {it.medicineId && stock[it.medicineId] ? <StockBadge m={stock[it.medicineId]!} need={Number(it.quantity ?? 0)} /> : <span className="text-muted">{it.medicineName.trim() && !it.medicineId ? 'Typed by hand: stock not checked' : ''}</span>}
+              <button type="button" className="text-muted hover:text-critical" aria-label="Remove medicine" onClick={() => { setTouched(true); setItems(items.length > 1 ? items.filter((_, i) => i !== n) : [blank()]); }}>Remove</button>
+            </div>
+          </div>
+        ))}
         <datalist id="rx-frequencies">{FREQUENCIES.map((f) => <option key={f} value={f} />)}</datalist>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn-secondary h-8 px-3 text-xs" onClick={() => setItems([...items, blank()])}>Add medicine</button>
-        <input className="field-input h-8 max-w-md flex-1" aria-label="Prescription notes" placeholder="Notes for the pharmacist or patient (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        <input className="field-input h-8 max-w-md flex-1" aria-label="Prescription notes" placeholder="Notes for the pharmacist or patient (optional)" value={notes} onChange={(e) => { setTouched(true); setNotes(e.target.value); }} />
       </div>
       <div className="flex flex-wrap justify-end gap-2">
         {draft ? <button type="button" className="btn-ghost" disabled={busy} onClick={() => run(async () => { await api(`${base}/prescriptions/${draft.id}`, { method: 'DELETE' }); onChanged(); })}>Discard draft</button> : null}
@@ -104,6 +130,10 @@ export function PrescriptionEditor({ hospital, consultationId, draft, onChanged 
       ) : null}
     </div>
   );
+}
+
+function RxField({ label, className, children }: { label: string; className: string; children: React.ReactNode }) {
+  return <label className={`block min-w-0 ${className}`}><span className="mb-0.5 block text-xs text-muted">{label}</span>{children}</label>;
 }
 
 export function PrescriptionCard({ hospital, p, canAct, onChanged }: { hospital: Hospital; p: Prescription; canAct: boolean; onChanged: () => void }) {

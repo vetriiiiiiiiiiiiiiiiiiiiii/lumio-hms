@@ -123,6 +123,8 @@ export const transferQuerySchema = z.object({ direction: z.enum(['all', 'out', '
 
 // ───────────── Pharmacy ─────────────
 
+export const formularyQuerySchema = z.object({ q: optText(80), inStock: z.enum(['true', 'false']).default('false') });
+export type FormularyQuery = z.output<typeof formularyQuerySchema>;
 export const pharmacyQueueQuerySchema = z.object({
   status: z.enum(['waiting', 'QUEUED', 'READY', 'DISPENSED', 'CANCELLED', 'all']).default('waiting'),
   q: optText(80),
@@ -138,6 +140,8 @@ export const prepareDispensationSchema = z.object({
         medicineId: uuid.optional(),
         quantity: z.coerce.number().int().min(0).max(100_000),
         note: optText(300),
+        /** The pharmacist has checked a recorded allergy that matches this medicine. */
+        allergyChecked: z.boolean().optional(),
       }),
     )
     .min(1)
@@ -145,6 +149,8 @@ export const prepareDispensationSchema = z.object({
     .refine((a) => new Set(a.map((i) => i.itemId)).size === a.length, 'Each line once')
     .refine((a) => a.every((i) => i.quantity === 0 || i.medicineId), 'Choose a medicine for every line being given'),
 });
+/** What the pharmacist confirmed at the counter; kept in the audit log. */
+export const dispenseSchema = z.object({ identityChecked: z.boolean().optional(), counselled: z.boolean().optional() });
 export const cancelDispensationSchema = z.object({ reason });
 
 export type MedicineInput = z.infer<typeof medicineSchema>;
@@ -162,4 +168,5 @@ export type TransferQuery = z.infer<typeof transferQuerySchema>;
 export type PharmacyQueueQuery = z.infer<typeof pharmacyQueueQuerySchema>;
 export type CreateDispensationInput = z.infer<typeof createDispensationSchema>;
 export type PrepareDispensationInput = z.infer<typeof prepareDispensationSchema>;
+export type DispenseInput = z.infer<typeof dispenseSchema>;
 export type CancelDispensationInput = z.infer<typeof cancelDispensationSchema>;

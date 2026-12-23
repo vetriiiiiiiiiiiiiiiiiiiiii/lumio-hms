@@ -6,11 +6,11 @@ import { useLiveRefresh } from '../../lib/live';
 import { api } from '../../lib/api';
 import type { PatientSummary } from '../../lib/types';
 import { METHOD_LABEL, newKey, PAYMENT_METHODS, rs, type CashSession, type Invoice } from '../../lib/pharmacy';
-import { Empty, ErrorBox, Field, fieldErrors, fmtDateTime, localDay, Modal, PageHeader, Select, Tabs, titleCase, useAction } from '../../components/ui';
+import { Empty, ErrorBox, Field, fieldErrors, fmtDateTime, localDay, Modal, PageHeader, Select, StageBadge, Tabs, titleCase, useAction, type Journey } from '../../components/ui';
 import { PatientSearch } from '../reception/PatientPicker';
 import type { Hospital } from '../Workspace';
 
-type Tab = 'invoices' | 'session' | 'report' | 'services' | 'online';
+type Tab = 'due' | 'invoices' | 'session' | 'report' | 'services' | 'online';
 type Row = Invoice;
 const STATUS: Record<string, string> = { DRAFT: 'bg-warning/10 text-warning', FINALIZED: 'bg-primary-subtle text-primary', CANCELLED: 'bg-canvas text-muted' };
 
@@ -18,8 +18,9 @@ const STATUS: Record<string, string> = { DRAFT: 'bg-warning/10 text-warning', FI
 export function Billing({ hospital }: { hospital: Hospital }) {
   useEffect(() => { void loadDocInfo(hospital.hospitalId); }, [hospital.hospitalId]);
   const can = (p: string) => hospital.permissions.includes(p);
-  const [tab, setTab] = useState<Tab>('invoices');
+  const [tab, setTab] = useState<Tab>(can('billing.invoice.read') ? 'due' : 'invoices');
   const tabs: Array<{ id: Tab; label: string }> = [{ id: 'invoices', label: 'Invoices' }];
+  if (can('billing.invoice.read')) tabs.unshift({ id: 'due', label: 'To collect today' });
   if (can('billing.payment.receive')) tabs.push({ id: 'session', label: 'My cash counter' });
   if (can('billing.reconcile')) tabs.push({ id: 'report', label: 'Daily report' });
   if (can('billing.invoice.read')) tabs.push({ id: 'online', label: 'Online payments' });
@@ -28,8 +29,53 @@ export function Billing({ hospital }: { hospital: Hospital }) {
     <div className="max-w-6xl">
       <PageHeader title="Billing" subtitle="Prices are copied onto the invoice; a finalized invoice never changes. Payments patients make online (Razorpay) are checked with Razorpay before they are applied." />
       <Tabs value={tab} onChange={setTab} tabs={tabs} />
-      {tab === 'online' ? <OnlinePayments base={`/hospitals/${hospital.hospitalId}`} /> : tab === 'invoices' ? <Invoices hospital={hospital} /> : tab === 'session' ? <Session base={`/hospitals/${hospital.hospitalId}`} /> : tab === 'report' ? <Report base={`/hospitals/${hospital.hospitalId}`} /> : <Services base={`/hospitals/${hospital.hospitalId}`} />}
+      {tab === 'due' ? <DueToday hospital={hospital} /> : tab === 'online' ? <OnlinePayments base={`/hospitals/${hospital.hospitalId}`} /> : tab === 'invoices' ? <Invoices hospital={hospital} /> : tab === 'session' ? <Session base={`/hospitals/${hospital.hospitalId}`} /> : tab === 'report' ? <Report base={`/hospitals/${hospital.hospitalId}`} /> : <Services base={`/hospitals/${hospital.hospitalId}`} />}
     </div>
+  );
+}
+
+interface DueRow { visitId: string; visitNumber: string; tokenNumber: number | null; patient: { id: string; globalPatientId: string; fullName: string }; doctor: string; journey: Journey | null; unbilled: number; onInvoices: number; due: number; draftInvoiceId: string | null; openInvoiceId: string | null }
+
+/** Today's outpatients who still owe something, so nobody has to be searched for. Finished patients come first. */
+function DueToday({ hospital }: { hospital: Hospital }) {
+  const [rows, setRows] = useState<DueRow[] | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const act = useAction();
+  const base = `/hospitals/${hospital.hospitalId}`;
+  const canBill = hospital.permissions.includes('billing.invoice.create');
+  const load = useCallback(() => api<{ items: DueRow[] }>(`${base}/billing/due`).then((r) => { setRows(r.items); setError(null); }).catch(setError), [base]);
+  useLiveRefresh(['billing', 'clinical', 'lab', 'radiology', 'pharmacy', 'appointments'], load);
+  useEffect(() => { void load(); const t = setInterval(load, 30_000); return () => clearInterval(t); }, [load]);
+  const bill = (r: DueRow) => act.run(async () => {
+    if (r.draftInvoiceId) {
+      if (r.unbilled > 0) await api(`${base}/billing/invoices/${r.draftInvoiceId}/visit-charges`, { body: {} });
+      setOpenId(r.draftInvoiceId);
+    } else if (r.unbilled > 0) setOpenId((await api<Invoice>(`${base}/billing/invoices`, { body: { patientId: r.patient.id, visitId: r.visitId } })).id);
+    else setOpenId(r.openInvoiceId);
+  });
+  const finished = (r: DueRow) => r.journey?.stage === 'DONE';
+  const sorted = rows ? [...rows].sort((a, b) => Number(finished(b)) - Number(finished(a))) : null;
+  return (
+    <>
+      <ErrorBox error={error ?? act.error} />
+      <div className="card overflow-hidden">
+        {sorted === null ? <div className="h-32 animate-pulse" /> : sorted.length === 0 ? <Empty title="Nothing to collect" body="Patients appear here as soon as they have something to pay today." /> : (
+          <table className="data"><thead><tr><th>Token</th><th>Patient</th><th>Doctor</th><th>Now</th><th className="text-right">To pay</th><th /></tr></thead>
+            <tbody>{sorted.map((r) => (
+              <tr key={r.visitId}>
+                <td className="text-xl font-bold text-primary">{r.tokenNumber}</td>
+                <td><b>{r.patient.fullName}</b><span className="block text-xs text-muted">{r.patient.globalPatientId} · {r.visitNumber}</span></td>
+                <td>{r.doctor}</td>
+                <td>{finished(r) ? <span className="badge bg-success/10 text-success">Finished: collect now</span> : r.journey ? <StageBadge journey={r.journey} /> : null}</td>
+                <td className="text-right font-semibold">{rs(r.due)}{r.unbilled > 0 && r.onInvoices > 0 ? <span className="block text-xs font-normal text-muted">{rs(r.unbilled)} not billed yet</span> : null}</td>
+                <td className="text-right">{canBill || (r.unbilled === 0 && r.openInvoiceId) ? <button className="btn-primary h-8 px-3 text-xs" disabled={act.busy} onClick={() => void bill(r)}>{r.draftInvoiceId ? 'Continue bill' : r.unbilled > 0 ? 'Make bill' : 'Take payment'}</button> : null}</td>
+              </tr>
+            ))}</tbody></table>
+        )}
+      </div>
+      {openId ? <InvoiceModal hospital={hospital} id={openId} onClose={() => { setOpenId(null); void load(); }} /> : null}
+    </>
   );
 }
 

@@ -17,6 +17,7 @@ import type {
 import { AuditService } from '../audit/audit.service';
 import { Errors } from '../common/http/app-exception';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { journeysFor } from '../clinical/journey';
 import { clinicalEvent } from '../clinical/events';
 import { has, num, requireAny, requireStaff, type ClinicalCtx, type Db, type Tx } from '../clinical/context';
 import { bedDays } from '../ipd/admissions.service';
@@ -158,32 +159,83 @@ export class BillingService {
 
   /** Everything recorded for a visit that is not on a live invoice yet. */
   async unbilledCharges(db: Db, hospitalId: string, visitId: string): Promise<Charge[]> {
-    const visit = await db.visit.findFirst({ where: { id: visitId, hospitalId }, include: { doctor: { include: { user: { select: { fullName: true } }, doctorProfile: { select: { consultationFee: true } } } } } });
-    if (!visit) throw Errors.notFound('Visit');
-    const charges: Charge[] = [];
-    const fee = num(visit.doctor.doctorProfile?.consultationFee);
-    // Inpatient visits are billed for bed days (below) and services; the OPD consultation fee does not apply.
-    if (visit.type === 'OPD' && fee && fee > 0) charges.push({ sourceType: 'CONSULTATION', sourceId: visit.id, description: `Consultation — ${visit.doctor.user.fullName}`, quantity: 1, unitPrice: fee, taxRatePercent: 0 });
-    const labItems = await db.labOrderItem.findMany({ where: { order: { visitId, hospitalId }, status: { not: 'CANCELLED' } }, include: { order: { select: { orderNumber: true } } }, orderBy: { createdAt: 'asc' } });
-    for (const l of labItems) charges.push({ sourceType: 'LAB_TEST', sourceId: l.id, description: `Lab: ${l.testName} (${l.order.orderNumber})`, quantity: 1, unitPrice: num(l.priceSnapshot)!, taxRatePercent: 0 });
-    const scans = await db.radiologyOrder.findMany({ where: { visitId, hospitalId, status: { not: 'CANCELLED' } }, orderBy: { createdAt: 'asc' } });
-    for (const r of scans) charges.push({ sourceType: 'RADIOLOGY', sourceId: r.id, description: `Imaging: ${r.serviceName} (${r.orderNumber})`, quantity: 1, unitPrice: num(r.priceSnapshot)!, taxRatePercent: 0 });
+    const found = (await this.unbilledByVisit(db, hospitalId, [visitId])).get(visitId);
+    if (!found) throw Errors.notFound('Visit');
+    return found;
+  }
+
+  /** Unbilled charges of several visits in one pass; visits of another hospital are left out. */
+  private async unbilledByVisit(db: Db, hospitalId: string, visitIds: string[]): Promise<Map<string, Charge[]>> {
+    const visits = await db.visit.findMany({ where: { id: { in: visitIds }, hospitalId }, include: { doctor: { include: { user: { select: { fullName: true } }, doctorProfile: { select: { consultationFee: true } } } } } });
+    const out = new Map<string, Charge[]>(visits.map((v) => [v.id, []]));
+    const add = (visitId: string | null, c: Charge) => (visitId ? out.get(visitId)?.push(c) : undefined);
+    const inVisits = { in: [...out.keys()] };
+    for (const visit of visits) {
+      const fee = num(visit.doctor.doctorProfile?.consultationFee);
+      // Inpatient visits are billed for bed days (below) and services; the OPD consultation fee does not apply.
+      if (visit.type === 'OPD' && fee && fee > 0) add(visit.id, { sourceType: 'CONSULTATION', sourceId: visit.id, description: `Consultation — ${visit.doctor.user.fullName}`, quantity: 1, unitPrice: fee, taxRatePercent: 0 });
+    }
+    const labItems = await db.labOrderItem.findMany({ where: { order: { visitId: inVisits, hospitalId }, status: { not: 'CANCELLED' } }, include: { order: { select: { orderNumber: true, visitId: true } } }, orderBy: { createdAt: 'asc' } });
+    for (const l of labItems) add(l.order.visitId, { sourceType: 'LAB_TEST', sourceId: l.id, description: `Lab: ${l.testName} (${l.order.orderNumber})`, quantity: 1, unitPrice: num(l.priceSnapshot)!, taxRatePercent: 0 });
+    const scans = await db.radiologyOrder.findMany({ where: { visitId: inVisits, hospitalId, status: { not: 'CANCELLED' } }, orderBy: { createdAt: 'asc' } });
+    for (const r of scans) add(r.visitId, { sourceType: 'RADIOLOGY', sourceId: r.id, description: `Imaging: ${r.serviceName} (${r.orderNumber})`, quantity: 1, unitPrice: num(r.priceSnapshot)!, taxRatePercent: 0 });
     const meds = await db.dispensationAllocation.findMany({
-      where: { dispensed: true, item: { dispensation: { visitId, hospitalId } } },
-      include: { batch: { include: { medicine: true } }, item: { select: { dispensation: { select: { dispenseNumber: true } } } } },
+      where: { dispensed: true, item: { dispensation: { visitId: inVisits, hospitalId } } },
+      include: { batch: { include: { medicine: true } }, item: { select: { dispensation: { select: { visitId: true } } } } },
     });
     for (const a of meds) {
-      charges.push({ sourceType: 'MEDICINE', sourceId: a.id, description: `${toMedicineView(a.batch.medicine).label} · batch ${a.batch.batchNumber}`, quantity: a.quantity, unitPrice: num(a.unitPrice)!, taxRatePercent: num(a.batch.medicine.taxRatePercent)! });
+      add(a.item.dispensation.visitId, { sourceType: 'MEDICINE', sourceId: a.id, description: `${toMedicineView(a.batch.medicine).label} · batch ${a.batch.batchNumber}`, quantity: a.quantity, unitPrice: num(a.unitPrice)!, taxRatePercent: num(a.batch.medicine.taxRatePercent)! });
     }
     // Bed stays that have ended (on transfer or discharge), at the ward rate copied when the stay began.
-    const stays = await db.bedAllocation.findMany({ where: { endAt: { not: null }, admission: { visitId, hospitalId } }, include: { bed: { include: { ward: { select: { name: true } } } } }, orderBy: { startAt: 'asc' } });
+    const stays = await db.bedAllocation.findMany({ where: { endAt: { not: null }, admission: { visitId: inVisits, hospitalId } }, include: { admission: { select: { visitId: true } }, bed: { include: { ward: { select: { name: true } } } } }, orderBy: { startAt: 'asc' } });
     for (const b of stays) {
       const days = bedDays(b.startAt, b.endAt!);
-      charges.push({ sourceType: 'BED', sourceId: b.id, description: `Bed ${b.bed.code}, ${b.bed.ward.name} · ${b.startAt.toISOString().slice(0, 10)} to ${b.endAt!.toISOString().slice(0, 10)}`, quantity: days, unitPrice: num(b.dailyRate)!, taxRatePercent: 0 });
+      add(b.admission.visitId, { sourceType: 'BED', sourceId: b.id, description: `Bed ${b.bed.code}, ${b.bed.ward.name} · ${b.startAt.toISOString().slice(0, 10)} to ${b.endAt!.toISOString().slice(0, 10)}`, quantity: days, unitPrice: num(b.dailyRate)!, taxRatePercent: 0 });
     }
-    const billed = await db.invoiceItem.findMany({ where: { active: true, sourceId: { in: charges.map((c) => c.sourceId) } }, select: { sourceType: true, sourceId: true } });
+    const billed = await db.invoiceItem.findMany({ where: { active: true, sourceId: { in: [...out.values()].flat().map((c) => c.sourceId) } }, select: { sourceType: true, sourceId: true } });
     const taken = new Set(billed.map((b) => `${b.sourceType}:${b.sourceId}`));
-    return charges.filter((c) => !taken.has(`${c.sourceType}:${c.sourceId}`));
+    for (const [id, charges] of out) out.set(id, charges.filter((c) => !taken.has(`${c.sourceType}:${c.sourceId}`)));
+    return out;
+  }
+
+  /** Today's outpatients who still owe something: not billed yet, on a draft, or a finalized bill with a balance. */
+  async dueToday(ctx: ClinicalCtx) {
+    requireAny(ctx, 'billing.invoice.read');
+    const hospitalId = ctx.scope.hospitalId;
+    const today = await hospitalToday(this.prisma, hospitalId);
+    const visits = await this.prisma.visit.findMany({
+      where: { hospitalId, type: 'OPD', status: { not: 'CANCELLED' }, queueDate: new Date(`${today}T00:00:00Z`) },
+      orderBy: { checkedInAt: 'asc' },
+      select: {
+        id: true,
+        visitNumber: true,
+        tokenNumber: true,
+        status: true,
+        patient: { select: { id: true, globalPatientId: true, fullName: true } },
+        doctor: { select: { user: { select: { fullName: true } } } },
+        invoices: { where: { status: { not: 'CANCELLED' } }, select: { id: true, status: true, total: true, amountPaid: true, amountRefunded: true } },
+      },
+    });
+    const ids = visits.map((v) => v.id);
+    const [charges, journeys] = await Promise.all([this.unbilledByVisit(this.prisma, hospitalId, ids), journeysFor(this.prisma, ids)]);
+    const items = visits.map((v) => {
+      const unbilled = (charges.get(v.id) ?? []).reduce((s, c) => s + paise(lineAmounts(c.quantity, c.unitPrice, 0, c.taxRatePercent).lineTotal), 0);
+      const owed = v.invoices.reduce((s, i) => s + paise(num(i.total)!) - paise(num(i.amountPaid)!) + paise(num(i.amountRefunded)!), 0);
+      return {
+        visitId: v.id,
+        visitNumber: v.visitNumber,
+        tokenNumber: v.tokenNumber,
+        patient: v.patient,
+        doctor: v.doctor.user.fullName,
+        journey: journeys.get(v.id) ?? null,
+        unbilled: rupees(unbilled),
+        onInvoices: rupees(owed),
+        due: rupees(unbilled + owed),
+        draftInvoiceId: v.invoices.find((i) => i.status === 'DRAFT')?.id ?? null,
+        openInvoiceId: v.invoices.find((i) => i.status === 'FINALIZED' && paise(num(i.total)!) - paise(num(i.amountPaid)!) + paise(num(i.amountRefunded)!) > 0)?.id ?? null,
+      };
+    });
+    return { date: today, items: items.filter((i) => i.due > 0) };
   }
 
   async visitCharges(ctx: ClinicalCtx, visitId: string) {

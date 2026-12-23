@@ -1,31 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { nextReadableId } from '@lumio/db';
 import type { PrescriptionCancelInput, PrescriptionDraftInput, PrescriptionFinalizeInput, PrescriptionItemInput } from '@lumio/validation';
+import { PharmacyService } from '../pharmacy/pharmacy.service';
 import { AuditService } from '../audit/audit.service';
 import { Errors } from '../common/http/app-exception';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { allergyConflicts } from './allergy';
 import { CareAccessService } from './care-access.service';
 import { has, requireStaff, type ClinicalCtx, type Tx } from './context';
 import { clinicalEvent } from './events';
 import { PRESCRIPTION_INCLUDE, toPrescriptionView } from './views';
-
-const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-
-/** Item names that mention an active drug allergen (either direction, whole words). */
-export function allergyConflicts(items: Array<{ medicineName: string }>, allergens: string[]): Array<{ medicine: string; allergen: string }> {
-  const out: Array<{ medicine: string; allergen: string }> = [];
-  for (const item of items) {
-    const med = ` ${normalize(item.medicineName)} `;
-    for (const a of allergens) {
-      const al = normalize(a);
-      if (!al) continue;
-      if (med.includes(` ${al} `) || (al.includes(' ') ? false : med.split(' ').some((w) => w.length >= 4 && al.startsWith(w)))) {
-        out.push({ medicine: item.medicineName, allergen: a });
-      }
-    }
-  }
-  return out;
-}
 
 @Injectable()
 export class PrescriptionsService {
@@ -33,6 +17,7 @@ export class PrescriptionsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly care: CareAccessService,
+    private readonly pharmacy: PharmacyService,
   ) {}
 
   private assertPrescriber(ctx: ClinicalCtx, doctorStaffId: string, permission: 'prescription.create' | 'prescription.finalize') {
@@ -49,6 +34,13 @@ export class PrescriptionsService {
     return p;
   }
 
+  /** A picked medicine must be in this hospital's active catalogue. */
+  private async assertCatalogue(tx: Tx, ctx: ClinicalCtx, items: PrescriptionItemInput[]) {
+    const ids = [...new Set(items.map((i) => i.medicineId).filter((x): x is string => Boolean(x)))];
+    if (ids.length && (await tx.medicine.count({ where: { id: { in: ids }, hospitalId: ctx.scope.hospitalId, isActive: true } })) !== ids.length)
+      throw Errors.badRequest('A chosen medicine is no longer in the pharmacy catalogue. Pick it again.', 'MEDICINE_NOT_AVAILABLE');
+  }
+
   private itemRows(items: PrescriptionItemInput[]) {
     return items.map((i, n) => ({
       sortOrder: n + 1,
@@ -62,6 +54,7 @@ export class PrescriptionsService {
       quantity: i.quantity ?? null,
       timing: i.timing,
       instructions: i.instructions ?? null,
+      medicineId: i.medicineId ?? null,
     }));
   }
 
@@ -74,6 +67,7 @@ export class PrescriptionsService {
       const staffId = this.assertPrescriber(ctx, c.doctorStaffId, 'prescription.create');
       if (c.status !== 'DRAFT') throw Errors.conflict('The consultation is finalized. Revise an existing prescription instead.', 'CONSULTATION_FINALIZED');
       if (await tx.prescription.count({ where: { consultationId, status: 'DRAFT' } })) throw Errors.conflict('There is already a draft prescription for this consultation', 'DRAFT_PRESCRIPTION_OPEN');
+      await this.assertCatalogue(tx, ctx, input.items);
       const p = await tx.prescription.create({
         data: {
           prescriptionNumber: await nextReadableId(tx, 'PRESCRIPTION'),
@@ -98,6 +92,7 @@ export class PrescriptionsService {
       const p = await this.lock(tx, ctx, id);
       this.assertPrescriber(ctx, p.prescriberStaffId, 'prescription.create');
       if (p.status !== 'DRAFT') throw Errors.conflict('A finalized prescription cannot be edited. Create a revision.', 'PRESCRIPTION_FINALIZED');
+      await this.assertCatalogue(tx, ctx, input.items);
       await tx.prescriptionItem.deleteMany({ where: { prescriptionId: id } });
       await tx.prescription.update({ where: { id }, data: { notes: input.notes ?? null, items: { create: this.itemRows(input.items) } } });
       const updated = await tx.prescription.findUniqueOrThrow({ where: { id }, include: PRESCRIPTION_INCLUDE });
@@ -119,38 +114,44 @@ export class PrescriptionsService {
 
   /** Finalize a draft (only clinicians with prescription.finalize). A revision supersedes its predecessor. */
   async finalize(ctx: ClinicalCtx, id: string, input: PrescriptionFinalizeInput) {
-    return this.prisma.$transaction(async (tx) => {
-      const p = await this.lock(tx, ctx, id);
-      this.assertPrescriber(ctx, p.prescriberStaffId, 'prescription.finalize');
-      if (p.status !== 'DRAFT') throw Errors.conflict('This prescription is not a draft', 'PRESCRIPTION_FINALIZED');
-      if (p.items.length === 0) throw Errors.badRequest('Add at least one medicine', 'PRESCRIPTION_EMPTY');
-      const allergies = await tx.allergy.findMany({ where: { patientId: p.patientId, status: 'ACTIVE', category: 'DRUG' }, select: { allergen: true } });
-      const conflicts = allergyConflicts(p.items, allergies.map((a) => a.allergen));
-      if (conflicts.length && !input.overrideAllergyReason) {
-        throw Errors.conflict(
-          `Possible allergy: ${conflicts.map((c) => `${c.medicine} (allergic to ${c.allergen})`).join('; ')}. Change the medicine or give an override reason.`,
-          'ALLERGY_CONFLICT',
-        );
-      }
-      if (p.supersedesId) {
-        const prev = await tx.prescription.findUniqueOrThrow({ where: { id: p.supersedesId } });
-        if (prev.status !== 'FINALIZED') throw Errors.conflict('The prescription this revises is no longer active', 'PRESCRIPTION_CLOSED');
-        await tx.prescription.update({ where: { id: prev.id }, data: { status: 'SUPERSEDED' } });
-      }
-      await tx.prescription.update({ where: { id }, data: { status: 'FINALIZED', finalizedAt: new Date() } });
-      const updated = await tx.prescription.findUniqueOrThrow({ where: { id }, include: PRESCRIPTION_INCLUDE });
-      await clinicalEvent(
-        this.audit,
-        tx,
-        ctx,
-        'prescription.finalized',
-        'Prescription',
-        id,
-        { prescriptionNumber: p.prescriptionNumber, version: p.version, items: p.items.length, allergyOverride: conflicts.length > 0, ...(conflicts.length ? { overrideReason: input.overrideAllergyReason! } : {}) },
-        { eventType: 'prescription.created', payload: { prescriptionId: id, patientId: p.patientId, visitId: p.visitId, supersedesId: p.supersedesId } },
+    return this.prisma.$transaction((tx) => this.finalizeInTx(tx, ctx, id, input));
+  }
+
+  async finalizeInTx(tx: Tx, ctx: ClinicalCtx, id: string, input: PrescriptionFinalizeInput) {
+    const p = await this.lock(tx, ctx, id);
+    this.assertPrescriber(ctx, p.prescriberStaffId, 'prescription.finalize');
+    if (p.status !== 'DRAFT') throw Errors.conflict('This prescription is not a draft', 'PRESCRIPTION_FINALIZED');
+    if (p.items.length === 0) throw Errors.badRequest('Add at least one medicine', 'PRESCRIPTION_EMPTY');
+    const allergies = await tx.allergy.findMany({ where: { patientId: p.patientId, status: 'ACTIVE', category: 'DRUG' }, select: { allergen: true } });
+    const conflicts = allergyConflicts(p.items, allergies.map((a) => a.allergen));
+    if (conflicts.length && !input.overrideAllergyReason) {
+      throw Errors.conflict(
+        `Possible allergy: ${conflicts.map((c) => `${c.medicine} (allergic to ${c.allergen})`).join('; ')}. Change the medicine or give an override reason.`,
+        'ALLERGY_CONFLICT',
       );
-      return toPrescriptionView(updated);
-    });
+    }
+    if (p.supersedesId) {
+      const prev = await tx.prescription.findUniqueOrThrow({ where: { id: p.supersedesId } });
+      if (prev.status !== 'FINALIZED') throw Errors.conflict('The prescription this revises is no longer active', 'PRESCRIPTION_CLOSED');
+      await tx.prescription.update({ where: { id: prev.id }, data: { status: 'SUPERSEDED' } });
+      await this.pharmacy.withdraw(tx, ctx, prev.id, 'The doctor changed this prescription');
+    }
+    await tx.prescription.update({ where: { id }, data: { status: 'FINALIZED', finalizedAt: new Date() } });
+    const updated = await tx.prescription.findUniqueOrThrow({ where: { id }, include: PRESCRIPTION_INCLUDE });
+    await clinicalEvent(
+      this.audit,
+      tx,
+      ctx,
+      'prescription.finalized',
+      'Prescription',
+      id,
+      { prescriptionNumber: p.prescriptionNumber, version: p.version, items: p.items.length, allergyOverride: conflicts.length > 0, ...(conflicts.length ? { overrideReason: input.overrideAllergyReason! } : {}) },
+      { eventType: 'prescription.created', payload: { prescriptionId: id, patientId: p.patientId, visitId: p.visitId, supersedesId: p.supersedesId } },
+    );
+    // The patient's file is already closed (a later change): the pharmacy gets the new version at once.
+    const c = await tx.consultation.findUniqueOrThrow({ where: { id: p.consultationId }, select: { status: true } });
+    if (c.status === 'FINALIZED') await this.pharmacy.sendVisit(tx, ctx, p.visitId);
+    return toPrescriptionView(updated);
   }
 
   /** New draft copying a finalized prescription; finalizing it supersedes the original. */
@@ -184,6 +185,7 @@ export class PrescriptionsService {
               quantity: i.quantity,
               timing: i.timing,
               instructions: i.instructions,
+              medicineId: i.medicineId,
             })),
           },
         },
@@ -200,6 +202,7 @@ export class PrescriptionsService {
       this.assertPrescriber(ctx, p.prescriberStaffId, 'prescription.finalize');
       if (p.status !== 'FINALIZED') throw Errors.conflict('Only a finalized prescription can be cancelled', 'PRESCRIPTION_NOT_FINALIZED');
       await tx.prescription.update({ where: { id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: input.reason } });
+      await this.pharmacy.withdraw(tx, ctx, id, 'The doctor cancelled this prescription');
       const updated = await tx.prescription.findUniqueOrThrow({ where: { id }, include: PRESCRIPTION_INCLUDE });
       await clinicalEvent(this.audit, tx, ctx, 'prescription.cancelled', 'Prescription', id, { prescriptionNumber: p.prescriptionNumber }, {
         eventType: 'prescription.cancelled',

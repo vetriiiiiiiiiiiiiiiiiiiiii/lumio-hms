@@ -1,4 +1,4 @@
-import { journeysFor } from '../clinical/journey';
+import { journeysFor, visitsWithVitals } from '../clinical/journey';
 import { Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Prisma } from '@lumio/db';
@@ -199,7 +199,8 @@ export class AppointmentsController {
       },
       orderBy: [{ doctorStaffId: 'asc' }, { tokenNumber: 'asc' }],
     });
-    const journeys = await journeysFor(this.prisma, visits.map((v) => v.id));
+    const ids = visits.map((v) => v.id);
+    const [journeys, vitals] = await Promise.all([journeysFor(this.prisma, ids), visitsWithVitals(this.prisma, ids)]);
     let position = 0;
     let lastDoctor = '';
     return {
@@ -222,6 +223,7 @@ export class AppointmentsController {
           doctor: { staffId: v.doctor.id, fullName: v.doctor.user.fullName },
           department: v.department,
           journey: journeys.get(v.id) ?? null,
+          vitalsRecorded: vitals.has(v.id),
           appointment: v.appointment ? { ...v.appointment, startAt: v.appointment.startAt.toISOString() } : null,
         };
       }),
