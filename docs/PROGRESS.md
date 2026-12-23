@@ -8,7 +8,7 @@ results ready → doctor → pharmacy); a visit cannot be closed by accident whi
 step emails the patient, with the PDFs attached (`EMAIL_PATIENT_DOCUMENTS`, on by default, see
 SECURITY.md); saved visit summaries (`CONSULTATION_SUMMARY`); one Front desk screen for reception.
 Tests: patient-journey e2e (9), journey.spec (5). Real email with attachments not tried with Resend yet.
-Installers v0.3.1 do not have these screens; the browser app does.
+Installers: released as v0.3.2 (v0.3.1 and older do not have these screens).
 Full run: 37 turbo tasks, 3,803 e2e tests, all passed. New logo (owner's image) on the website, hospital app,
 tab icons and installer icons; Android icons are copied in by the release workflow (not built yet).
 
