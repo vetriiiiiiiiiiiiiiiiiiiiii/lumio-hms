@@ -12,6 +12,8 @@ export default {
       { source: '/api/v1/:path*', destination: `${API_INTERNAL_URL}/api/v1/:path*` },
       // The hospital app in the browser: its files are copied into public/app at build time.
       { source: '/app', destination: '/app/index.html' },
+      // Demonstration script for hospitals; contains demo logins but never a password.
+      { source: '/roleplay', destination: '/roleplay/index.html' },
     ];
   },
   // Links in prescription messages sent before 2026-12-23.

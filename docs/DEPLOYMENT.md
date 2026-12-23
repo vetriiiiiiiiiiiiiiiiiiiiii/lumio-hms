@@ -36,6 +36,8 @@ Lost the demo password? `sudo bash /opt/lumio-hms/infrastructure/deploy/reset-de
 `@lumio.local` hospital staff one new password (safe to hand out at a demonstration) and `superadmin@lumio.local` a separate one
 (keep it private), prints both once and signs those accounts out. Real accounts are not touched.
 
+The demonstration role-play is at `/roleplay` (demo logins, no password). `/roleplay#presenter` also shows the presenter's notes.
+
 **Back up `/etc/lumio-hms/lumio-hms.env` somewhere safe.** Losing `FIELD_ENCRYPTION_KEY` disables
 all MFA enrolments. To send real emails, set `RESEND_API_KEY` there (and verify the domain in
 Resend), then run `systemctl restart lumio-hms-api`.
