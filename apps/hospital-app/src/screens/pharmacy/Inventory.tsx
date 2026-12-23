@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { rs, type Medicine, type StockBatch, type StockRow, type Transfer, type Warehouse } from '../../lib/pharmacy';
 import { addDay, Empty, ErrorBox, Field, fieldErrors, fmtDateTime, localDay, Modal, PageHeader, Select, Tabs, titleCase, useAction } from '../../components/ui';
+import { canSetTray, TrayModal } from './Tray';
 import type { Hospital } from '../Workspace';
 
 type Tab = 'stock' | 'medicines' | 'receipts' | 'transfers' | 'ledger' | 'check';
@@ -58,6 +59,8 @@ function Stock({ hospital, warehouses, onChange }: { hospital: Hospital; warehou
   const load = useCallback(() => api<StockRow[]>(`${base}/inventory/stock?filter=${filter}${warehouseId ? `&warehouseId=${warehouseId}` : ''}${q ? `&q=${encodeURIComponent(q)}` : ''}`).then((r) => { setRows(r); setError(null); }).catch(setError), [base, filter, warehouseId, q]);
   useEffect(() => { void load(); }, [load]);
   const canAdjust = hospital.permissions.includes('inventory.manage');
+  const canTray = canSetTray(hospital.permissions);
+  const [tray, setTray] = useState<StockRow | null>(null);
   return (
     <>
       <div className="mb-3 flex flex-wrap gap-2">
@@ -72,10 +75,14 @@ function Stock({ hospital, warehouses, onChange }: { hospital: Hospital; warehou
       <ErrorBox error={error} />
       <div className="card overflow-hidden">
         {rows === null ? <div className="h-32 animate-pulse" /> : rows.length === 0 ? <Empty title="No stock matches" /> : (
-          <table className="data"><thead><tr><th>Medicine</th><th>On hand</th><th>Free</th><th>Batches</th></tr></thead>
+          <table className="data"><thead><tr><th>Medicine</th><th>Tray</th><th>On hand</th><th>Free</th><th>Batches</th></tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.medicine.id}>
                 <td><b>{r.medicine.label}</b>{r.low ? <span className="badge ml-1 bg-warning/10 text-warning">Low</span> : null}<span className="block text-xs text-muted">{r.medicine.code} · {r.medicine.genericName} · reorder at {r.medicine.reorderLevel}</span></td>
+                <td className="text-sm">
+                  {r.trays.map((t) => <span key={t.warehouseId} className="block font-semibold text-navy">{t.location}{warehouses.length > 1 ? <span className="block text-xs font-normal text-muted">{warehouses.find((w) => w.id === t.warehouseId)?.name}</span> : null}</span>)}
+                  {canTray ? <button className="text-xs text-primary hover:underline" onClick={() => setTray(r)}>{r.trays.length ? 'Change' : 'Set tray'}</button> : r.trays.length ? null : <span className="text-muted">—</span>}
+                </td>
                 <td>{r.onHand}{r.expired ? <span className="block text-xs text-critical">{r.expired} expired</span> : null}</td>
                 <td className="font-medium">{r.available}</td>
                 <td className="text-xs">{r.batches.length === 0 ? <span className="text-muted">None</span> : r.batches.map((b) => (
@@ -88,6 +95,7 @@ function Stock({ hospital, warehouses, onChange }: { hospital: Hospital; warehou
             ))}</tbody></table>
         )}
       </div>
+      {tray ? <TrayModal base={base} medicine={tray.medicine} stores={warehouses.map((w) => ({ id: w.id, name: w.name, tray: tray.trays.find((t) => t.warehouseId === w.id)?.location ?? null }))} onClose={(changed) => { setTray(null); if (changed) void load(); }} /> : null}
       {adjust ? <AdjustModal base={base} {...adjust} onClose={(changed) => { setAdjust(null); if (changed) { void load(); onChange(); } }} /> : null}
     </>
   );

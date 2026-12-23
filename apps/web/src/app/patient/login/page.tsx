@@ -31,7 +31,7 @@ export default function PatientLoginPage() {
     window.location.replace(me.patient ? '/patient' : '/patient/add-profile');
   }
 
-  async function usePasskey() {
+  async function signInWithPasskey() {
     setBusy(true);
     setError(null);
     try {
@@ -90,7 +90,7 @@ export default function PatientLoginPage() {
               {useRecovery ? 'Use the authenticator app instead' : 'Lost your phone? Use a recovery code'}
             </button>
             {passkey ? (
-              <button type="button" className="btn-secondary w-full" disabled={busy} onClick={() => void usePasskey()}>Use a passkey instead</button>
+              <button type="button" className="btn-secondary w-full" disabled={busy} onClick={() => void signInWithPasskey()}>Use a passkey instead</button>
             ) : null}
           </>
         ) : (

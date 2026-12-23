@@ -32,6 +32,7 @@ export class ExpiryService {
       include: { warehouse: { select: { id: true, name: true } }, batch: { include: { medicine: true, supplier: { select: { name: true } } } } },
       orderBy: [{ batch: { expiryDate: 'asc' } }, { batch: { batchNumber: 'asc' } }],
     });
+    const trays = new Map((await this.prisma.medicineTray.findMany({ where: { hospitalId, medicineId: { in: balances.map((b) => b.batch.medicineId) } } })).map((t) => [`${t.warehouseId}:${t.medicineId}`, t.location]));
     return balances.map((b) => {
       const expiryDate = dateOnlyString(b.batch.expiryDate);
       const left = daysLeft(expiryDate, today);
@@ -41,6 +42,7 @@ export class ExpiryService {
         batchNumber: b.batch.batchNumber,
         medicine: { id: m.id, code: m.code, label: m.label, unit: m.unit },
         warehouse: b.warehouse,
+        tray: trays.get(`${b.warehouse.id}:${m.id}`) ?? null,
         supplier: b.batch.supplier?.name ?? null,
         expiryDate,
         daysLeft: left,

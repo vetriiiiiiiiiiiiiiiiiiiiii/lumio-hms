@@ -5,6 +5,7 @@ import type {
   LedgerQuery,
   MedicineInput,
   MedicineQuery,
+  MedicineTrayInput,
   MedicineUpdateInput,
   StockAdjustmentInput,
   StockQuery,
@@ -265,6 +266,24 @@ export class InventoryService {
     });
   }
 
+  /** Sets or clears where a medicine is kept in one of this hospital's stores. Pharmacists arrange trays too. */
+  async setTray(ctx: ClinicalCtx, input: MedicineTrayInput) {
+    requireAny(ctx, 'inventory.manage', 'pharmacy.dispense');
+    const hospitalId = ctx.scope.hospitalId;
+    return this.prisma.$transaction(async (tx) => {
+      const wh = await this.ownWarehouse(tx, ctx, input.warehouseId);
+      const med = await tx.medicine.findFirst({ where: { id: input.medicineId, hospitalId }, select: { id: true } });
+      if (!med) throw Errors.notFound('Medicine');
+      const key = { warehouseId: wh.id, medicineId: med.id };
+      const before = await tx.medicineTray.findUnique({ where: { warehouseId_medicineId: key } });
+      const location = input.location || null;
+      if (location) await tx.medicineTray.upsert({ where: { warehouseId_medicineId: key }, create: { ...key, hospitalId, location }, update: { location } });
+      else await tx.medicineTray.deleteMany({ where: key });
+      if ((before?.location ?? null) !== location) await clinicalEvent(this.audit, tx, ctx, 'inventory.tray.updated', 'Medicine', med.id, { warehouseId: wh.id, from: before?.location ?? null, to: location });
+      return { ...key, location };
+    });
+  }
+
   // ───────────── Stock views ─────────────
 
   async stock(ctx: ClinicalCtx, q: StockQuery) {
@@ -308,8 +327,10 @@ export class InventoryService {
       const none = await this.prisma.medicine.findMany({ where: { hospitalId, isActive: true, id: { notIn: [...byMedicine.keys()] }, ...(q.q ? { OR: [{ genericName: { contains: q.q, mode: 'insensitive' } }, { brandName: { contains: q.q, mode: 'insensitive' } }] } : {}) } });
       for (const m of none) byMedicine.set(m.id, { medicine: toMedicineView(m), batches: [], onHand: 0, available: 0, expired: 0 });
     }
+    const trays = await this.prisma.medicineTray.findMany({ where: { hospitalId, medicineId: { in: [...byMedicine.keys()] } }, select: { medicineId: true, warehouseId: true, location: true } });
     let rows = [...byMedicine.values()].map((r) => ({
       ...r,
+      trays: trays.filter((t) => t.medicineId === r.medicine.id).map((t) => ({ warehouseId: t.warehouseId, location: t.location })),
       batches: r.batches.sort((a, b) => String(a.expiryDate).localeCompare(String(b.expiryDate))),
       low: r.available <= r.medicine.reorderLevel,
     }));

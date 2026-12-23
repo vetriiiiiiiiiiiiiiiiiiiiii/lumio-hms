@@ -343,6 +343,7 @@ model Hospital {
   documents             Document[]
   gatewayPayments       GatewayPayment[]
   stockExpiryAlerts     StockExpiryAlert[]
+  medicineTrays         MedicineTray[]
 
   @@unique([code])
   @@index([organizationId])
@@ -436,6 +437,7 @@ model Warehouse {
   transfersOut  StockTransfer[]    @relation("TransferFromWarehouse")
   transfersIn   StockTransfer[]    @relation("TransferToWarehouse")
   dispensations Dispensation[]
+  medicineTrays MedicineTray[]
 
   @@unique([hospitalId, code])
   @@index([hospitalId])
@@ -2225,10 +2227,29 @@ model Medicine {
   transactions      StockTransaction[]
   dispensationItems DispensationItem[]
   transferItems     StockTransferItem[]
+  medicineTrays     MedicineTray[]
 
   @@unique([hospitalId, code])
   @@index([hospitalId, genericName])
   @@map("medicines")
+}
+
+/// Where a medicine is kept in one store, e.g. "Rack A, Tray 3". One place per medicine and store.
+model MedicineTray {
+  id          String   @id @default(uuid()) @db.Uuid
+  hospitalId  String   @db.Uuid
+  warehouseId String   @db.Uuid
+  medicineId  String   @db.Uuid
+  location    String
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  hospital  Hospital  @relation(fields: [hospitalId], references: [id])
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  medicine  Medicine  @relation(fields: [medicineId], references: [id], onDelete: Cascade)
+
+  @@unique([warehouseId, medicineId])
+  @@index([hospitalId])
+  @@map("medicine_trays")
 }
 
 model Supplier {

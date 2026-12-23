@@ -141,9 +141,11 @@ export class PharmacyService {
         take: 8,
       });
       const bal = await this.prisma.stockBalance.findMany({ where: { warehouseId: d.warehouseId, batch: { medicineId: { in: meds.map((m) => m.id) } } }, include: { batch: true } });
+      const trays = new Map((await this.prisma.medicineTray.findMany({ where: { warehouseId: d.warehouseId, medicineId: { in: meds.map((m) => m.id) } } })).map((t) => [t.medicineId, t.location]));
       out[i.id] = meds
         .map((m) => ({
           ...toMedicineView(m),
+          tray: trays.get(m.id) ?? null,
           available: bal.filter((b) => b.batch.medicineId === m.id && !isExpired(b.batch.expiryDate, today)).reduce((s, b) => s + b.quantity - b.reserved, 0),
           strengthMatches: Boolean(i.prescriptionItem.strength && m.strength && m.strength.replace(/\s/g, '').toLowerCase() === i.prescriptionItem.strength.replace(/\s/g, '').toLowerCase()),
         }))

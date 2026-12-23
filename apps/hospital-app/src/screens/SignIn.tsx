@@ -50,7 +50,7 @@ export function SignIn({ onSignedIn, sessionEnded }: { onSignedIn: () => Promise
    * shows a short code, and waits for the person to approve there. Only this app holds the secret that
    * collects the session.
    */
-  async function usePasskey() {
+  async function signInWithPasskey() {
     setError(null);
     try {
       const start = await api<{ requestId: string; pollSecret: string; userCode: string; url: string; expiresAt: string }>('/auth/passkeys/app-sign-in/start', { body: { challengeToken: challenge }, auth: false });
@@ -135,7 +135,7 @@ export function SignIn({ onSignedIn, sessionEnded }: { onSignedIn: () => Promise
                 </button>
                 {useRecovery ? <p className="text-xs text-muted">No codes either? Ask your hospital administrator to reset two-factor sign-in for you.</p> : null}
                 {passkeyAvailable && !waiting ? (
-                  <button type="button" className="btn-secondary w-full" onClick={() => void usePasskey()}>Use a passkey (opens your browser)</button>
+                  <button type="button" className="btn-secondary w-full" onClick={() => void signInWithPasskey()}>Use a passkey (opens your browser)</button>
                 ) : null}
                 {waiting ? (
                   <div className="rounded-md border border-line bg-canvas p-3 text-center" role="status">

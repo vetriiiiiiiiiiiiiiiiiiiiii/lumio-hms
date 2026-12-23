@@ -44,7 +44,6 @@ export function Laboratory({ hospital }: { hospital: Hospital }) {
   const load = useCallback(async () => {
     try {
       const [r, a] = await Promise.all([api<Row[]>(`${base}/lab/worklist?stage=${stage}${q ? `&q=${encodeURIComponent(q)}` : ''}`), api<typeof alerts>(`${base}/lab/critical-alerts`)]);
-  useLiveRefresh(['lab'], load);
       setRows(r);
       setAlerts(a);
       setError(null);
@@ -52,6 +51,7 @@ export function Laboratory({ hospital }: { hospital: Hospital }) {
       setError(e);
     }
   }, [base, stage, q]);
+  useLiveRefresh(['lab'], load);
   useEffect(() => {
     setRows(null);
     void load();

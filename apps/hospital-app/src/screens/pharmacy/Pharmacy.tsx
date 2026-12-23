@@ -3,6 +3,7 @@ import { useLiveRefresh } from '../../lib/live';
 import { api } from '../../lib/api';
 import { DISP_STYLE, LINE_STYLE, rs, type Dispensation, type Suggestion, type Warehouse } from '../../lib/pharmacy';
 import { age, Empty, ErrorBox, fmtDateTime, fmtTime, Modal, PageHeader, Tabs, titleCase, useAction } from '../../components/ui';
+import { byTray, canSetTray, TrayModal } from './Tray';
 import type { Hospital } from '../Workspace';
 
 type Status = 'waiting' | 'READY' | 'DISPENSED' | 'CANCELLED';
@@ -93,6 +94,8 @@ function DispModal({ hospital, id, onClose }: { hospital: Hospital; id: string; 
       setPlan((cur) => Object.fromEntries(Object.entries(cur).map(([k, v]) => [k, { ...v, medicineId: v.medicineId || s[k]?.[0]?.id || '' }])));
     });
   }, [base, id]);
+  const [trayFor, setTrayFor] = useState<Suggestion | null>(null);
+  const reloadTrays = () => void act.run(async () => setSugg(await api<Record<string, Suggestion[]>>(`${base}/pharmacy/dispensations/${id}/suggestions`)));
   if (!d) return <Modal title="Pharmacy token" onClose={onClose}><ErrorBox error={act.error} /><div className="h-24 animate-pulse" /></Modal>;
   const editable = (d.status === 'QUEUED' || d.status === 'READY') && can('pharmacy.dispense');
   const prepare = () => act.run(async () => take(await api<Dispensation>(`${base}/pharmacy/dispensations/${id}/prepare`, {
@@ -104,19 +107,28 @@ function DispModal({ hospital, id, onClose }: { hospital: Hospital; id: string; 
     if (!reason || reason.trim().length < 5) return;
     void act.run(async () => take(await api<Dispensation>(`${base}/pharmacy/dispensations/${id}/cancel`, { body: { reason: reason.trim() } })));
   };
+  const chosen = (itemId: string) => (sugg[itemId] ?? []).find((o) => o.id === plan[itemId]?.medicineId) ?? null;
+  const open = d.status === 'QUEUED' || d.status === 'READY';
+  const walk = [...new Set(d.items.map((i) => chosen(i.id)?.tray).filter((t): t is string => Boolean(t)))].sort(byTray);
   const total = d.items.reduce((s, i) => s + i.amount, 0);
   return (
     <Modal wide title={`Token ${d.token} · ${d.patient.fullName}`} onClose={onClose}>
       <p className="mb-3 text-sm text-muted">{d.patient.globalPatientId} · {age(d.patient.dateOfBirth)} y · prescribed by {d.prescription.prescriber} · <span className="font-mono">{d.dispenseNumber}</span> · {d.warehouse.name}</p>
       {d.prescription.notes ? <p className="mb-3 rounded-md bg-canvas px-3 py-2 text-sm">Doctor's note: {d.prescription.notes}</p> : null}
       <ErrorBox error={act.error} />
-      <table className="data mb-3"><thead><tr><th>Prescribed</th><th>Give from stock</th><th className="w-24">Qty</th><th>Batches (FEFO)</th></tr></thead>
+      {open && walk.length ? <p className="mb-3 rounded-md bg-primary-subtle px-3 py-2 text-sm text-ink">Collect from: <b>{walk.join(' → ')}</b></p> : null}
+      <table className="data mb-3"><thead><tr><th>Prescribed</th><th>Tray</th><th>Give from stock</th><th className="w-24">Qty</th><th>Batches (FEFO)</th></tr></thead>
         <tbody>{d.items.map((i) => {
           const p = plan[i.id] ?? { medicineId: '', quantity: '', note: '' };
           const opts = sugg[i.id] ?? [];
+          const med = chosen(i.id);
           return (
             <tr key={i.id} className="align-top">
               <td><b>{i.prescribed.name}</b> {i.prescribed.strength}<span className="block text-xs text-muted">{[i.prescribed.dose, i.prescribed.frequency, i.prescribed.durationDays ? `${i.prescribed.durationDays} days` : null].filter(Boolean).join(' · ')}</span><span className="text-xs text-muted">Asked: {i.quantityRequested ?? '—'}</span> <span className={`badge ${LINE_STYLE[i.status]}`}>{titleCase(i.status)}</span></td>
+              <td className="min-w-24">
+                {med?.tray ? <span className="block text-base font-semibold text-navy">{med.tray}</span> : <span className="block text-sm text-muted">{med ? 'Not set' : '—'}</span>}
+                {med && canSetTray(hospital.permissions) ? <button type="button" className="text-xs text-primary hover:underline" onClick={() => setTrayFor(med)}>{med.tray ? 'Change' : 'Set tray'}</button> : null}
+              </td>
               <td>{editable ? (
                 <select className="field-input" aria-label={`Medicine for ${i.prescribed.name}`} value={p.medicineId} onChange={(e) => setPlan({ ...plan, [i.id]: { ...p, medicineId: e.target.value } })}>
                   <option value="">— not from stock —</option>
@@ -138,6 +150,7 @@ function DispModal({ hospital, id, onClose }: { hospital: Hospital; id: string; 
           {d.status === 'READY' && can('pharmacy.dispense') ? <button className="btn-primary" disabled={act.busy} onClick={() => void dispense()}>Hand over</button> : null}
         </div>
       </div>
+      {trayFor ? <TrayModal base={base} medicine={trayFor} stores={[{ ...d.warehouse, tray: trayFor.tray }]} onClose={(changed) => { setTrayFor(null); if (changed) reloadTrays(); }} /> : null}
     </Modal>
   );
 }

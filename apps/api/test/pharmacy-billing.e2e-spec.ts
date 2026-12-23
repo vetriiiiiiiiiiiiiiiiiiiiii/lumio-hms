@@ -495,6 +495,35 @@ describe('Pharmacy, inventory and billing (e2e)', () => {
     });
   });
 
+  describe('medicine trays', () => {
+    const tray = (a: Actor, location: string, extra: Record<string, unknown> = {}) => put('/inventory/trays', a, { warehouseId: pharmA, medicineId: meds.PCM500, location, ...extra });
+
+    it('shows the pharmacist the tray for this counter while preparing', async () => {
+      expect((await tray(pharmacist, ' Rack A, Tray 3 ').expect(200)).body).toMatchObject({ location: 'Rack A, Tray 3' });
+      await tray(inv, 'Bay 9', { warehouseId: storeA }).expect(200);
+      const rx = await prescribe([med('Paracetamol')]);
+      const d = (await post('/pharmacy/dispensations', pharmacist, { prescriptionId: rx.prescriptionId, warehouseId: pharmA }).expect(201)).body;
+      const s = (await get(`/pharmacy/dispensations/${d.id}/suggestions`, pharmacist).expect(200)).body;
+      expect(s[d.items[0].id].find((m: { id: string }) => m.id === meds.PCM500).tray).toBe('Rack A, Tray 3');
+      const row = (await get('/inventory/stock?q=paracetamol', inv).expect(200)).body.find((r: { medicine: { id: string } }) => r.medicine.id === meds.PCM500);
+      expect(row.trays).toHaveLength(2);
+    });
+    it('moves and clears a tray, and records who did it', async () => {
+      await tray(inv, 'Rack B, Tray 1').expect(200);
+      expect(await ctx.prisma.medicineTray.count({ where: { warehouseId: pharmA, medicineId: meds.PCM500 } })).toBe(1);
+      expect((await tray(inv, '').expect(200)).body.location).toBeNull();
+      expect(await ctx.prisma.medicineTray.count({ where: { warehouseId: pharmA, medicineId: meds.PCM500 } })).toBe(0);
+      expect(await ctx.prisma.auditLog.count({ where: { action: 'inventory.tray.updated', entityId: meds.PCM500 } })).toBe(4);
+    });
+    it('refuses other roles, other hospitals and long text', async () => {
+      await tray(nurse, 'X').expect(403);
+      await tray(c.admin, 'X').expect(403);
+      await tray(inv, 'X', { warehouseId: pharmB }).expect((r) => expect([400, 404]).toContain(r.status));
+      await tray(inv, 'x'.repeat(41)).expect(400);
+      await ctx.http().put(`${H(c.hospB.id)}/inventory/trays`).set(pharmacistB.auth()).send({ warehouseId: pharmB, medicineId: meds.PCM500, location: 'X' }).expect(404);
+    });
+  });
+
   // ───────────────────────── Transfers ─────────────────────────
   describe('stock transfers', () => {
     let pcmLate: string;

@@ -7,7 +7,7 @@ import type { Hospital } from '../Workspace';
 
 type Stage = 'EXPIRED' | 'DAYS_30' | 'DAYS_90' | 'LATER';
 interface Total { batches: number; costValue: number }
-interface Item { batchId: string; batchNumber: string; medicine: { id: string; code: string; label: string; unit: string }; warehouse: { id: string; name: string }; supplier: string | null; expiryDate: string; daysLeft: number; stage: Stage; quantity: number; reserved: number; costValue: number }
+interface Item { batchId: string; batchNumber: string; medicine: { id: string; code: string; label: string; unit: string }; warehouse: { id: string; name: string }; tray: string | null; supplier: string | null; expiryDate: string; daysLeft: number; stage: Stage; quantity: number; reserved: number; costValue: number }
 export interface ExpiryList { today: string; expired: Total; within30Days: Total; within90Days: Total; items: Item[] }
 
 const TONE: Record<Stage, string> = { EXPIRED: 'bg-critical/10 text-critical', DAYS_30: 'bg-warning/10 text-warning', DAYS_90: 'bg-canvas text-muted', LATER: 'bg-canvas text-muted' };
@@ -80,7 +80,7 @@ export function Expiry({ hospital, onChanged }: { hospital: Hospital; onChanged:
                 <tbody>{data.items.map((i) => (
                   <tr key={`${i.warehouse.id}-${i.batchId}`}>
                     <td><b>{i.medicine.label}</b><span className="block text-xs text-muted">{i.medicine.code}{i.supplier ? ` · ${i.supplier}` : ''}</span></td>
-                    <td><span className="font-mono text-xs">{i.batchNumber}</span><span className="block text-xs text-muted">{i.warehouse.name}</span></td>
+                    <td><span className="font-mono text-xs">{i.batchNumber}</span><span className="block text-xs text-muted">{i.warehouse.name}{i.tray ? <> · <b className="text-ink">{i.tray}</b></> : null}</span></td>
                     <td className="whitespace-nowrap">{i.expiryDate}<span className={`badge ml-2 ${TONE[i.stage]}`}>{left(i.daysLeft)}</span></td>
                     <td className="whitespace-nowrap">{i.quantity} {i.medicine.unit}{i.reserved ? <span className="block text-xs text-muted">{i.reserved} held for prescriptions</span> : null}</td>
                     <td className="text-right">{rs(i.costValue)}</td>

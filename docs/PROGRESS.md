@@ -3,6 +3,11 @@
 Read this first when resuming work. Update it at the end of every session.
 
 ## Current state
+**Trays, and a broken Laboratory screen (2026-12-23):** medicines have a tray per store, shown while preparing a prescription
+(migration `20261223140000_medicine_trays`). Fixed React error #321: a hook inside a callback stopped the Laboratory worklist
+loading for everyone, in the browser version and in installers v0.3.0–v0.3.2. API tests could not see it; ESLint now
+enforces `react-hooks/rules-of-hooks`. Every role's screens were opened in a browser with no React errors. 3,865 e2e pass.
+
 **Medicine expiry (2026-12-23):** expiry screen, sidebar count, notice on Pharmacy/Inventory/Dashboard, and `stock-expiry` emails
 at 90 days, 30 days and on expiry (migration `20261223120000_stock_expiry_alerts`). 3,849 e2e pass. Real email delivery not yet confirmed.
 

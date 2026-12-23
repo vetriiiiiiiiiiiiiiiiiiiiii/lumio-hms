@@ -1,9 +1,10 @@
-import { Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   cancelDispensationSchema,
   createDispensationSchema,
   expiryQuerySchema,
+  medicineTraySchema,
   goodsReceiptSchema,
   ledgerQuerySchema,
   medicineQuerySchema,
@@ -20,6 +21,7 @@ import {
   type CreateDispensationInput,
   type GoodsReceiptInput,
   type ExpiryQuery,
+  type MedicineTrayInput,
   type LedgerQuery,
   type MedicineInput,
   type MedicineQuery,
@@ -117,6 +119,14 @@ export class PharmacyController {
   @HospitalAccess('hospital.read')
   async alerts(@CurrentAuth() a: AuthContext, @CurrentHospital() s: HospitalScope, @ReqCtx() r: AppRequest) {
     return this.inventory.alerts(await this.ctx(a, s, r));
+  }
+
+  @Put('inventory/trays')
+  @HospitalAccess('inventory.read')
+  @ApiZodBody(medicineTraySchema)
+  @ApiOperation({ summary: 'Set or clear where a medicine is kept in one store (stores or dispensing staff)' })
+  async setTray(@ZodBody(medicineTraySchema) b: MedicineTrayInput, @CurrentAuth() a: AuthContext, @CurrentHospital() s: HospitalScope, @ReqCtx() r: AppRequest) {
+    return this.inventory.setTray(await this.ctx(a, s, r), b);
   }
 
   @Get('inventory/expiry')
