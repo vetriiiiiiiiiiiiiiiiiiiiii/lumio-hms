@@ -10,7 +10,6 @@ describe('Patient journey (e2e)', () => {
   let c: Clinic;
   let worker: OutboxWorker;
   let tech: Actor;
-  let verifier: Actor;
   let radiographer: Actor;
   let radiologist: Actor;
   let pharmacist: Actor;
@@ -48,7 +47,7 @@ describe('Patient journey (e2e)', () => {
     ctx = await createTestApp();
     c = await setupClinic(ctx);
     worker = ctx.app.get(OutboxWorker);
-    [tech, verifier, radiographer, radiologist, pharmacist] = [await role(['LAB_TECHNICIAN']), await role(['LAB_VERIFIER']), await role(['RADIOLOGY_STAFF']), await role(['RADIOLOGIST']), await role(['PHARMACIST'])];
+    [tech, radiographer, radiologist, pharmacist] = [await role(['LAB_TECHNICIAN']), await role(['RADIOLOGY_STAFF']), await role(['RADIOLOGIST']), await role(['PHARMACIST'])];
     const inv = await role(['INVENTORY_MANAGER']);
     const warehouseId = (await ctx.prisma.warehouse.create({ data: { hospitalId: c.hospA.id, code: 'PHARM', name: 'Pharmacy', type: 'PHARMACY' } })).id;
     medicineId = (await post('/medicines', inv, { code: 'PCM500', genericName: 'Paracetamol', strength: '500 mg', form: 'Tablet', unit: 'tablet', sellingPrice: 2 }).expect(201)).body.id;
@@ -107,7 +106,7 @@ describe('Patient journey (e2e)', () => {
     await post(`/lab-samples/${sampleId}/receive`, tech).expect(201);
     const entered = await ctx.http().put(`${H()}/lab-order-items/${item}/results`).set(tech.auth()).send({ results: [{ parameterId, value: '142' }], submit: true });
     expect([200, 201]).toContain(entered.status);
-    await post(`/lab-order-items/${item}/verify`, verifier, { release: true }).expect(201);
+    await post(`/lab-order-items/${item}/verify`, tech, { release: true }).expect(201);
     expect(await doctorStage()).toEqual({ stage: 'AT_TESTS', testsOrdered: 2, testsDone: 1 });
     const mail = (await mails()).get('lab.report.released');
     isPdf(mail, /^Laboratory report/);

@@ -30,7 +30,7 @@ export function Laboratory({ hospital }: { hospital: Hospital }) {
     p.includes('lab.sample.manage') ? { id: 'collect' as Stage, label: 'Collect' } : null,
     p.includes('lab.sample.manage') ? { id: 'receive' as Stage, label: 'Receive' } : null,
     p.includes('lab.result.enter') ? { id: 'enter' as Stage, label: 'Enter results' } : null,
-    p.includes('lab.result.verify') ? { id: 'verify' as Stage, label: 'Verify' } : null,
+    p.includes('lab.result.verify') ? { id: 'verify' as Stage, label: 'Check & release' } : null,
     p.includes('lab.report.release') ? { id: 'release' as Stage, label: 'Release' } : null,
     { id: 'done' as Stage, label: 'Done today' },
   ].filter(Boolean) as Array<{ id: Stage; label: string }>;
@@ -167,10 +167,17 @@ function ItemPanel({ hospital, item, onChanged, reason }: { hospital: Hospital; 
   const act = useAction();
   const call = (path: string, body: unknown = {}, method?: string) => act.run(async () => onChanged(await api<LabOrder>(`${base}${path}`, { body, method })));
   const editable = p.includes('lab.result.enter') && ['RECEIVED', 'IN_PROCESS'].includes(item.status);
-  const save = (submit: boolean) => {
+  // One lab person can finish the job: submit, check and release in one step.
+  const canFinish = p.includes('lab.result.verify') && p.includes('lab.report.release');
+  const save = (submit: boolean, finish = false) => {
     const results = (item.parameters ?? []).filter((pr) => values[pr.id]?.value?.trim()).map((pr) => ({ parameterId: pr.id, value: values[pr.id]!.value, comment: values[pr.id]!.comment || undefined, abnormal: pr.valueType === 'TEXT' ? Boolean(values[pr.id]!.abnormal) : undefined }));
     if (results.length === 0) return;
-    void call(`/lab-order-items/${item.id}/results`, { results, submit }, 'PUT');
+    if (finish && !window.confirm(`Release ${item.testName} now? The doctor and the patient will see these values.`)) return;
+    void act.run(async () => {
+      const saved = await api<LabOrder>(`${base}/lab-order-items/${item.id}/results`, { body: { results, submit }, method: 'PUT' });
+      onChanged(saved);
+      if (finish) onChanged(await api<LabOrder>(`${base}/lab-order-items/${item.id}/verify`, { body: { release: true } }));
+    });
   };
   const byParam = new Map(item.results.map((r) => [r.parameterId, r]));
   return (
@@ -214,7 +221,7 @@ function ItemPanel({ hospital, item, onChanged, reason }: { hospital: Hospital; 
               </div>
             );
           })}
-          <div className="flex justify-end gap-2 pt-1"><button className="btn-secondary h-8 px-3 text-xs" disabled={act.busy} onClick={() => save(false)}>Save</button><button className="btn-primary h-8 px-3 text-xs" disabled={act.busy} onClick={() => save(true)}>Submit for verification</button></div>
+          <div className="flex justify-end gap-2 pt-1"><button className="btn-secondary h-8 px-3 text-xs" disabled={act.busy} onClick={() => save(false)}>Save</button><button className="btn-primary h-8 px-3 text-xs" disabled={act.busy} onClick={() => save(true, canFinish)}>{canFinish ? 'Submit & release report' : 'Submit for checking'}</button></div>
         </div>
       ) : (
         <ResultTable item={item} />

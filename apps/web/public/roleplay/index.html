@@ -15,7 +15,7 @@ header .top{display:flex;gap:12px;align-items:center;font-weight:600;margin-bott
 h1{font-size:clamp(32px,5vw,50px);line-height:1.05;letter-spacing:-.02em;margin:0 0 12px;max-width:18ch;text-wrap:balance}
 h2{font-size:clamp(24px,3vw,32px);line-height:1.15;letter-spacing:-.015em;margin:0 0 8px}h3{font-size:17px;margin:0 0 6px}
 p{margin:0 0 12px;max-width:68ch}
-#route{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));margin-top:30px}
+#route{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));margin-top:30px}
 #route button{all:unset;box-sizing:border-box;cursor:pointer;text-align:center;font-size:14px;line-height:1.25;padding:0 3px;position:relative;color:#fff}
 #route i{display:grid;place-items:center;width:44px;height:44px;margin:0 auto 8px;border-radius:50%;background:#066451;border:2px solid #fff;font-style:normal;font-weight:700;position:relative;z-index:1}
 #route button:not(:first-child)::before{content:"";position:absolute;top:21px;right:50%;width:100%;height:2px;background:#fff}
@@ -45,7 +45,7 @@ select{width:auto;margin:0}
 .plain li{padding:6px 0 6px 20px;position:relative}.plain li::before{content:"";position:absolute;left:2px;top:16px;width:8px;height:8px;border-radius:50%;background:var(--em)}
 .bar{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
 footer{background:#172b3a;color:#fff}footer p{margin:0;max-width:80ch}
-@media(max-width:820px){.scene{grid-template-columns:minmax(0,1fr)}#route{grid-template-columns:repeat(9,84px);overflow-x:auto;padding:4px 0 8px}}
+@media(max-width:820px){.scene{grid-template-columns:minmax(0,1fr)}#route{grid-template-columns:repeat(8,84px);overflow-x:auto;padding:4px 0 8px}}
 </style></head><body>
 <header class="band"><div class="in">
 <div class="top"><img alt="" src="/brand/lumio-mark.png"><span>Lumio HMS</span></div>
@@ -71,7 +71,7 @@ footer{background:#172b3a;color:#fff}footer p{margin:0;max-width:80ch}
 <li><b>Prescribe something the patient is allergic to</b>Before closing the file, add an allergy to Paracetamol. The file will not close until the doctor changes the medicine or records a reason.</li>
 <li><b>Prescribe more than the shelf holds</b>Pick a medicine and enter a quantity of 5000. The doctor sees the shortage straight away.</li>
 <li><b>Change the prescription after sending it</b>The doctor clicks Revise. The old pharmacy token is cancelled and a new one is issued.</li>
-<li><b>Verify your own lab result</b>The lab technician cannot. A second person has to.</li>
+<li><b>Change a released lab result</b>It can only be corrected with a reason. The first version stays on record.</li>
 <li><b>Open the bills as a nurse</b>There is no Billing menu, and the server refuses the request too.</li></ul></div>
 <div class="presenter" hidden><h2>Before the meeting</h2><ul class="plain">
 <li>Set a fresh staff password for the demo, and never share the platform admin login.</li>
@@ -93,13 +93,12 @@ const R=[
 {k:'Front desk',m:'reception',t:'Kumar walks in',s:'“One mobile number finds the whole family. A new patient gets one ID that works at both hospitals.”',d:['Sign in. You land on <b>Front desk</b>.','Search a mobile number, then click <b>New patient</b> and register Kumar. Give him a surname of your own.','Click <b>See a doctor now</b>, then choose General Medicine and Dr Arun Prakash.','Tell Kumar his token number.'],v:'Kumar now appears under <b>In the hospital now</b>, with where to send him next.'},
 {k:'Nurse',m:'nurse',t:'Vitals before the doctor',s:'“The doctor never has to ask whether vitals were taken.”',d:['Open <b>OPD queue</b>.','Find Kumar, marked as needing vitals.','Click <b>Record vitals</b>. Enter temperature, pulse and blood pressure, then save.'],v:'The badge changes to <b>Vitals done</b> on the doctor’s list too.'},
 {k:'Doctor',m:'dr.arun',t:'The first consultation',s:'“Everything about this visit is on one page.”',d:['Open <b>My patients</b> and click <b>Start</b> beside Kumar.','Click <b>Start consultation</b>. Type the complaint: fever for two days.','Click <b>Order lab tests</b>, choose Complete blood count and place the order.','Leave the file open. Kumar goes to the lab.'],v:'The front desk now shows Kumar as <b>at the lab</b>.'},
-{k:'Laboratory',m:'lab.tech',t:'The sample',s:'“The lab already has the order before the patient reaches the door.”',d:['Open <b>Laboratory</b>. On the <b>Collect</b> tab, open Kumar’s order and click <b>Collect</b>.','Click <b>Receive</b> once the sample is in the lab.','Enter the results and click <b>Submit for verification</b>.'],v:'Values outside the normal range are <b>flagged</b> automatically.'},
-{k:'Lab verifier',m:'lab.verifier',t:'A second pair of eyes',s:'“Nobody can approve their own result. The software enforces it.”',d:['Open <b>Laboratory</b> and the <b>Verify</b> tab.','Open Kumar’s order and check the values.','Click <b>Verify &amp; release</b>.'],v:'Kumar moves to the top of the doctor’s list under <b>Results ready</b>.'},
+{k:'Laboratory',m:'lab.tech',t:'Sample to report, one login',s:'“The lab already has the order before the patient reaches the door.”',d:['Open <b>Laboratory</b>. On the <b>Collect</b> tab, open Kumar’s order and click <b>Collect</b>.','Click <b>Receive</b> once the sample is in the lab.','Enter the results, check them and click <b>Submit &amp; release report</b>.'],v:'Kumar moves to the top of the doctor’s list under <b>Results ready</b>. Values outside the normal range are flagged.'},
 {k:'Doctor again',m:'dr.arun',t:'Prescribe from the real shelf',s:'“The doctor prescribes only what the pharmacy can give. Closing the file is the hand-over.”',d:['Open Kumar’s file again and read the report.','Type your assessment: viral fever.','Under <b>Pharmacy stock</b>, search Paracetamol and click it. Enter how often and for how many days.','Click <b>Close file &amp; send to pharmacy</b>, check the list and confirm.'],v:'A <b>pharmacy token number</b> appears. Watch the pharmacist’s screen: the prescription is already there.',p:1},
 {k:'Pharmacist',m:'pharmacist',t:'Medicines, ready to pick',s:'“No handwriting to read. It shows the tray, works out the quantity and uses the earliest expiry first.”',d:['Open <b>Pharmacy</b>. Kumar is waiting. Click <b>Open</b>.','Check the allergy line, the tray and the quantity.','Click <b>Reserve &amp; mark ready</b>, then <b>Print labels</b>.','Tick both safety checks and click <b>Hand over</b>.'],v:'Stock goes down at once, so the <b>next doctor sees the new number</b>.'},
 {k:'Billing',m:'billing',t:'One bill for everything',s:'“Consultation, tests and medicines collect themselves. Nothing is forgotten.”',d:['Open <b>Billing</b>, on <b>To collect today</b>.','Click <b>Make bill</b> beside Kumar and check the lines.','Finalize the invoice.','Record the payment. Cash needs <b>My cash counter</b> to be open.'],v:'A finalized bill <b>cannot be edited</b>. Corrections are refunds or cancellations, on record.'},
 {k:'Management',m:'admin',t:'What the owner sees',s:'“You just watched this data being created. None of it was typed into a report.”',d:['Open <b>Dashboard</b> to see today’s patients and revenue.','Open <b>Medicine expiry</b> to see stock about to be lost.','Open <b>Audit log</b> and find the steps your team just took.','Open <b>Staff &amp; roles</b> to show who can do what.'],v:'Every step has <b>a name and a time</b> beside it.'}];
-const $=i=>document.getElementById(i),K='lumio-roleplay-1';
+const $=i=>document.getElementById(i),K='lumio-roleplay-2';
 let st={i:0,h:'a',done:{},cast:{}};
 const roles=R.filter((r,n)=>R.findIndex(x=>x.m===r.m)===n);
 const mail=m=>`${m}.hosp-${st.h}@lumio.local`;

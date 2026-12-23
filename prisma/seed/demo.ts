@@ -111,7 +111,6 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
       await prisma.staffDepartment.upsert({ where: { staffId_departmentId: { staffId, departmentId: dept.id } }, create: { staffId, departmentId: dept.id, isPrimary: true }, update: {} });
     };
     await inDept((await addStaff(`lab.tech.${code}@lumio.local`, 'Suresh Babu', 'LAB_TECHNICIAN', 'Laboratory technician')).id, 'LAB');
-    await inDept((await addStaff(`lab.verifier.${code}@lumio.local`, 'Dr Lakshmi Narayanan', 'LAB_VERIFIER', 'Pathologist')).id, 'LAB');
     await inDept((await addStaff(`radiographer.${code}@lumio.local`, 'Priya Selvam', 'RADIOLOGY_STAFF', 'Radiographer')).id, 'RAD');
     await inDept((await addStaff(`dr.kavya.${code}@lumio.local`, 'Dr Kavya Raman', 'RADIOLOGIST', 'Consultant radiologist')).id, 'RAD');
     const pharmacist = await addStaff(`pharmacist.${code}@lumio.local`, 'Anitha Rajan', 'PHARMACIST', 'Pharmacist');

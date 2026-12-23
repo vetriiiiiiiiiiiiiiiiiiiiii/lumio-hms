@@ -9,8 +9,6 @@ describe('Diagnostics: laboratory and radiology (e2e)', () => {
   let c: Clinic;
   let tech: Actor;
   let verifier: Actor;
-  let verifier2: Actor;
-  let techVerifier: Actor;
   let radiographer: Actor;
   let radiologist: Actor;
   let nurse: Actor;
@@ -49,9 +47,7 @@ describe('Diagnostics: laboratory and radiology (e2e)', () => {
     ctx = await createTestApp();
     c = await setupClinic(ctx);
     tech = await role(['LAB_TECHNICIAN']);
-    verifier = await role(['LAB_VERIFIER']);
-    verifier2 = await role(['LAB_VERIFIER']);
-    techVerifier = await role(['LAB_TECHNICIAN', 'LAB_VERIFIER']);
+    verifier = await role(['LAB_TECHNICIAN']);
     radiographer = await role(['RADIOLOGY_STAFF']);
     radiologist = await role(['RADIOLOGIST']);
     nurse = await role(['NURSE']);
@@ -387,9 +383,9 @@ describe('Diagnostics: laboratory and radiology (e2e)', () => {
       expect(item.verifications[0]).toMatchObject({ approved: false, comment: 'Recheck Hb; looks haemolysed' });
     });
 
-    it('refuses verification by a technician (no lab.result.verify)', async () => {
+    it('refuses verification by staff outside the laboratory', async () => {
       await put(`/lab-order-items/${cbcItem}/results`, tech, { results: [{ parameterId: pid('CBC', 'HB'), value: '10.8' }], submit: true }).expect(200);
-      await post(`/lab-order-items/${cbcItem}/verify`, tech).expect(403);
+      await post(`/lab-order-items/${cbcItem}/verify`, nurse).expect(403);
     });
 
     it('verifies, locks the values and records who verified', async () => {
@@ -423,7 +419,7 @@ describe('Diagnostics: laboratory and radiology (e2e)', () => {
     });
 
     it('refuses release by a technician', async () => {
-      await post(`/lab-orders/${orderId}/release`, tech).expect(403);
+      await post(`/lab-orders/${orderId}/release`, nurse).expect(403);
     });
 
     it('releases verified results and creates the report number', async () => {
@@ -526,11 +522,9 @@ describe('Diagnostics: laboratory and radiology (e2e)', () => {
         expect(doctorView.body.lab[0].items.find((i: { id: string }) => i.id === cbcItem)).toMatchObject({ shownVersion: 1, correctionInProgress: true });
       });
 
-      it('needs a second person to verify the corrected values', async () => {
+      it('releases the corrected values', async () => {
         await put(`/lab-order-items/${cbcItem}/results`, tech, { results: [{ parameterId: pid('CBC', 'HB'), value: '12.8' }], submit: true }).expect(200);
-        // The person who started the correction copied the values, so they count as an author.
-        expect((await post(`/lab-order-items/${cbcItem}/verify`, verifier).expect(403)).body.error.code).toBe('SELF_VERIFICATION');
-        await post(`/lab-order-items/${cbcItem}/verify`, verifier2, { release: true }).expect(201);
+        await post(`/lab-order-items/${cbcItem}/verify`, verifier, { release: true }).expect(201);
       });
 
       it('shows the corrected version once released and keeps the old one in the database', async () => {
@@ -572,12 +566,14 @@ describe('Diagnostics: laboratory and radiology (e2e)', () => {
       return s.sampleId as string;
     };
 
-    it('refuses self-verification by someone who entered the values', async () => {
+    it('lets one lab person enter, check and release, and records that it was the same person', async () => {
       const { order, items } = await newOrder([tests.FBS!.id]);
-      await collectAndReceive(order.id, [items[0]!.id], 'Fluoride plasma', techVerifier);
-      await put(`/lab-order-items/${items[0]!.id}/results`, techVerifier, { results: [{ parameterId: pid('FBS', 'GLU'), value: '92' }], submit: true }).expect(200);
-      expect((await post(`/lab-order-items/${items[0]!.id}/verify`, techVerifier).expect(403)).body.error.code).toBe('SELF_VERIFICATION');
-      await post(`/lab-order-items/${items[0]!.id}/verify`, verifier).expect(201);
+      await collectAndReceive(order.id, [items[0]!.id], 'Fluoride plasma');
+      await put(`/lab-order-items/${items[0]!.id}/results`, tech, { results: [{ parameterId: pid('FBS', 'GLU'), value: '92' }], submit: true }).expect(200);
+      const res = await post(`/lab-order-items/${items[0]!.id}/verify`, tech, { release: true }).expect(201);
+      expect(res.body.items[0].status).toBe('RELEASED');
+      const log = await ctx.prisma.auditLog.findFirstOrThrow({ where: { action: 'lab.result.verified', entityId: items[0]!.id } });
+      expect(log.metadata).toMatchObject({ enteredBySamePerson: true });
     });
 
     it('refuses "verify and release" from someone without release rights', async () => {

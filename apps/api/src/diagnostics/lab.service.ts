@@ -451,7 +451,7 @@ export class LabService {
     });
   }
 
-  /** Verification by someone other than whoever entered the values. Locks them; raises critical alerts. */
+  /** The laboratory's check before release; whoever entered the values may do it. Locks them; raises critical alerts. */
   async verify(ctx: ClinicalCtx, itemId: string, input: LabVerifyInput) {
     const staffId = requireStaff(ctx);
     if (input.release && !has(ctx, 'lab.report.release')) throw Errors.forbidden('You cannot release reports', 'FORBIDDEN');
@@ -459,9 +459,7 @@ export class LabService {
       const item = await this.loadItem(tx, ctx, itemId);
       if (item.status !== 'RESULTED') throw Errors.conflict('Only submitted results can be verified', 'INVALID_STATUS_TRANSITION');
       const results = await tx.labResult.findMany({ where: { orderItemId: itemId, version: item.resultVersion }, include: { parameter: { select: { name: true } } } });
-      if (results.some((r) => r.enteredById === staffId) || item.resultedById === staffId) {
-        throw Errors.forbidden('Results must be verified by someone other than the person who entered them', 'SELF_VERIFICATION');
-      }
+      const enteredBySamePerson = item.resultedById === staffId || results.some((r) => r.enteredById === staffId);
       const moved = await tx.labOrderItem.updateMany({ where: { id: itemId, status: 'RESULTED', resultVersion: item.resultVersion }, data: { status: 'VERIFIED', verifiedAt: new Date() } });
       if (moved.count === 0) throw Errors.conflict('The test changed while you were working; reload and try again', 'STATUS_CHANGED');
       await tx.labResult.updateMany({ where: { orderItemId: itemId, version: item.resultVersion }, data: { locked: true } });
@@ -480,7 +478,7 @@ export class LabService {
         'lab.result.verified',
         'LabOrderItem',
         itemId,
-        { orderId: item.orderId, version: item.resultVersion, abnormal: results.filter((r) => isAbnormal(r.flag)).length, critical: critical.length },
+        { orderId: item.orderId, version: item.resultVersion, enteredBySamePerson, abnormal: results.filter((r) => isAbnormal(r.flag)).length, critical: critical.length },
         { eventType: 'lab.report.verified', payload: { orderId: item.orderId, itemId, critical: critical.length, doctorStaffId: item.order.orderedByStaffId } },
       );
       if (critical.length) {

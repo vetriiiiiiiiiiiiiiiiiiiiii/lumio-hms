@@ -3,6 +3,11 @@
 Read this first when resuming work. Update it at the end of every session.
 
 ## Current state
+**Lab verifier merged into the lab (2026-12-23, owner's decision):** the `LAB_VERIFIER` role is gone; `LAB_TECHNICIAN` enters, checks and
+releases results, in one step on screen. The four-eyes rule (`SELF_VERIFICATION`) was removed; the audit entry `lab.result.verified` records
+`enteredBySamePerson`. Migration `20261223200000_lab_verifier_into_lab` moves existing verifiers to lab staff and disables the demo verifier
+logins. Role-play for demonstrations at `/roleplay`. 3,703 e2e pass.
+
 **Doctor and pharmacy linked; guided patient flow (2026-12-23):** doctors prescribe from live pharmacy stock (`/pharmacy/formulary`,
 `prescription_items.medicineId`, migration `20261223170000_prescribe_from_stock`); closing the file finalizes the prescription and issues the
 pharmacy token in one transaction. Revising or cancelling a prescription now withdraws a token not yet handed over (before, the old one could
